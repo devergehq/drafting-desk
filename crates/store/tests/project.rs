@@ -678,8 +678,7 @@ fn export_writes_the_solution_document() {
     assert!(readme.contains("UNCONFIRMED"));
     let rules = std::fs::read_to_string(base.join("02-rules.md")).unwrap();
     assert!(rules.contains("INV-01"));
-    let no = drafting_desk_store::export::verify(&base).unwrap_err();
-    assert!(no.to_string().contains("cannot check those yet"), "{no}");
+    assert!(drafting_desk_store::export::verify(&base).unwrap().ok);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

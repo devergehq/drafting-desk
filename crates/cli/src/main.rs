@@ -199,9 +199,10 @@ enum Cmd {
         #[arg(long, value_name = "CODE")]
         accept_findings: Option<String>,
     },
-    /// Check an exported package has not been edited since export. Exit 4 if it has.
+    /// Check that an exported package or project has not been edited since export. Exit 4 if it
+    /// has, or if it is a project export from before 0.18.0, which cannot be checked in full.
     Verify {
-        /// The package directory, e.g. docs/desk/dev-1290-snooze.
+        /// The exported directory, e.g. docs/desk/dev-1290-snooze or docs/solution/<slug>.
         dir: PathBuf,
     },
     /// Run the dashboard, where the developer reviews and confirms.

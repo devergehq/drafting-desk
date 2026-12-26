@@ -113,6 +113,68 @@ pub fn day_month(iso: &str) -> String {
     }
 }
 
+/// Read JSON in which no object has the same key twice. serde_json takes the last one without a
+/// word, while a person reads the first.
+pub fn json_said_once(raw: &str) -> serde_json::Result<serde_json::Value> {
+    serde_json::from_str::<Once>(raw).map(|v| v.0)
+}
+
+struct Once(serde_json::Value);
+
+impl<'de> serde::Deserialize<'de> for Once {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(OnceVisitor).map(Once)
+    }
+}
+
+struct OnceVisitor;
+
+impl<'de> serde::de::Visitor<'de> for OnceVisitor {
+    type Value = serde_json::Value;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("JSON")
+    }
+    fn visit_unit<E>(self) -> Result<Self::Value, E> {
+        Ok(serde_json::Value::Null)
+    }
+    fn visit_bool<E>(self, v: bool) -> Result<Self::Value, E> {
+        Ok(v.into())
+    }
+    fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E> {
+        Ok(v.into())
+    }
+    fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
+        Ok(v.into())
+    }
+    fn visit_f64<E>(self, v: f64) -> Result<Self::Value, E> {
+        Ok(v.into())
+    }
+    fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+        Ok(v.into())
+    }
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut a: A) -> Result<Self::Value, A::Error> {
+        let mut all = Vec::new();
+        while let Some(Once(v)) = a.next_element()? {
+            all.push(v);
+        }
+        Ok(all.into())
+    }
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut a: A) -> Result<Self::Value, A::Error> {
+        let mut all = serde_json::Map::new();
+        while let Some(key) = a.next_key::<String>()? {
+            if all.contains_key(&key) {
+                return Err(serde::de::Error::custom(format!(
+                    "`{key}` stands there twice"
+                )));
+            }
+            let Once(v) = a.next_value()?;
+            all.insert(key, v);
+        }
+        Ok(all.into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

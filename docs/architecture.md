@@ -385,7 +385,7 @@ hashes exactly as in v7 (a golden-hash test pins this). The full contract is
 ## The command line
 
 Every command prints JSON. Exit 1 on an error, 3 for `coverage --strict` with gaps, 4 for
-`verify` on a modified package. Two more only with the Millryte app: 64 and 78 from
+`verify` on a modified export, or on a project export from before 0.18.0. Two more only with the Millryte app: 64 and 78 from
 `serve --from-app`, and 75 from a command that waited too long for an update
 ([below](#with-the-millryte-app)).
 
@@ -402,7 +402,7 @@ Every command prints JSON. Exit 1 on an error, 3 for `coverage --strict` with ga
 | `withdraw --session s <ref> --reason …` | Take an item out, keeping it. One that the developer confirmed stays until they agree. Also takes `Q-n`, `E-n`, `F-n`. |
 | `coverage --session s [--strict]` | Gaps and what is waiting. |
 | `export --session s [--repo .]` | Write the package. Reports open points (`open_points`) but does not refuse; they are not in the package. |
-| `verify <dir>` | Check a package against its manifest. |
+| `verify <dir>` | Check a package or a project export against its manifest. `kind` says which it was. |
 | `serve [--port 7341] [--no-open]` | The dashboard. |
 | `serve --from-app` | The dashboard, started by the Millryte app. Takes no other option and is not for use by hand. |
 | `session desk <slug>` | The working desk: sections, points, entries, figures, messages, criteria, counts. |
@@ -520,9 +520,15 @@ command.**
    sheets and decisions cannot be deleted, even with raw SQL (triggers).
 7. `verify` detects any exported file that was edited or removed after export, any file
    that was added, in whatever folder, any link (it reads only plain files of the package itself),
-   and an edited `package.json`: a digest of its items, statuses and coverage is written
-   into `README.md`, whose own hash the manifest lists. Rewriting all of it consistently
-   is possible; doing it by accident, or flipping one flag, is not.
+   and an edited `package.json`, for a session's package and for a project's export. From
+   0.18.0 on, `package_digest` covers all of `package.json` with its list of files, except
+   itself, and the text of `README.md`. It also stands on the last line of `README.md`; taken
+   out of one of the two, the check fails. A key that stands twice in `package.json` is refused.
+   Rewriting all of it consistently is possible, or making an export look older: the digest
+   taken out of both files and an older version put into `tool`. Doing it by accident, flipping
+   one flag, adding one entry or entering an edited file's new hash is not enough. **Older exports:** a package's `digest` covers only session, statuses, coverage and
+   items, so it can pass, with a `note` that an added entry isn't noticed. A project's export
+   has no digest at all and never passes; the `note` says why.
 
 8. **What the developer says goes through the same door as confirming.** Writing to the
    agent, answering an open point and accepting a proposal each need the guard (Host,
@@ -613,6 +619,7 @@ package back.
   "unconfirmed": false,
   "coverage": { "total": 6, "covered": 6, "gaps": [], "proposed": 0, "needs_reconfirm": 0 },
   "digest": "sha256 over session, unconfirmed, coverage and items; also in README.md",
+  "package_digest": "sha256 over all of this but itself, with the hash README.md has without its last line; also on that line",
   "items": [
     { "ref": "D-1", "kind": "decision", "title": "…", "status": "confirmed",
       "content_hash": "…", "answers": ["R-2@1", "R-6@2"], "file": "decisions/D-1.md" }
