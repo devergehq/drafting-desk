@@ -1,0 +1,146 @@
+{
+  "sessions": [
+    {
+      "slug": "trams-stops-1a2b",
+      "title": "Stops, access and opening hours",
+      "source_kind": "idea",
+      "source_ref": null,
+      "source_text": "",
+      "tier": "full",
+      "state": "open",
+      "created_at": "2026-12-20T08:00:00Z",
+      "updated_at": "2026-12-20T08:30:00Z",
+      "closed": null,
+      "pr_url": null,
+      "project": "trams",
+      "area": "stops",
+      "hold_reason": null,
+      "coverage": {
+        "total": 4,
+        "covered": 3,
+        "gaps": [
+          "R-4"
+        ],
+        "proposed": 0,
+        "needs_reconfirm": 0
+      },
+      "sheets": 1,
+      "decisions": 2,
+      "open_points": 1,
+      "needs_you": 3
+    },
+    {
+      "slug": "trams-timetables-3c4d",
+      "title": "Timetables, seasons and holidays",
+      "source_kind": "idea",
+      "source_ref": null,
+      "source_text": "",
+      "tier": "full",
+      "state": "open",
+      "created_at": "2026-12-20T08:00:00Z",
+      "updated_at": "2026-12-20T09:30:00Z",
+      "closed": null,
+      "pr_url": null,
+      "project": "trams",
+      "area": "timetables",
+      "hold_reason": null,
+      "coverage": {
+        "total": 3,
+        "covered": 3,
+        "gaps": [],
+        "proposed": 0,
+        "needs_reconfirm": 0
+      },
+      "sheets": 2,
+      "decisions": 1,
+      "open_points": 0,
+      "needs_you": 1
+    },
+    {
+      "slug": "trams-notices-5e6f",
+      "title": "Notices on the stop displays",
+      "source_kind": "idea",
+      "source_ref": null,
+      "source_text": "",
+      "tier": "full",
+      "state": "open",
+      "created_at": "2026-12-20T08:00:00Z",
+      "updated_at": "2026-12-20T10:30:00Z",
+      "closed": null,
+      "pr_url": null,
+      "project": "trams",
+      "area": "notices",
+      "hold_reason": null,
+      "coverage": {
+        "total": 1,
+        "covered": 0,
+        "gaps": [
+          "R-1"
+        ],
+        "proposed": 0,
+        "needs_reconfirm": 0
+      },
+      "sheets": 0,
+      "decisions": 0,
+      "open_points": 2,
+      "needs_you": 2
+    },
+    {
+      "slug": "trams-depots-7a8b",
+      "title": "Home depots (needs the night network)",
+      "source_kind": "idea",
+      "source_ref": null,
+      "source_text": "",
+      "tier": "full",
+      "state": "open",
+      "created_at": "2026-12-20T08:00:00Z",
+      "updated_at": "2026-12-20T11:30:00Z",
+      "closed": null,
+      "pr_url": null,
+      "project": "trams",
+      "area": "depots",
+      "hold_reason": "Needs the night network: not dispatched until that is scoped",
+      "coverage": {
+        "total": 2,
+        "covered": 0,
+        "gaps": [
+          "R-1",
+          "R-2"
+        ],
+        "proposed": 0,
+        "needs_reconfirm": 0
+      },
+      "sheets": 0,
+      "decisions": 0,
+      "open_points": 0,
+      "needs_you": 0
+    },
+    {
+      "slug": "dev-1290-snooze",
+      "title": "Snooze a finding until the next round",
+      "source_kind": "ticket",
+      "source_ref": "DEV-1290",
+      "source_text": "",
+      "tier": "lite",
+      "state": "open",
+      "created_at": "2026-12-18T08:00:00Z",
+      "updated_at": "2026-12-19T10:00:00Z",
+      "closed": null,
+      "pr_url": null,
+      "project": null,
+      "area": null,
+      "hold_reason": null,
+      "coverage": {
+        "total": 3,
+        "covered": 3,
+        "gaps": [],
+        "proposed": 0,
+        "needs_reconfirm": 0
+      },
+      "sheets": 1,
+      "decisions": 1,
+      "open_points": 0,
+      "needs_you": 0
+    }
+  ]
+}

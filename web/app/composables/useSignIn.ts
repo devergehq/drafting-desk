@@ -1,0 +1,119 @@
+import { takeAuthToken } from '~/utils/desk'
+import { NoAnswer, call } from '~/utils/call'
+import { signInFrom } from '~/utils/use'
+
+const developer = ref(false)
+/** Whether the desk has said who is signed in. Until then the page says neither. */
+const known = ref(false)
+/** The name confirms are recorded under; null from a binary before 0.7.1. */
+const developerName = ref<string | null>(null)
+/** Whether the Millryte app runs this desk: then a sign-in link comes from its menu. */
+const byApp = ref(false)
+/** What became of the last link, until the person closes it. */
+const linkNotice = ref<string | null>(null)
+
+/** Signing in is quick, and nothing else is on the page until it is over. */
+const SOON_MS = 5000
+
+/** The link the page was opened with, until it is traded. */
+let opened: string | null = null
+let first: Promise<void> | undefined
+
+/** Read the link's token and take it out of the address at once. */
+function take(): string | null {
+  const token = takeAuthToken(window.location)
+  if (token) history.replaceState(null, '', window.location.pathname + window.location.search)
+  return token
+}
+
+/**
+ * Take a sign-in link out of the address whenever one arrives. Opened in a tab that shows
+ * this page already, it changes only the part after `#`, and nothing loads. Called once,
+ * before the router starts: see router.options.ts.
+ */
+export function watchForLinks() {
+  opened = take()
+  const arrived = () => {
+    const token = take()
+    if (token) void trade(token, true)
+  }
+  // `popstate` comes first, and before the router's own.
+  window.addEventListener('popstate', arrived)
+  window.addEventListener('hashchange', arrived)
+}
+
+/** Questions are numbered, so that an answer from before a newer one is not believed. */
+let asked = 0
+let heard = 0
+let again: ReturnType<typeof setTimeout> | undefined
+
+/** Ask who is signed in, and say whether it is the developer. Without an answer, what the page knows stands. */
+async function ask(): Promise<boolean> {
+  const mine = ++asked
+  try {
+    const who = await call<{ developer: boolean, name?: string, app?: boolean }>('/api/whoami', {}, SOON_MS)
+    if (mine < heard) return developer.value
+    heard = mine
+    // Whatever was wrong with a link does not matter any more.
+    if (who.developer && !developer.value) linkNotice.value = null
+    developer.value = who.developer
+    developerName.value = who.name ?? null
+    byApp.value = who.app ?? false
+    known.value = true
+    return who.developer
+  }
+  catch {
+    // The page's own reads say what is wrong. This asks until it has been told once.
+    clearTimeout(again)
+    if (!known.value) again = setTimeout(ask, 3000)
+    return false
+  }
+}
+
+/** Links are numbered too: only the newest has anything to say. */
+let links = 0
+
+/** Trade a link's token for the cookie. `open`: the page was on screen when it came. */
+async function trade(token: string, open: boolean) {
+  const mine = ++links
+  const say = (words: string) => { if (mine === links) linkNotice.value = words }
+  linkNotice.value = null
+  try {
+    await call('/api/auth', { method: 'POST', body: JSON.stringify({ token }) }, SOON_MS)
+  }
+  catch (e) {
+    if (e instanceof NoAnswer) {
+      say(e.kind === 'stopped' ? e.message : 'The sign-in did not reach Drafting Desk. Open a new link.')
+      if (!known.value) void ask()
+      return
+    }
+    // A browser may load a link twice, and then the other load used it. Whoever is signed in
+    // needs no word about that. The other one's cookie may be a moment behind.
+    for (const wait of [0, 300, 1000]) {
+      await new Promise(done => setTimeout(done, wait))
+      if (await ask()) return
+    }
+    say(e instanceof Error ? e.message : String(e))
+    return
+  }
+  // The desk said yes. That is an answer too, and newer than any question asked before it.
+  heard = ++asked
+  developer.value = known.value = true
+  await ask()
+  if (open && developer.value) say('You are signed in.')
+}
+
+export function useSignIn() {
+  return {
+    developer: readonly(developer),
+    known: readonly(known),
+    developerName: readonly(developerName),
+    linkNotice,
+    /** Use the link the page was opened with, if any, and see who is signed in. Once. */
+    signIn: () => first ??= opened ? trade(opened, false) : ask().then(() => {}),
+    /** Another tab may have signed in, which signs this one in too. */
+    lookAgain: () => { if (!developer.value) void ask() },
+    /** How to get the sign-in, in words. */
+    signInHow: computed(() => signInFrom(byApp.value)),
+  }
+}

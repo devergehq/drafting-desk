@@ -1,0 +1,80 @@
+/*
+ * Daylight (round 5, 21 Nov). Green is for accept / confirm / choose and nothing else;
+ * indigo is the agent and nothing else. Top bar 52, rows 7px, radius 10, inset 10,
+ * body 13.5px. No dark mode.
+ */
+:root {
+  --bg: #f1f1ef;
+  --panel: #ffffff;
+  --panel-2: #f6f7f8;
+  --line: #e4e6ea;
+  --line-strong: #d3d6dc;
+  --ink: #17181b;
+  --muted: #5f646c;
+  --faint: #959aa3;
+
+  --accept: #1f9a77;
+  --accept-ink: #ffffff;
+  --accept-soft: #e5f4ee;
+  --agent: #4f46e5;
+  --agent-soft: #eef0fe;
+  --agent-line: #c9cdfa;
+  --open: #b4740f;
+  --open-soft: #fdf5e4;
+  --gap: #cf3f35;
+  --gap-soft: #fdecea;
+
+  --top: 52px;
+  --row: 7px;
+  --radius: 10px;
+  --inset: 10px;
+
+  --body: "Instrument Sans", system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box }
+html, body { margin: 0 }
+body { background: var(--bg); color: var(--ink); font: 13.5px/1.5 var(--body) }
+h1, h2, h3 { margin: 0; font-weight: 600; text-wrap: balance; letter-spacing: -.01em }
+h1 { font-size: 26px; line-height: 1.15 }
+h2 { font-size: 17px }
+h3 { font-size: 14.5px }
+p { margin: 0 }
+a { color: var(--ink) }
+code, .mono { font-family: var(--mono); font-size: 12px }
+.eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint) }
+.muted { color: var(--muted) }
+.faint { color: var(--faint) }
+
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); min-width: 0 }
+
+/* Small mono labels: OPEN 1a, 3 GAPS, AGREED */
+.tag { display: inline-flex; align-items: center; gap: 5px; font: 500 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 2px 7px; border-radius: 5px; white-space: nowrap; color: var(--muted); background: var(--panel-2) }
+.tag.ok { color: var(--accept); background: var(--accept-soft) }
+.tag.open { color: var(--open); background: var(--open-soft) }
+.tag.gap { color: var(--gap); background: var(--gap-soft) }
+.tag.agent { color: var(--agent); background: var(--agent-soft) }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; background: var(--faint) }
+.dot.ok { background: var(--accept) } .dot.open { background: var(--open) } .dot.gap { background: var(--gap) } .dot.agent { background: var(--agent) }
+
+.btn { font: 500 13px var(--body); padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--panel-2); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; gap: 6px }
+.btn:hover:not(:disabled) { border-color: var(--muted) }
+.btn.accept { background: var(--accept); border-color: var(--accept); color: var(--accept-ink) }
+.btn.accept:hover:not(:disabled) { filter: brightness(.95) }
+.btn.quiet { background: transparent; border-color: transparent }
+.btn:disabled, .btn[data-busy] { opacity: .5; cursor: not-allowed }
+.btn:focus-visible, a:focus-visible, button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--agent); outline-offset: 2px }
+
+table { border-collapse: collapse; width: 100%; font-size: 13px }
+th { text-align: left; white-space: nowrap; font: 500 10.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--faint); padding: var(--row) 12px; background: var(--panel-2); border-bottom: 1px solid var(--line) }
+td { padding: var(--row) 12px; border-bottom: 1px solid var(--line); vertical-align: top }
+tr.open td { background: var(--open-soft) }
+tr.gap td { background: var(--gap-soft) }
+.num { font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 12px }
+.scroll-x { overflow-x: auto }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }
+
+/* An item a link just brought into view. */
+.flash { outline: 2px solid var(--agent); outline-offset: 3px; transition: outline-color 1.6s ease-out }

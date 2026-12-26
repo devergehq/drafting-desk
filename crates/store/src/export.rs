@@ -1,0 +1,548 @@
+//! Writing a package to disk, and checking one that is already there.
+//!
+//! A package is `docs/desk/<slug>/` in the target repository:
+//!
+//! ```text
+//! docs/desk/<slug>/
+//!   README.md          overview, deviations, trace matrix, contents
+//!   pr-section.md      the one-screen section for the PR description
+//!   requirements.md    every requirement, with its source and amendments
+//!   sheets/S-1.md      one per sheet, Mermaid fenced
+//!   decisions/D-1.md   one per decision, chosen and rejected options
+//!   package.json       the manifest: items, statuses, and a sha256 per file
+//! ```
+//!
+//! Every path is built from the session slug and item refs, which the store generates,
+//! never from titles. The slug is checked again here rather than trusted.
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{Result, StoreError};
+use crate::findings::{self, Finding};
+use crate::model::*;
+use crate::render;
+use crate::util::{is_valid_slug, now, sha256_hex};
+
+pub const MANIFEST_SCHEMA: &str = "drafting-desk/package@1";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ManifestFile {
+    pub path: String,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ManifestItem {
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub kind: String,
+    pub title: String,
+    pub status: Status,
+    /// What a confirmation of this item is bound to.
+    pub content_hash: String,
+    /// Requirements this item answers, as `R-n@revision`.
+    pub answers: Vec<String>,
+    pub file: Option<String>,
+}
+
+/// The machine-readable half of a package. This is the seam Review Desk reads: it says
+/// which requirements exist, what answers each, what the developer confirmed, and the
+/// hash of every file so that a package edited after export can be told apart.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Manifest {
+    pub schema: String,
+    pub tool: String,
+    pub session: ManifestSession,
+    pub exported_at: String,
+    pub unconfirmed: bool,
+    pub coverage: ManifestCoverage,
+    pub items: Vec<ManifestItem>,
+    /// sha256 over session, unconfirmed, coverage and items. Also written into
+    /// README.md, whose own hash is listed in `files`.
+    pub digest: String,
+    pub files: Vec<ManifestFile>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ManifestSession {
+    pub slug: String,
+    pub title: String,
+    pub source_kind: String,
+    pub source_ref: Option<String>,
+    pub tier: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ManifestCoverage {
+    pub total: usize,
+    pub covered: usize,
+    pub gaps: Vec<String>,
+    pub proposed: usize,
+    pub needs_reconfirm: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ExportReport {
+    pub dir: PathBuf,
+    pub files: Vec<String>,
+    pub unconfirmed: bool,
+    pub gaps: Vec<String>,
+    /// That the ticket's own text was left out, and how to add it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// What looks like a key or a mail address and was let through, with its places.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub accepted: Vec<Finding>,
+}
+
+/// What the caller decides about an export.
+#[derive(Debug, Clone, Default)]
+pub struct ExportOptions {
+    /// Put the ticket's own text in. It may hold what was never meant for a repository.
+    pub with_source: bool,
+    /// The code of the findings that the developer lets through, from the refusal that named
+    /// them. Anything else still stops the export.
+    pub accept_findings: Option<String>,
+}
+
+/// [`export_with`], without the ticket's text and with nothing let through.
+pub fn export(pkg: &Package, repo: &Path) -> Result<ExportReport> {
+    export_with(pkg, repo, ExportOptions::default())
+}
+
+/// Write `pkg` into `<repo>/docs/desk/<slug>/`, replacing whatever was there.
+///
+/// The package is written to a sibling temporary directory and swapped in, so a reader
+/// never sees half an export, and files from an earlier export that no longer exist
+/// (a withdrawn sheet, say) do not linger.
+///
+/// Everything is looked through for keys and mail addresses first. If there are any, nothing is
+/// written, and an earlier export stays as it is.
+pub fn export_with(pkg: &Package, repo: &Path, options: ExportOptions) -> Result<ExportReport> {
+    let slug = &pkg.session.slug;
+    if !is_valid_slug(slug) {
+        return Err(StoreError::Invalid(format!(
+            "refusing to export to unsafe slug `{slug}`"
+        )));
+    }
+    if !repo.is_dir() {
+        return Err(StoreError::Invalid(format!(
+            "{} is not a directory",
+            repo.display()
+        )));
+    }
+    let record = record_of(pkg, "", options.with_source);
+    let (files, accepted) = checked(options.accept_findings.as_deref(), &record, |accepted| {
+        package_files(pkg, options.with_source, accepted)
+    })?;
+    let parent = repo.join("docs").join("desk");
+    fs::create_dir_all(&parent)?;
+    let target = parent.join(slug);
+    let staging = parent.join(format!(".{slug}.staging-{}", std::process::id()));
+    if staging.exists() {
+        fs::remove_dir_all(&staging)?;
+    }
+    // Whatever goes wrong while writing, no staging directory is left in the repo.
+    if let Err(e) = write_all(&files, &staging) {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(e);
+    }
+
+    // Swap in. If the second rename fails, the previous package is put back.
+    let old = parent.join(format!(".{slug}.old-{}", std::process::id()));
+    let had_previous = target.exists();
+    if had_previous {
+        if let Err(e) = fs::rename(&target, &old) {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(e.into());
+        }
+    }
+    if let Err(e) = fs::rename(&staging, &target) {
+        if had_previous {
+            let _ = fs::rename(&old, &target);
+        }
+        let _ = fs::remove_dir_all(&staging);
+        return Err(e.into());
+    }
+    if had_previous {
+        fs::remove_dir_all(&old)?;
+    }
+
+    let c = &pkg.coverage;
+    Ok(ExportReport {
+        dir: target,
+        files: files.into_iter().map(|(path, _)| path).collect(),
+        unconfirmed: c.unconfirmed(),
+        gaps: c.gaps.clone(),
+        source: (!options.with_source && !pkg.session.source_text.trim().is_empty())
+            .then(|| render::source_left_out(&pkg.session)),
+        accepted,
+    })
+}
+
+/// The part of the manifest a reader acts on: who, what, and how far it is agreed.
+#[derive(Serialize)]
+struct DigestInput<'a> {
+    session: &'a ManifestSession,
+    unconfirmed: bool,
+    coverage: &'a ManifestCoverage,
+    items: &'a [ManifestItem],
+}
+
+fn manifest_digest(
+    session: &ManifestSession,
+    unconfirmed: bool,
+    coverage: &ManifestCoverage,
+    items: &[ManifestItem],
+) -> Result<String> {
+    let json = serde_json::to_string(&DigestInput {
+        session,
+        unconfirmed,
+        coverage,
+        items,
+    })?;
+    Ok(sha256_hex(json.as_bytes()))
+}
+
+const DIGEST_MARKER: &str = "<!-- drafting-desk manifest-digest: ";
+
+/// What an export writes: each file's path and its text.
+pub(crate) type Files = Vec<(String, String)>;
+
+/// Make the files, look through them, and make them again saying how much was let through.
+/// Nothing is written here, and nothing may be when this refuses.
+pub(crate) fn checked(
+    accept: Option<&str>,
+    record: &[(String, serde_json::Value)],
+    files: impl Fn(Option<&str>) -> Result<Files>,
+) -> Result<(Files, Vec<Finding>)> {
+    let made = files(None)?;
+    let found = findings::look(&made, record);
+    if found.is_empty() {
+        return Ok((made, found));
+    }
+    let code = findings::code(&found);
+    let accept = accept.map(str::trim);
+    if accept != Some(code.as_str()) {
+        let other = accept.map_or(String::new(), |a| {
+            format!("`{a}` was for other findings than these. ")
+        });
+        return Err(StoreError::Findings {
+            found: format!("{other}{}", findings::say(&found)),
+            code,
+        });
+    }
+    Ok((files(Some(&findings::count(&found)))?, found))
+}
+
+/// Where a package's words come from, by the names a reader knows: `R-4`, not a line in a file.
+/// The ticket's own text is only in it when it is exported, too.
+pub(crate) fn record_of(
+    pkg: &Package,
+    before: &str,
+    with_source: bool,
+) -> Vec<(String, serde_json::Value)> {
+    let mut session = serde_json::json!({
+        "title": pkg.session.title,
+        "source_ref": pkg.session.source_ref,
+    });
+    if with_source {
+        session["source_text"] = pkg.session.source_text.clone().into();
+    }
+    let mut out = vec![(format!("{before}session"), session)];
+    let mut add = |name: &str, item: serde_json::Result<serde_json::Value>| {
+        out.push((format!("{before}{name}"), item.unwrap_or_default()));
+    };
+    for r in &pkg.requirements {
+        add(&r.reference, serde_json::to_value(r));
+    }
+    for s in &pkg.sheets {
+        add(&s.reference, serde_json::to_value(s));
+    }
+    for d in &pkg.decisions {
+        add(&d.reference, serde_json::to_value(d));
+    }
+    out
+}
+
+pub(crate) fn write_all(files: &[(String, String)], dir: &Path) -> Result<()> {
+    for (path, text) in files {
+        let at = dir.join(path);
+        if let Some(folder) = at.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        fs::write(at, text)?;
+    }
+    Ok(())
+}
+
+/// Every file of a package, `package.json` last.
+fn package_files(pkg: &Package, with_source: bool, accepted: Option<&str>) -> Result<Files> {
+    let flat = render::single_line(pkg);
+    let pkg = &flat;
+    let slug = &pkg.session.slug;
+
+    let answers = |links: &[Link]| -> Vec<String> {
+        links
+            .iter()
+            .map(|l| format!("{}@{}", l.requirement, l.requirement_revision))
+            .collect()
+    };
+    let mut items = Vec::new();
+    for r in &pkg.requirements {
+        items.push(ManifestItem {
+            reference: r.reference.clone(),
+            kind: "requirement".into(),
+            title: r.text.clone(),
+            status: r.status,
+            content_hash: r.content_hash.clone(),
+            answers: Vec::new(),
+            file: Some("requirements.md".into()),
+        });
+    }
+    for s in &pkg.sheets {
+        items.push(ManifestItem {
+            reference: s.reference.clone(),
+            kind: "sheet".into(),
+            title: s.title.clone(),
+            status: s.status,
+            content_hash: s.content_hash.clone(),
+            answers: answers(&s.links),
+            file: Some(format!("sheets/{}.md", s.reference)),
+        });
+    }
+    for d in &pkg.decisions {
+        items.push(ManifestItem {
+            reference: d.reference.clone(),
+            kind: "decision".into(),
+            title: d.title.clone(),
+            status: d.status,
+            content_hash: d.content_hash.clone(),
+            answers: answers(&d.links),
+            file: Some(format!("decisions/{}.md", d.reference)),
+        });
+    }
+    let c = &pkg.coverage;
+    let session = ManifestSession {
+        slug: slug.clone(),
+        title: pkg.session.title.clone(),
+        source_kind: pkg.session.source_kind.as_str().into(),
+        source_ref: pkg.session.source_ref.clone(),
+        tier: pkg.session.tier.as_str().into(),
+    };
+    let coverage = ManifestCoverage {
+        total: c.total,
+        covered: c.covered,
+        gaps: c.gaps.clone(),
+        proposed: c.proposed,
+        needs_reconfirm: c.needs_reconfirm,
+    };
+    let digest = manifest_digest(&session, c.unconfirmed(), &coverage, &items)?;
+
+    // The README carries the digest, and the README's own hash is in the manifest, so
+    // editing a status or the `unconfirmed` flag in package.json alone fails verify.
+    let mut files: Vec<(String, String)> = vec![
+        (
+            "README.md".into(),
+            format!(
+                "{}\n{DIGEST_MARKER}{digest} -->\n",
+                render::readme(pkg, with_source, accepted)
+            ),
+        ),
+        ("pr-section.md".into(), render::pr_section(pkg, accepted)),
+        ("requirements.md".into(), render::requirements(pkg)),
+    ];
+    for s in &pkg.sheets {
+        files.push((format!("sheets/{}.md", s.reference), render::sheet(s)));
+    }
+    for d in &pkg.decisions {
+        files.push((format!("decisions/{}.md", d.reference), render::decision(d)));
+    }
+
+    let manifest = Manifest {
+        schema: MANIFEST_SCHEMA.into(),
+        tool: format!("drafting-desk {}", env!("CARGO_PKG_VERSION")),
+        session,
+        exported_at: now(),
+        unconfirmed: c.unconfirmed(),
+        coverage,
+        items,
+        digest,
+        files: files
+            .iter()
+            .map(|(path, text)| ManifestFile {
+                path: path.clone(),
+                sha256: sha256_hex(text.as_bytes()),
+            })
+            .collect(),
+    };
+    files.push((
+        "package.json".into(),
+        serde_json::to_string_pretty(&manifest)? + "\n",
+    ));
+    Ok(files)
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct VerifyReport {
+    pub ok: bool,
+    pub dir: PathBuf,
+    /// Listed in the manifest, contents changed.
+    pub modified: Vec<String>,
+    /// Listed in the manifest, not on disk.
+    pub missing: Vec<String>,
+    /// On disk, in any folder, not listed in the manifest.
+    pub unexpected: Vec<String>,
+    /// Links to a file or a folder. An export writes none, and what one leads to can change.
+    pub links: Vec<String>,
+    /// package.json's statuses, coverage or flags no longer match what was exported.
+    pub manifest_modified: bool,
+    pub unconfirmed: bool,
+}
+
+/// What a path in a package is. Only a plain file is read: a link leads elsewhere, and reading a
+/// pipe or a device may never end.
+#[derive(Clone, Copy, PartialEq)]
+enum Entry {
+    File,
+    Link,
+    Other,
+}
+
+impl From<fs::FileType> for Entry {
+    fn from(t: fs::FileType) -> Self {
+        if t.is_symlink() {
+            Entry::Link
+        } else if t.is_file() {
+            Entry::File
+        } else {
+            Entry::Other
+        }
+    }
+}
+
+/// Every path below `dir` that is no folder, at any depth, and what it is. A link is not
+/// followed. A folder that cannot be read is an error: nobody would know what is in it.
+fn everything_in(dir: &Path) -> Result<HashMap<String, Entry>> {
+    let cannot = |at: &Path, e: std::io::Error| {
+        StoreError::Invalid(format!("cannot read {}: {e}", at.display()))
+    };
+    let mut found = HashMap::new();
+    let mut folders = vec![(dir.to_path_buf(), String::new())];
+    while let Some((at, name)) = folders.pop() {
+        for e in fs::read_dir(&at).map_err(|e| cannot(&at, e))? {
+            let e = e.map_err(|e| cannot(&at, e))?;
+            // Of the entry itself, not of what a link leads to.
+            let kind = e.file_type().map_err(|err| cannot(&e.path(), err))?;
+            let path = format!("{name}{}", e.file_name().to_string_lossy());
+            if kind.is_dir() {
+                folders.push((e.path(), path + "/"));
+            } else {
+                found.insert(path, kind.into());
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Check that a package on disk is exactly what was exported.
+pub fn verify(dir: &Path) -> Result<VerifyReport> {
+    let listing = dir.join("package.json");
+    let unreadable = |e: std::io::Error| {
+        StoreError::Invalid(format!(
+            "no readable package.json in {}: {e}",
+            dir.display()
+        ))
+    };
+    // Of the entry itself, as in `everything_in`.
+    let kind = fs::symlink_metadata(&listing).map_err(unreadable)?;
+    if Entry::from(kind.file_type()) != Entry::File {
+        return Err(StoreError::Invalid(format!(
+            "package.json in {} is a link or no plain file. Nothing was checked.",
+            dir.display()
+        )));
+    }
+    let raw = fs::read_to_string(&listing).map_err(unreadable)?;
+    if serde_json::from_str::<serde_json::Value>(&raw)?["schema"] == "drafting-desk/solution@1" {
+        return Err(StoreError::Invalid(
+            "this is a project export, and `verify` cannot check those yet. Nothing was checked."
+                .into(),
+        ));
+    }
+    let manifest: Manifest = serde_json::from_str(&raw)?;
+    if manifest.schema != MANIFEST_SCHEMA {
+        return Err(StoreError::Invalid(format!(
+            "unknown manifest schema `{}`",
+            manifest.schema
+        )));
+    }
+    let found = everything_in(dir)?;
+    let mut modified = Vec::new();
+    let mut missing = Vec::new();
+    for f in &manifest.files {
+        if f.path.contains("..") || Path::new(&f.path).is_absolute() {
+            return Err(StoreError::Invalid(format!(
+                "manifest lists an unsafe path `{}`",
+                f.path
+            )));
+        }
+        match found.get(&f.path) {
+            Some(Entry::File) => match fs::read(dir.join(&f.path)) {
+                Ok(bytes) if sha256_hex(&bytes) == f.sha256 => {}
+                Ok(_) => modified.push(f.path.clone()),
+                Err(_) => missing.push(f.path.clone()),
+            },
+            // Named with the links.
+            Some(Entry::Link) => {}
+            Some(Entry::Other) => modified.push(f.path.clone()),
+            // Also what lies behind a link to a folder: that is not in the package.
+            None => missing.push(f.path.clone()),
+        }
+    }
+    let listed: HashSet<&str> = manifest.files.iter().map(|f| f.path.as_str()).collect();
+    let (mut links, mut unexpected) = (Vec::new(), Vec::new());
+    for (path, entry) in &found {
+        if *entry == Entry::Link {
+            links.push(path.clone());
+        } else if path != "package.json" && !listed.contains(path.as_str()) {
+            unexpected.push(path.clone());
+        }
+    }
+    links.sort();
+    unexpected.sort();
+    let recomputed = manifest_digest(
+        &manifest.session,
+        manifest.unconfirmed,
+        &manifest.coverage,
+        &manifest.items,
+    )?;
+    let in_readme = (found.get("README.md") == Some(&Entry::File))
+        .then(|| fs::read_to_string(dir.join("README.md")).ok())
+        .flatten()
+        .and_then(|r| {
+            r.lines().rev().find_map(|l| {
+                l.strip_prefix(DIGEST_MARKER)
+                    .map(|d| d.trim_end_matches(" -->").to_string())
+            })
+        });
+    let manifest_modified =
+        recomputed != manifest.digest || in_readme.as_deref() != Some(recomputed.as_str());
+    Ok(VerifyReport {
+        ok: modified.is_empty()
+            && missing.is_empty()
+            && unexpected.is_empty()
+            && links.is_empty()
+            && !manifest_modified,
+        manifest_modified,
+        dir: dir.to_path_buf(),
+        modified,
+        missing,
+        unexpected,
+        links,
+        unconfirmed: manifest.unconfirmed,
+    })
+}

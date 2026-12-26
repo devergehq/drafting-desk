@@ -1,0 +1,328 @@
+{
+  "schema": "drafting-desk/package@1",
+  "tool": "drafting-desk 0.1.0",
+  "session": {
+    "slug": "drafting-desk",
+    "title": "Drafting Desk",
+    "source_kind": "idea",
+    "source_ref": null,
+    "tier": "full"
+  },
+  "exported_at": "2026-11-03T12:49:48Z",
+  "unconfirmed": true,
+  "coverage": {
+    "total": 11,
+    "covered": 11,
+    "gaps": [],
+    "proposed": 23,
+    "needs_reconfirm": 0
+  },
+  "items": [
+    {
+      "ref": "R-1",
+      "kind": "requirement",
+      "title": "As a developer I start a session from a Linear ticket or a bare idea, before writing code",
+      "status": "proposed",
+      "content_hash": "cd58d2704e490180f7dd8f3a0edad3ab69dff3924572077e6284ec58af0d098e",
+      "answers": [],
+      "file": "requirements.md"
+    },
+    {
+      "ref": "R-2",
+      "kind": "requirement",
+      "title": "A session is a conversation with Claude, like an ordinary Claude Code session",
+      "status": "proposed",
+      "content_hash": "3ca422ea973905b5e8cd1cbcc5049839ffd23504f2ab0ba616319aebd99540bf",
+      "answers": [],
+      "file": "requirements.md"
+    },
+    {
+      "ref": "R-3",
+      "kind": "requirement",
+      "title": "Every diagram and decision ties back to a requirement from the ticket",
+      "status": "proposed",
+      "content_hash": "33cbc6e43ad6d5195c0317c0bd63ce8c2af845ebe523ff5c714cde1fbc092f8a",
+      "answers": [],
+      "file": "requirements.md"
+    },
+    {
+      "ref": "R-4",
+      "kind": "requirement",
+      "title": "The package contains the diagrams a requirement needs (architecture, ERD, UML, sequence, state, workflow), drawn on demand",
+      "status": "proposed",
+      "content_hash": "012a7d232de377a0955206aa6fe96c14402bd4e8300d386dfb97c6b546fddfc7",
+      "answers": [],
+      "file": "requirements.md"
+    },
+    {
+      "ref": "R-5",
+      "kind": "requirement",
+      "title": "The package records the options considered and why the rejected ones lost",
+      "status": "proposed",
+      "content_hash": "543da9a82968c4691c498a3e1fdf8251e41ebc56afeac548ad12f790f13bb0cd",
+      "answers": [],
+      "file": "requirements.md"
+    },
+    {
+      "ref": "R-6",
+      "kind": "requirement",
+      "title": "The package is persistent files on disk, in the repository",
+      "status": "proposed",
+      "content_hash": "edcaff84346e671b1af850a12c0fa9f4f5a4cb6c713a3427845acd1bc357f2b3",
+      "answers": [],
+      "file": "requirements.md"
+    },
+    {
+      "ref": "R-7",
+      "kind": "requirement",
+      "title": "As a reviewer I understand what was built and why without reverse-engineering it",
+      "status": "proposed",
+      "content_hash": "62c5db0503b74b250cf24232e96c71f379b84ae317db52b0e8681ff6007f64e8",
+      "answers": [],
+      "file": "requirements.md"
+    },
+    {
+      "ref": "R-8",
+      "kind": "requirement",
+      "title": "The session dispatches agents to draft the pieces of the package",
+      "status": "proposed",
+      "content_hash": "50527a7a910795483c69e08329bc523245f1aae5c5c8f1e9a8432aaaa8e17667",
+      "answers": [],
+      "file": "requirements.md"
+    },
+    {
+      "ref": "R-9",
+      "kind": "requirement",
+      "title": "Where the build departs from the ticket is visible to the reviewer",
+      "status": "proposed",
+      "content_hash": "33fe3b3d5f3cb1c530d00c1775799ca121298bb68534c9241ef7d63066f0ab9a",
+      "answers": [],
+      "file": "requirements.md"
+    },
+    {
+      "ref": "R-10",
+      "kind": "requirement",
+      "title": "Only the developer can mark an item as agreed; agents can only propose",
+      "status": "proposed",
+      "content_hash": "61cdf49862fb8d9a966725e9260faf4d6f8836f8df331e0fd71fd001791f2650",
+      "answers": [],
+      "file": "requirements.md"
+    },
+    {
+      "ref": "R-11",
+      "kind": "requirement",
+      "title": "A one-line fix can skip the desk or use a two-minute lite session",
+      "status": "proposed",
+      "content_hash": "4320439241c12dc49df5fc15287299aab51b648bc57cf7eb051ae68a7ef4df03",
+      "answers": [],
+      "file": "requirements.md"
+    },
+    {
+      "ref": "S-1",
+      "kind": "sheet",
+      "title": "Components and the trust boundary",
+      "status": "proposed",
+      "content_hash": "9f12439960fcc40218f5db58b975d4a80be6709271a9205037b029ef44ae163d",
+      "answers": [
+        "R-1@1",
+        "R-6@1",
+        "R-8@1",
+        "R-10@1"
+      ],
+      "file": "sheets/S-1.md"
+    },
+    {
+      "ref": "S-2",
+      "kind": "sheet",
+      "title": "The record",
+      "status": "proposed",
+      "content_hash": "822ab33b04ffc87ad4660195823275a694fb426ce5a1e35f70d39a328c7d7f21",
+      "answers": [
+        "R-3@1",
+        "R-5@1"
+      ],
+      "file": "sheets/S-2.md"
+    },
+    {
+      "ref": "S-3",
+      "kind": "sheet",
+      "title": "How an item's status moves",
+      "status": "proposed",
+      "content_hash": "a41b0d84f1bc061df659e8620eb9fbb4f026eb663a6fac318c76004570c7244f",
+      "answers": [
+        "R-9@1",
+        "R-10@1"
+      ],
+      "file": "sheets/S-3.md"
+    },
+    {
+      "ref": "S-4",
+      "kind": "sheet",
+      "title": "A session, from ticket to PR",
+      "status": "proposed",
+      "content_hash": "3f2fb73aad97cf1b4764d19f529f19ea194b0d817affe84b1cfe28386e0830e5",
+      "answers": [
+        "R-1@1",
+        "R-7@1",
+        "R-8@1",
+        "R-9@1"
+      ],
+      "file": "sheets/S-4.md"
+    },
+    {
+      "ref": "D-1",
+      "kind": "decision",
+      "title": "Where the record lives",
+      "status": "proposed",
+      "content_hash": "4a1c006648ef1c665b3b862fed158cf6613beb0d1a5f849bc60ebda3a60a69fe",
+      "answers": [
+        "R-3@1",
+        "R-6@1"
+      ],
+      "file": "decisions/D-1.md"
+    },
+    {
+      "ref": "D-2",
+      "kind": "decision",
+      "title": "Who can confirm, and how",
+      "status": "proposed",
+      "content_hash": "88c4841537a20eaccf26168430bfc8c13a49753e4872b97a75dab9e18de6f47d",
+      "answers": [
+        "R-10@1"
+      ],
+      "file": "decisions/D-2.md"
+    },
+    {
+      "ref": "D-3",
+      "kind": "decision",
+      "title": "Confirmed is derived from content, not stored",
+      "status": "proposed",
+      "content_hash": "5bd9bc8b709877827fc544a78f329c681d362485c3b17e22febb20d51d35651a",
+      "answers": [
+        "R-9@1",
+        "R-10@1"
+      ],
+      "file": "decisions/D-3.md"
+    },
+    {
+      "ref": "D-4",
+      "kind": "decision",
+      "title": "How the build's departures from the ticket are kept",
+      "status": "proposed",
+      "content_hash": "7a0affff8a26b304fd50d6b783c46c4bbe5cb437e0c18fb63e950a9377f395a8",
+      "answers": [
+        "R-7@1",
+        "R-9@1"
+      ],
+      "file": "decisions/D-4.md"
+    },
+    {
+      "ref": "D-5",
+      "kind": "decision",
+      "title": "Decisions keep the options that lost",
+      "status": "proposed",
+      "content_hash": "fd1c51a6e905e64d2d8291e68d64dd6218d015dea00ae8d4d204179d9005dcbb",
+      "answers": [
+        "R-5@1"
+      ],
+      "file": "decisions/D-5.md"
+    },
+    {
+      "ref": "D-6",
+      "kind": "decision",
+      "title": "Where agent dispatch lives",
+      "status": "proposed",
+      "content_hash": "fa95212ed5ebfe066227ea7871aa7626acc9fa9b2d3c44ac193e295b7073f856",
+      "answers": [
+        "R-2@1",
+        "R-8@1"
+      ],
+      "file": "decisions/D-6.md"
+    },
+    {
+      "ref": "D-7",
+      "kind": "decision",
+      "title": "Not every change gets a drawing set",
+      "status": "proposed",
+      "content_hash": "52d429a4c5ce4bc5c180ed600a474c7ffd17eb9ba5a75c4484412edf2511da6b",
+      "answers": [
+        "R-11@1"
+      ],
+      "file": "decisions/D-7.md"
+    },
+    {
+      "ref": "D-8",
+      "kind": "decision",
+      "title": "One generic sheet, not a model per diagram type",
+      "status": "proposed",
+      "content_hash": "6d5988696f88f68fc2bddaf485ece6fc543be803e83fe6027c55573bf5c71321",
+      "answers": [
+        "R-4@2"
+      ],
+      "file": "decisions/D-8.md"
+    }
+  ],
+  "digest": "2b44c85633f5fa956e6f1bfd2a0f850e28660aa63b691beabc380585828c1b6e",
+  "files": [
+    {
+      "path": "README.md",
+      "sha256": "33a64a5d3282f6d09369bc2e08cdc652ade48e32e30b953728a667c54120a9a8"
+    },
+    {
+      "path": "pr-section.md",
+      "sha256": "f4160ac737258b10812039200d999dd33e1c1cbbed0ba2de9f27602a786fb2d6"
+    },
+    {
+      "path": "requirements.md",
+      "sha256": "ddb979923db4186d25d2c1c847f3a7d4333c1e8bdb202496df9af67770c964c9"
+    },
+    {
+      "path": "sheets/S-1.md",
+      "sha256": "fac56fae5f6865176f98ccb6b8a57300c0103a3d290bb8519b9a2d7948407ae2"
+    },
+    {
+      "path": "sheets/S-2.md",
+      "sha256": "91bbf63a13f139850e5e01751d3ae8664344c936b086de2e8c2c210c13f921e3"
+    },
+    {
+      "path": "sheets/S-3.md",
+      "sha256": "f953d12796b14c4de2626b6cfe46be214f49fcfb426edf8c394b6534bee80e79"
+    },
+    {
+      "path": "sheets/S-4.md",
+      "sha256": "d60bcaee4e12ed94151bcbb4951836ee73cde427418ec7dd8fc492d09311b34d"
+    },
+    {
+      "path": "decisions/D-1.md",
+      "sha256": "7fa4fb597a4ffbb5fb3243e7b63ef8b181830c4cdbae8e13e31614cb3d9badb8"
+    },
+    {
+      "path": "decisions/D-2.md",
+      "sha256": "b05e67037c3230bd41c4ea748b33ec8101b1297aa7e60dc19123ebd9cccb2247"
+    },
+    {
+      "path": "decisions/D-3.md",
+      "sha256": "90392abe5b1281493d5217fee78b81ce4764deba30e41094181c3dc75c33ac81"
+    },
+    {
+      "path": "decisions/D-4.md",
+      "sha256": "9dd4a9561a717af92e472265fbe08b5b158a05b5dace8561eca13ee9ea29db82"
+    },
+    {
+      "path": "decisions/D-5.md",
+      "sha256": "699e07b0a445b5689af5977eb5d88fb4b904909522ed7b20480f8facb162d416"
+    },
+    {
+      "path": "decisions/D-6.md",
+      "sha256": "7a18f5ebb3ef4c5a1857baeece0a85a3f682f64b936e3d83e4adca103cc60811"
+    },
+    {
+      "path": "decisions/D-7.md",
+      "sha256": "e27557c05b886ae99ad5ee6b7acd3c65da3dada90dffa933ed1c4137a2766f78"
+    },
+    {
+      "path": "decisions/D-8.md",
+      "sha256": "7d85744e7ab29df15fda86afb9eda5ad3a15df4db63d694b5f8c02dbe7f96573"
+    }
+  ]
+}

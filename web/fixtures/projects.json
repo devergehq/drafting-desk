@@ -1,0 +1,18 @@
+{
+  "projects": [
+    {
+      "slug": "trams",
+      "title": "City Tram Timetable",
+      "areas": 4,
+      "needs_you": 6,
+      "keys": {
+        "total": 10,
+        "as_spec": 5,
+        "varied": 1,
+        "open": 2,
+        "held": 2,
+        "covered": 6
+      }
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "name": "drafting-desk-web",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "nuxt dev",
+    "generate": "nuxt generate",
+    "postinstall": "nuxt prepare",
+    "test": "vitest run",
+    "typecheck": "nuxt typecheck",
+    "e2e": "pnpm run e2e:build && pnpm run e2e:side; a=$?; pnpm run e2e:alone && exit $a",
+    "e2e:side": "playwright test --config e2e/playwright.config.ts --grep-invert @alone",
+    "e2e:alone": "playwright test --config e2e/playwright.config.ts --grep @alone --workers 10%",
+    "e2e:build": "pnpm run generate && cargo build --features e2e --manifest-path ../Cargo.toml -p drafting-desk-cli"
+  },
+  "dependencies": {
+    "@fontsource/instrument-sans": "5.3.0",
+    "@fontsource/jetbrains-mono": "5.3.0",
+    "dompurify": "3.4.16",
+    "markdown-it": "15.0.2",
+    "mermaid": "12.1.0",
+    "nuxt": "4.6.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.0",
+    "@types/markdown-it": "14.2.0",
+    "happy-dom": "20.14.6",
+    "typescript": "6.0.3",
+    "vitest": "5.0.3"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "@parcel/watcher"
+    ]
+  }
+}

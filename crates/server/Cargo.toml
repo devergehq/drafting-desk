@@ -1,0 +1,31 @@
+[package]
+name = "drafting-desk-server"
+description = "The local HTTP server: the JSON API and the embedded dashboard, from one binary."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+# Lets the end-to-end test hand the server its confirm token through the environment.
+# Never on in a release build: without it the token exists only in the server's memory
+# and the developer's browser.
+e2e = []
+
+[dependencies]
+drafting-desk-store = { path = "../store" }
+serde.workspace = true
+serde_json.workspace = true
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+tokio = { version = "1.53.2", default-features = false, features = ["rt", "net", "sync", "macros", "time"] }
+libc.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+
+[dev-dependencies]
+rusqlite.workspace = true
+tempfile.workspace = true
+
+[[test]]
+name = "link"
+harness = false

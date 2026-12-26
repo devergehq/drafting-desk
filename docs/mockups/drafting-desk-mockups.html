@@ -1,0 +1,445 @@
+<title>Drafting Desk Mockups</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: four product screens stacked as framed windows on drafting vellum; one lifecycle figure up top. */
+:root {
+  --vellum: #eef1ec;      /* page ground: drafting vellum */
+  --sheet: #fbfcfa;       /* window / sheet surface */
+  --graphite: #23282b;    /* ink */
+  --lead: #5d666b;        /* secondary ink */
+  --rule: #cdd4cf;        /* grid lines, borders */
+  --line: #2b5d8a;        /* drafting blue: the single accent */
+  --line-soft: #dbe6ef;
+  --ok: #2f7a4f; --ok-soft: #dcefe3;
+  --warn: #9a6512; --warn-soft: #f6ead2;
+  --gap: #a33a2c; --gap-soft: #f5dcd8;
+  --display: "Archivo Narrow", "Arial Narrow", "Helvetica Neue", sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --vellum: #14191c; --sheet: #1c2327; --graphite: #e3e8e5; --lead: #9aa5a9; --rule: #33403f;
+  --line: #7fb0dc; --line-soft: #1f3245; --ok: #6fc796; --ok-soft: #1c3427; --warn: #e0ae5a; --warn-soft: #3a2e17;
+  --gap: #ef8b7d; --gap-soft: #3d221e; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --vellum: #14191c; --sheet: #1c2327; --graphite: #e3e8e5; --lead: #9aa5a9; --rule: #33403f;
+  --line: #7fb0dc; --line-soft: #1f3245; --ok: #6fc796; --ok-soft: #1c3427; --warn: #e0ae5a; --warn-soft: #3a2e17;
+  --gap: #ef8b7d; --gap-soft: #3d221e; color-scheme: dark }
+
+* { box-sizing: border-box }
+body {
+  background: var(--vellum);
+  background-image: linear-gradient(var(--rule) 1px, transparent 1px), linear-gradient(90deg, var(--rule) 1px, transparent 1px);
+  background-size: 32px 32px; background-attachment: fixed;
+  color: var(--graphite); font-family: var(--body); font-size: 14px; line-height: 1.5;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) body { background-image: linear-gradient(color-mix(in srgb, var(--rule) 45%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--rule) 45%, transparent) 1px, transparent 1px) } }
+.wrap { max-width: 1180px; margin: 0 auto; padding-block: 40px 80px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 56px }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; letter-spacing: .01em }
+h1 { font-size: clamp(34px, 6vw, 56px); line-height: 1; font-weight: 700 }
+h2 { font-size: 26px; font-weight: 600 }
+h3 { font-size: 17px; font-weight: 600 }
+p { margin: 0; max-width: 68ch }
+.eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--line) }
+.lead { color: var(--lead) }
+code, .mono { font-family: var(--mono); font-size: 12.5px }
+
+/* hero */
+.hero { display: grid; gap: 16px; background: var(--sheet); border: 1px solid var(--rule); padding: 28px; position: relative }
+.hero .titleblock { justify-self: end; margin: 0 -28px -28px 0; border-left: 1px solid var(--graphite); border-top: 1px solid var(--graphite);
+  display: grid; grid-template-columns: auto auto; font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em }
+.titleblock span { padding: 4px 10px; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule) }
+.titleblock b { font-weight: 500; color: var(--graphite) }
+.hero-copy { display: grid; gap: 12px }
+figure { margin: 0; display: grid; gap: 8px }
+figure svg { width: 100%; height: auto; color: var(--graphite) }
+figcaption { font-size: 12.5px; color: var(--lead) }
+.fig-scroll { overflow-x: auto }
+.fig-scroll svg { min-width: 760px }
+
+nav.index { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; display: flex; flex-wrap: wrap; gap: 6px; background: var(--vellum); padding-block: 10px; border-bottom: 1px solid var(--rule) }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--vellum) }
+nav.index a { font-family: var(--mono); font-size: 12px; color: var(--graphite); text-decoration: none; padding: 5px 10px; border: 1px solid var(--rule); background: var(--sheet) }
+nav.index a:hover, nav.index a:focus-visible { border-color: var(--line); color: var(--line); outline: none }
+
+/* screen frames */
+section.screen { display: grid; gap: 14px; scroll-margin-top: 64px }
+.screen-head { display: grid; gap: 6px }
+.window { background: var(--sheet); border: 1px solid var(--graphite); box-shadow: 6px 6px 0 color-mix(in srgb, var(--graphite) 12%, transparent); overflow: hidden; min-width: 0 }
+.chrome { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--rule); padding: 8px 14px; font-family: var(--mono); font-size: 11.5px; color: var(--lead) }
+.chrome .brand { font-family: var(--display); font-size: 15px; font-weight: 700; color: var(--graphite); letter-spacing: .02em }
+.chrome .crumbs { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.example { font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; border: 1px dashed var(--lead); padding: 1px 6px; white-space: nowrap }
+.body { padding: 18px }
+
+.pill { display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 11px; padding: 1px 7px; border: 1px solid currentColor; white-space: nowrap }
+.p-proposed { color: var(--warn); background: var(--warn-soft) }
+.p-confirmed { color: var(--ok); background: var(--ok-soft) }
+.p-gap { color: var(--gap); background: var(--gap-soft) }
+.p-info { color: var(--line); background: var(--line-soft) }
+.rev { display: inline-grid; place-items: center; width: 18px; height: 16px; font-family: var(--mono); font-size: 9.5px; color: var(--line);
+  background: linear-gradient(to top right, transparent 49%, currentColor 49% 51%, transparent 51%) , none; clip-path: polygon(50% 0, 100% 100%, 0 100%); background: var(--line); color: var(--sheet); padding-top: 4px }
+
+button { font: inherit; cursor: pointer }
+.btn { font-family: var(--mono); font-size: 12px; padding: 5px 11px; border: 1px solid var(--graphite); background: var(--sheet); color: var(--graphite) }
+.btn.primary { background: var(--line); border-color: var(--line); color: var(--sheet) }
+.btn:focus-visible { outline: 2px solid var(--line); outline-offset: 2px }
+.btn[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--sheet) }
+
+/* 1. sessions */
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 14px }
+.filters { display: flex; flex-wrap: wrap; gap: 6px }
+.table-scroll { overflow-x: auto }
+table { border-collapse: collapse; width: 100%; font-size: 13px }
+th { text-align: left; font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--lead); font-weight: 500; padding: 8px 10px; border-bottom: 1px solid var(--graphite) }
+td { padding: 11px 10px; border-bottom: 1px solid var(--rule); vertical-align: middle }
+tr:hover td { background: color-mix(in srgb, var(--line-soft) 50%, transparent) }
+.sname { font-weight: 600 } .ssrc { font-family: var(--mono); font-size: 11.5px; color: var(--lead) }
+.cov { display: grid; grid-template-columns: 110px auto; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 11.5px }
+.bar { height: 6px; background: var(--rule); position: relative }
+.bar i { position: absolute; inset: 0 auto 0 0; background: var(--line) }
+.bar i.full { background: var(--ok) }
+.num { font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 12px }
+
+/* 2. conversation */
+.split { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); min-height: 520px }
+.convo { border-right: 1px solid var(--rule); display: grid; grid-template-rows: 1fr auto; min-width: 0 }
+.msgs { padding: 18px; display: grid; gap: 14px; align-content: start }
+.msg { display: grid; gap: 4px; max-width: 62ch }
+.msg .who { font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--lead) }
+.msg.dev { justify-self: end; text-align: left }
+.msg.dev .text { background: var(--line-soft); padding: 9px 12px }
+.recorded { display: grid; gap: 4px; border-left: 2px solid var(--line); padding: 6px 10px; font-size: 12.5px; background: color-mix(in srgb, var(--line-soft) 45%, transparent) }
+.recorded .mono { color: var(--line) }
+.composer { border-top: 1px solid var(--rule); padding: 12px 18px; display: flex; gap: 10px; align-items: center }
+.composer .field { flex: 1; border: 1px solid var(--rule); padding: 8px 10px; color: var(--lead); font-size: 13px; min-width: 0 }
+.desk { padding: 18px; display: grid; gap: 18px; align-content: start; min-width: 0; background: color-mix(in srgb, var(--vellum) 55%, var(--sheet)) }
+.desk h3 { display: flex; justify-content: space-between; gap: 8px; align-items: baseline }
+.desk h3 small { font-family: var(--mono); font-size: 11px; color: var(--lead); font-weight: 400 }
+.reqs { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none }
+.reqs li { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 8px; align-items: start; font-size: 12.5px; padding: 6px 0; border-bottom: 1px dashed var(--rule) }
+.reqs .rid { font-family: var(--mono); font-size: 11.5px; color: var(--line) }
+.agents { display: grid; gap: 8px }
+.agent { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; border: 1px solid var(--rule); background: var(--sheet); padding: 8px 10px; font-size: 12.5px }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn) }
+.dot.done { background: var(--ok) }
+@media (prefers-reduced-motion: no-preference) { .dot.busy { animation: pulse 1.4s ease-in-out infinite } }
+@keyframes pulse { 50% { opacity: .3 } }
+
+/* 3. package */
+.pkg { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 560px }
+.drawer { border-right: 1px solid var(--rule); padding: 14px; display: grid; gap: 16px; align-content: start; font-size: 12.5px }
+.drawer h4 { margin: 0 0 6px; font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--lead); font-weight: 500 }
+.drawer ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px }
+.drawer li { display: flex; gap: 8px; padding: 4px 6px; justify-content: space-between }
+.drawer li.on { background: var(--line-soft); color: var(--line); font-weight: 500 }
+.drawer .k { font-family: var(--mono); font-size: 11px; color: var(--lead) }
+.table-top { padding: 18px; display: grid; gap: 18px; align-content: start; min-width: 0 }
+.sheet { border: 1.5px solid var(--graphite); background: var(--sheet); display: grid; grid-template-rows: auto 1fr auto; min-width: 0 }
+.sheet-head { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--rule) }
+.sheet-body { padding: 14px; overflow-x: auto }
+.sheet-body pre.mermaid { margin: 0; background: transparent; display: flex; justify-content: center }
+.tb { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1.5px solid var(--graphite); font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em }
+.tb div { padding: 5px 8px; border-right: 1px solid var(--rule); display: grid; gap: 1px; min-width: 0 }
+.tb div:last-child { border-right: 0 }
+.tb small { color: var(--lead); font-size: 9.5px } .tb b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.decision { border: 1px solid var(--rule); background: var(--sheet); display: grid; gap: 10px; padding: 14px }
+.opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px }
+.opt { border: 1px solid var(--rule); padding: 10px; display: grid; gap: 4px; font-size: 12.5px; align-content: start }
+.opt.chosen { border: 1.5px solid var(--ok); background: var(--ok-soft) }
+.opt.rejected { color: var(--lead) }
+.opt.rejected .ot { text-decoration: line-through; text-decoration-color: var(--gap) }
+.ot { font-weight: 600; color: var(--graphite) }
+.traces { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--lead) }
+
+/* 4. trace */
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--lead); margin-bottom: 12px; align-items: center }
+.matrix th.col { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; height: 150px; padding: 8px 4px; vertical-align: bottom; text-transform: none; letter-spacing: 0; font-size: 11.5px; color: var(--graphite) }
+.matrix th.col.dec { color: var(--line) }
+.matrix td.cell { text-align: center; width: 40px; padding: 0; border-left: 1px solid var(--rule) }
+.mk { display: inline-block; width: 12px; height: 12px; border: 1.5px solid var(--line) }
+.mk.c { background: var(--line) }
+.matrix tr.gaprow td { background: var(--gap-soft) }
+.matrix td.req { min-width: 300px; font-size: 12.5px }
+.matrix td.req .rid { font-family: var(--mono); color: var(--line); margin-right: 6px }
+.amend { font-size: 11.5px; color: var(--lead); display: block; margin-top: 3px }
+.amend s { color: var(--gap) }
+.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 16px }
+.summary div { border: 1px solid var(--rule); padding: 10px 12px; display: grid; gap: 2px }
+.summary b { font-family: var(--display); font-size: 24px; font-variant-numeric: tabular-nums }
+.summary span { font-size: 12px; color: var(--lead) }
+.note { font-size: 12.5px; color: var(--lead); border-left: 2px solid var(--rule); padding-left: 10px }
+
+@media (max-width: 820px) {
+  .split, .pkg { grid-template-columns: minmax(0, 1fr) }
+  .convo { border-right: 0; border-bottom: 1px solid var(--rule) }
+  .drawer { border-right: 0; border-bottom: 1px solid var(--rule) }
+  .tb { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .hero .titleblock { position: static; border: 1px solid var(--graphite) }
+  .hero-copy { padding-bottom: 0 }
+}
+</style>
+
+<div class="wrap">
+
+<header class="hero">
+  <div class="hero-copy">
+    <span class="eyebrow">Concept mockups · v1</span>
+    <h1>Drafting Desk</h1>
+    <p class="lead">Where a ticket or an idea becomes a design package before any code is written. You talk the problem through with Claude. Agents draft the sheets: diagrams, options and decisions. Every sheet and decision traces to a requirement. The package lands as plain files in the repo, so the PR points at the reasoning instead of the reviewer reconstructing it.</p>
+  </div>
+  <figure>
+    <div class="fig-scroll">
+    <svg viewBox="0 0 960 200" role="img" aria-label="Drafting Desk sits before implementation. Its package travels with the PR into Review Desk, so review starts from the requirements instead of reverse-engineering them.">
+      <defs>
+        <marker id="arw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker>
+        <marker id="arwb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--line)"/></marker>
+      </defs>
+      <g font-family="IBM Plex Mono, monospace" font-size="12" fill="currentColor">
+        <rect x="10" y="60" width="130" height="56" fill="var(--sheet)" stroke="currentColor"/>
+        <text x="75" y="84" text-anchor="middle">Linear ticket</text>
+        <text x="75" y="101" text-anchor="middle" fill="var(--lead)">or a bare idea</text>
+
+        <rect x="200" y="44" width="200" height="88" fill="var(--line-soft)" stroke="var(--line)" stroke-width="2"/>
+        <text x="300" y="72" text-anchor="middle" font-weight="600" fill="var(--line)">DRAFTING DESK</text>
+        <text x="300" y="92" text-anchor="middle">conversation + agents</text>
+        <text x="300" y="110" text-anchor="middle" fill="var(--lead)">requirements → sheets</text>
+        <text x="300" y="125" text-anchor="middle" fill="var(--lead)">→ options → decisions</text>
+
+        <rect x="470" y="60" width="130" height="56" fill="var(--sheet)" stroke="currentColor"/>
+        <text x="535" y="84" text-anchor="middle">Implementation</text>
+        <text x="535" y="101" text-anchor="middle" fill="var(--lead)">code + commits</text>
+
+        <rect x="660" y="60" width="110" height="56" fill="var(--sheet)" stroke="currentColor"/>
+        <text x="715" y="92" text-anchor="middle">Pull request</text>
+
+        <rect x="830" y="60" width="120" height="56" fill="var(--sheet)" stroke="currentColor"/>
+        <text x="890" y="92" text-anchor="middle">Review Desk</text>
+
+        <line x1="140" y1="88" x2="196" y2="88" stroke="currentColor" marker-end="url(#arw)"/>
+        <text x="168" y="80" text-anchor="middle" font-size="11" fill="var(--lead)">seeds</text>
+        <line x1="400" y1="88" x2="466" y2="88" stroke="currentColor" marker-end="url(#arw)"/>
+        <text x="433" y="80" text-anchor="middle" font-size="11" fill="var(--lead)">guides</text>
+        <line x1="600" y1="88" x2="656" y2="88" stroke="currentColor" marker-end="url(#arw)"/>
+        <line x1="770" y1="88" x2="826" y2="88" stroke="currentColor" marker-end="url(#arw)"/>
+
+        <path d="M300 132 L300 168 L715 168 L715 120" fill="none" stroke="var(--line)" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arwb)"/>
+        <path d="M715 168 L890 168 L890 120" fill="none" stroke="var(--line)" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arwb)"/>
+        <text x="505" y="186" text-anchor="middle" font-size="11" fill="var(--line)">docs/desk/&lt;slug&gt;/ · pr-section.md · package.json</text>
+
+        <path d="M535 60 L535 28 L300 28 L300 40" fill="none" stroke="var(--warn)" stroke-dasharray="3 3" marker-end="url(#arw)" color="var(--warn)"/>
+        <text x="418" y="20" text-anchor="middle" font-size="11" fill="var(--warn)">amend requirement / supersede decision</text>
+      </g>
+    </svg>
+    </div>
+    <figcaption>The package is written before the code and travels with the PR (blue, dashed). When implementation changes the plan, the change goes back into the desk as an amendment or a superseded decision (amber), so the package still matches what was built.</figcaption>
+  </figure>
+  <div class="titleblock" aria-label="Sheet title block">
+    <span>Project</span><span><b>Drafting Desk</b></span>
+    <span>Sheet</span><span><b>M-000 · Overview</b></span>
+    <span>Drawn</span><span><b>Claude</b></span>
+    <span>Date</span><span><b>2026-11-03</b></span>
+  </div>
+</header>
+
+<nav class="index" aria-label="Screens">
+  <a href="#sessions">1 · Sessions</a>
+  <a href="#conversation">2 · Session</a>
+  <a href="#package">3 · Package</a>
+  <a href="#trace">4 · Trace</a>
+</nav>
+
+<!-- 1. Sessions -->
+<section class="screen" id="sessions">
+  <div class="screen-head">
+    <span class="eyebrow">Screen 1 of 4</span>
+    <h2>Sessions: the plan chest</h2>
+    <p class="lead">Every piece of work you have drafted, with how much of it is covered and how much you have confirmed. Agents can propose. Only you confirm.</p>
+  </div>
+  <div class="window">
+    <div class="chrome"><span class="brand">Drafting Desk</span><span class="crumbs">localhost:7341 / sessions</span><span class="example">Example data</span></div>
+    <div class="body">
+      <div class="toolbar">
+        <div class="filters"><span class="pill p-info">Open · 3</span><span class="pill" style="color:var(--lead)">Exported · 4</span><span class="pill" style="color:var(--lead)">All · 7</span></div>
+        <button class="btn primary" type="button">New session</button>
+      </div>
+      <div class="table-scroll">
+      <table>
+        <thead><tr><th>Session</th><th>Started from</th><th>Coverage</th><th>Proposed</th><th>Confirmed</th><th>State</th><th>Updated</th></tr></thead>
+        <tbody>
+          <tr><td><div class="sname">Snooze a finding until the next round</div></td><td class="ssrc">DEV-1290</td>
+            <td><div class="cov"><div class="bar"><i style="width:78%"></i></div><span>7 / 9</span></div></td>
+            <td class="num">6</td><td class="num">11</td><td><span class="pill p-proposed">Drafting</span></td><td class="num">4 min ago</td></tr>
+          <tr><td><div class="sname">Harvest outcomes from GitLab</div></td><td class="ssrc">Idea</td>
+            <td><div class="cov"><div class="bar"><i style="width:40%"></i></div><span>2 / 5</span></div></td>
+            <td class="num">4</td><td class="num">1</td><td><span class="pill p-gap">3 gaps</span></td><td class="num">yesterday</td></tr>
+          <tr><td><div class="sname">Rule staleness window per repo</div></td><td class="ssrc">DEV-1277</td>
+            <td><div class="cov"><div class="bar"><i class="full" style="width:100%"></i></div><span>6 / 6</span></div></td>
+            <td class="num">0</td><td class="num">14</td><td><span class="pill p-confirmed">Ready to export</span></td><td class="num">2 Nov</td></tr>
+          <tr><td><div class="sname">Multi-machine session hand-off</div></td><td class="ssrc">DEV-1159</td>
+            <td><div class="cov"><div class="bar"><i class="full" style="width:100%"></i></div><span>12 / 12</span></div></td>
+            <td class="num">0</td><td class="num">31</td><td><span class="pill p-info">Exported · PR #292</span></td><td class="num">30 Oct</td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 2. Conversation -->
+<section class="screen" id="conversation">
+  <div class="screen-head">
+    <span class="eyebrow">Screen 2 of 4</span>
+    <h2>The session: talk on the left, the desk fills on the right</h2>
+    <p class="lead">The conversation is the work. Each time something is settled, Claude records it through the desk's command line, and it shows up on the right as proposed. When a sheet is needed, an agent is dispatched to draw it.</p>
+  </div>
+  <div class="window">
+    <div class="chrome"><span class="brand">Drafting Desk</span><span class="crumbs">sessions / DEV-1290 · Snooze a finding until the next round</span><span class="example">Example data</span></div>
+    <div class="split">
+      <div class="convo">
+        <div class="msgs">
+          <div class="msg"><span class="who">Claude</span><div class="text">I've read DEV-1290. It has two user stories and three acceptance criteria. Before we draw anything: does a snoozed finding come back at the <em>next review round</em>, or on a date?</div></div>
+          <div class="msg dev"><span class="who">You</span><div class="text">Next round. Dates make no sense for a review. And the ticket's wrong on one thing: it says the author can snooze. Only the reviewer should.</div></div>
+          <div class="recorded"><span class="mono">Recorded · R-3 amended (Δ1)</span><span>"The author or reviewer can snooze" → "Only the reviewer can snooze". Reason: author snoozing hides their own findings.</span></div>
+          <div class="recorded"><span class="mono">Recorded · R-6 added (functional)</span><span>A snoozed finding reappears when the next round opens.</span></div>
+          <div class="msg"><span class="who">Claude</span><div class="text">Then the finding needs a state, not a timestamp. I'll have agents draft a state diagram for the finding lifecycle and an ERD change. There are two ways to store it: a status column, or a separate snoozes table. I'll lay both out as options.</div></div>
+          <div class="recorded"><span class="mono">Dispatched · 2 agents</span><span>S-02 State diagram · finding lifecycle → R-3, R-6 &nbsp;·&nbsp; S-03 ERD · snooze storage → R-6</span></div>
+        </div>
+        <div class="composer"><div class="field">Reply, or ask the desk what is still uncovered…</div><button class="btn" type="button">Send</button></div>
+      </div>
+      <aside class="desk" aria-label="Desk">
+        <div>
+          <h3>Requirements <small>9 · 2 uncovered</small></h3>
+          <ul class="reqs">
+            <li><span class="rid">R-1</span><span>Reviewer can snooze a finding from the draft</span><span class="pill p-confirmed">Confirmed</span></li>
+            <li><span class="rid">R-2</span><span>Snoozed findings are hidden from the posted review</span><span class="pill p-confirmed">Confirmed</span></li>
+            <li><span class="rid">R-3 <span class="rev" title="Amended once">1</span></span><span>Only the reviewer can snooze</span><span class="pill p-proposed">Proposed</span></li>
+            <li><span class="rid">R-6</span><span>Snoozed finding reappears when the next round opens</span><span class="pill p-proposed">Proposed</span></li>
+            <li><span class="rid">R-8</span><span>Snooze is recorded in the review's history</span><span class="pill p-gap">No sheet or decision</span></li>
+          </ul>
+        </div>
+        <div>
+          <h3>Agents at the desk <small>2 working</small></h3>
+          <div class="agents">
+            <div class="agent"><span class="dot busy"></span><span>S-02 · State diagram · finding lifecycle</span><span class="mono" style="color:var(--lead)">drawing</span></div>
+            <div class="agent"><span class="dot busy"></span><span>S-03 · ERD · snooze storage</span><span class="mono" style="color:var(--lead)">drawing</span></div>
+            <div class="agent"><span class="dot done"></span><span>S-01 · Sequence · snooze from the draft</span><span class="pill p-proposed">Proposed</span></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- 3. Package -->
+<section class="screen" id="package">
+  <div class="screen-head">
+    <span class="eyebrow">Screen 3 of 4</span>
+    <h2>The package: sheets on the drafting table</h2>
+    <p class="lead">Every sheet has a title block: what it is, which requirements it answers, who drew it, and whether you have checked it. Decisions keep the options that lost, along with the reason they lost.</p>
+  </div>
+  <div class="window">
+    <div class="chrome"><span class="brand">Drafting Desk</span><span class="crumbs">DEV-1290 / package</span><span class="example">Example data</span></div>
+    <div class="pkg">
+      <nav class="drawer" aria-label="Package contents">
+        <div><h4>Sheets</h4><ul>
+          <li><span>S-01 Sequence</span><span class="k">R-1</span></li>
+          <li class="on"><span>S-02 State</span><span class="k">R-3 R-6</span></li>
+          <li><span>S-03 ERD</span><span class="k">R-6</span></li>
+          <li><span>S-04 Architecture</span><span class="k">R-2</span></li>
+        </ul></div>
+        <div><h4>Decisions</h4><ul>
+          <li class="on"><span>D-01 Storage</span><span class="k">R-6</span></li>
+          <li><span>D-02 Who can snooze</span><span class="k">R-3</span></li>
+        </ul></div>
+        <div><h4>Export</h4><ul>
+          <li><span class="mono">docs/desk/dev-1290/</span></li>
+        </ul></div>
+      </nav>
+      <div class="table-top">
+        <article class="sheet">
+          <div class="sheet-head"><h3>S-02 · Finding lifecycle with snooze</h3><span class="pill p-confirmed">Confirmed</span></div>
+          <div class="sheet-body">
+<pre class="mermaid">
+stateDiagram-v2
+  [*] --> Open
+  Open --> Snoozed: reviewer snoozes (R-3)
+  Snoozed --> Open: next round opens (R-6)
+  Open --> Posted: review posted
+  Snoozed --> Posted: never (R-2)
+  Posted --> [*]
+</pre>
+          </div>
+          <div class="tb">
+            <div><small>Sheet</small><b>S-02 · state</b></div>
+            <div><small>Answers</small><b>R-3, R-6</b></div>
+            <div><small>Drawn</small><b>agent · s-02</b></div>
+            <div><small>Checked</small><b>you · 23:41</b></div>
+            <div><small>Rev</small><b>Δ1 after R-3</b></div>
+          </div>
+        </article>
+
+        <article class="decision">
+          <div class="sheet-head" style="padding:0;border:0"><h3>D-01 · Where the snooze lives</h3><span class="pill p-proposed">Proposed</span></div>
+          <div class="opts">
+            <div class="opt chosen"><span class="mono" style="color:var(--ok)">Chosen</span><span class="ot">Status column on findings</span><span>One place to read. The lifecycle in S-02 is a plain state, and "reappears next round" is one update when the round opens.</span></div>
+            <div class="opt rejected"><span class="mono" style="color:var(--gap)">Rejected</span><span class="ot">Separate snoozes table</span><span>Keeps history for free, but every read of a finding needs a join, and R-8 is better served by the existing history log.</span></div>
+          </div>
+          <div class="traces">Traces to <span class="pill p-info">R-6</span><span class="pill p-info">R-8</span> · supported by <span class="pill p-info">S-02</span><span class="pill p-info">S-03</span></div>
+          <div><button class="btn confirm" type="button" aria-pressed="false">Confirm decision</button></div>
+        </article>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 4. Trace -->
+<section class="screen" id="trace">
+  <div class="screen-head">
+    <span class="eyebrow">Screen 4 of 4</span>
+    <h2>Trace: every requirement against everything that answers it</h2>
+    <p class="lead">This is the matrix the reviewer gets. A row with nothing in it is a requirement nobody designed for. A struck-through line is where the ticket and the build stopped agreeing, kept in plain sight.</p>
+  </div>
+  <div class="window">
+    <div class="chrome"><span class="brand">Drafting Desk</span><span class="crumbs">DEV-1290 / trace</span><span class="example">Example data</span></div>
+    <div class="body">
+      <div class="legend"><span><span class="mk c"></span> confirmed link</span><span><span class="mk"></span> proposed link</span><span><span class="rev">1</span> amended</span><span class="pill p-gap">row = gap</span></div>
+      <div class="table-scroll">
+      <table class="matrix">
+        <thead><tr><th>Requirement</th>
+          <th class="col">S-01 Sequence</th><th class="col">S-02 State</th><th class="col">S-03 ERD</th><th class="col">S-04 Architecture</th>
+          <th class="col dec">D-01 Storage</th><th class="col dec">D-02 Who snoozes</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td class="req"><span class="rid">R-1</span>Reviewer can snooze a finding from the draft</td><td class="cell"><span class="mk c"></span></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell"><span class="mk c"></span></td><td><span class="pill p-confirmed">Confirmed</span></td></tr>
+          <tr><td class="req"><span class="rid">R-2</span>Snoozed findings are hidden from the posted review</td><td class="cell"></td><td class="cell"><span class="mk c"></span></td><td class="cell"></td><td class="cell"><span class="mk c"></span></td><td class="cell"></td><td class="cell"></td><td><span class="pill p-confirmed">Confirmed</span></td></tr>
+          <tr><td class="req"><span class="rid">R-3</span>Only the reviewer can snooze <span class="rev">1</span><span class="amend">Ticket said: <s>The author or reviewer can snooze</s> · amended 23:38: author snoozing hides their own findings</span></td><td class="cell"></td><td class="cell"><span class="mk c"></span></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell"><span class="mk"></span></td><td><button class="btn confirm" type="button" aria-pressed="false">Confirm</button></td></tr>
+          <tr><td class="req"><span class="rid">R-6</span>Snoozed finding reappears when the next round opens</td><td class="cell"></td><td class="cell"><span class="mk c"></span></td><td class="cell"><span class="mk"></span></td><td class="cell"></td><td class="cell"><span class="mk"></span></td><td class="cell"></td><td><button class="btn confirm" type="button" aria-pressed="false">Confirm</button></td></tr>
+          <tr class="gaprow"><td class="req"><span class="rid">R-8</span>Snooze is recorded in the review's history</td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td><span class="pill p-gap">Gap</span></td></tr>
+        </tbody>
+      </table>
+      </div>
+      <div class="summary">
+        <div><b>7 / 9</b><span>requirements covered</span></div>
+        <div><b>1</b><span>requirement amended from the ticket</span></div>
+        <div><b>2</b><span>gaps block export</span></div>
+        <div><b>3</b><span>items waiting for your confirmation</span></div>
+      </div>
+      <p class="note" style="margin-top:14px">Export writes this matrix into <code>docs/desk/dev-1290/README.md</code> and a short version into <code>pr-section.md</code> for the PR description. Gaps and unconfirmed items stay visible in both.</p>
+    </div>
+  </div>
+</section>
+
+</div>
+
+<script>
+document.querySelectorAll('.confirm').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var on = b.getAttribute('aria-pressed') !== 'true';
+    b.setAttribute('aria-pressed', String(on));
+    b.textContent = on ? 'Confirmed' : (b.textContent.indexOf('decision') > -1 || b.closest('.decision') ? 'Confirm decision' : 'Confirm');
+  });
+});
+</script>

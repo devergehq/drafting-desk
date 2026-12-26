@@ -1,0 +1,193 @@
+<script setup lang="ts">
+import { panelLabel, stateTone } from '~/utils/activity'
+import { pointsFor, sectionLabel, threadFor } from '~/utils/board'
+import type { Scope } from '~/utils/board'
+import { railOrder } from '~/utils/focus'
+import { inFlight, trails } from '~/utils/trail'
+import { plainText } from '~/utils/markdown'
+
+// Docked on the right of the Board and the Workbook: what it is tied to, what the agent said
+// there, the questions waiting on you, and the composer. In Focus the same panel takes the
+// width: the thread and composer on the left, the questions as a rail beside them, opening
+// in place. It is one component in both modes, so the thread keeps its scroll, its
+// "N new" count and its "new since you looked" marker when the mode changes.
+const props = defineProps<{ scope: Scope, tie: string, placeholder: string }>()
+const s = useSession()
+const focus = computed(() => s.focus.value)
+const thread = computed(() => s.desk.value ? threadFor(s.desk.value.messages, props.scope) : [])
+// Questions still to answer. One he has answered is a trail in flight now, not a question.
+const points = computed(() => s.desk.value ? pointsFor(s.desk.value, props.scope).filter(p => p.state === 'open' || props.scope.kind === 'point') : [])
+// In focus the rail lists every question: this page's first, then the rest.
+const rail = computed(() => s.desk.value ? railOrder({ ...s.desk.value, points: s.desk.value.points.filter(p => p.state === 'open') }, props.scope.kind === 'section' ? props.scope.key : null) : { here: [], elsewhere: [] })
+const section = computed(() => props.scope.kind === 'section' ? props.scope.key : 'board')
+const list = ref<HTMLElement | null>(null)
+const expanded = computed({ get: () => s.asked.value, set: (v: string | null) => { s.asked.value = v } })
+
+// Follows new messages only at the bottom or after your own; never moved by a quiet poll.
+const { unseen, jump, atBottom } = useStickyScroll(list, () => thread.value, { scope: () => props.tie })
+watch(() => props.tie, () => { if (!focus.value) expanded.value = null })
+// What you have read, for next visit's marker.
+watch([atBottom, () => thread.value.length], () => {
+  if (atBottom.value && thread.value.length) s.seen(Math.max(...thread.value.map(m => m.id)))
+}, { immediate: true })
+
+function ask(point: string) {
+  if (props.scope.kind === 'board' && !focus.value) s.openPoint(point)
+  else expanded.value = expanded.value === point ? null : point
+}
+
+// Every choice in flight, pinned above the thread so it never scrolls away.
+const flying = computed(() => s.desk.value && s.pkg.value ? inFlight(trails(s.desk.value, s.pkg.value)) : [])
+const flight = ref<HTMLElement | null>(null)
+// When the list is capped, say so: a fade on the edge and "+N more ↓" for the trails below it.
+const below = ref(0)
+// The visible edge is the scroll box's own bottom, inside its border; a card counts as
+// below it only if it ends past that line.
+function hidden(e: HTMLElement): HTMLElement[] {
+  const edge = e.getBoundingClientRect().top + e.clientTop + e.clientHeight + 2
+  return [...e.querySelectorAll<HTMLElement>('[data-trail]')].filter(t => t.getBoundingClientRect().bottom > edge)
+}
+function measureFlight() {
+  below.value = flight.value ? hidden(flight.value).length : 0
+}
+function moreDown() {
+  const e = flight.value
+  if (e) hidden(e)[0]?.scrollIntoView({ block: 'end', behavior: 'smooth' })
+}
+let flightObserver: ResizeObserver | undefined
+watch(flight, (e, was) => {
+  was?.removeEventListener('scroll', measureFlight)
+  flightObserver?.disconnect()
+  if (!e) { below.value = 0; return }
+  e.addEventListener('scroll', measureFlight, { passive: true })
+  flightObserver = new ResizeObserver(measureFlight)
+  flightObserver.observe(e)
+  for (const c of e.children) flightObserver.observe(c)
+  nextTick(measureFlight)
+})
+watch(() => flying.value.map(t => `${t.point.ref}:${t.stage}`).join(','), () => nextTick(() => {
+  if (flight.value) for (const c of flight.value.children) flightObserver?.observe(c)
+  measureFlight()
+}))
+onUnmounted(() => flightObserver?.disconnect())
+watch(() => s.trailAt.value, (ref) => {
+  if (!ref) return
+  nextTick(() => {
+    const el = flight.value?.querySelector<HTMLElement>(`[data-trail="${CSS.escape(ref)}"]`)
+    if (!el) return
+    el.scrollIntoView({ block: 'nearest' })
+    el.classList.add('flash')
+    setTimeout(() => el.classList.remove('flash'), 1800)
+  })
+})
+
+// While you write, the docked questions strip folds to one line and gives the thread its height.
+const writing = computed(() => useDrafts().has(s.draftKey('panel')))
+const unfolded = ref(false)
+watch(writing, (w) => { if (!w) unfolded.value = false })
+const folded = computed(() => !focus.value && writing.value && !unfolded.value && points.value.length > 0)
+</script>
+
+<template>
+  <aside class="agent-panel panel" :class="{ focus }" data-test="agent-panel" :data-mode="focus ? 'focus' : 'docked'">
+    <header class="ah">
+      <div class="r1">
+        <h2>Agent</h2>
+        <template v-if="focus">
+          <span class="eyebrow">Tied to</span><span class="tie mono" data-test="tied-to">{{ tie }}</span><span class="faint mono pinnedw">pinned</span>
+        </template>
+        <span class="grow" />
+        <button v-if="!focus" class="btn quiet mode" data-test="focus" title="Fold the page, give the thread the width · Esc returns" @click="s.focus.value = true">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" /></svg> Focus
+        </button>
+        <span class="state mono" data-test="agent-state"><span class="dot" :class="stateTone(s.desk.value?.activity.state ?? 'not_listening')" /> {{ panelLabel(s.desk.value?.activity.state ?? 'not_listening') }}</span>
+        <button v-if="focus" class="btn quiet mode" data-test="exit-focus" title="Back to the full page · Esc" @click="s.focus.value = false">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7" /></svg> Exit focus
+        </button>
+      </div>
+      <div v-if="!focus" class="r2"><span class="eyebrow">Tied to</span><span class="tie mono" data-test="tied-to">{{ tie }}</span></div>
+    </header>
+    <div v-if="flying.length" class="flightbox" :class="{ capped: below > 0 }">
+      <section ref="flight" class="flight" data-test="in-flight">
+        <p class="eyebrow agentc">In flight · {{ flying.length }}</p>
+        <TrailCard v-for="t in flying" :key="t.point.ref" :trail="t" :open="flying.length === 1" />
+      </section>
+      <button v-if="below > 0" class="more mono" data-test="in-flight-more" @click="moreDown">+{{ below }} more ↓</button>
+    </div>
+    <div ref="list" class="scroll" data-test="agent-thread">
+      <MessageList :messages="thread" :show-tie="scope.kind === 'board'" :since="s.since.value" />
+      <p v-if="!thread.length" class="muted empty">Nothing here yet. The agent posts here as it works on this {{ scope.kind === 'board' ? 'record' : 'page' }}.</p>
+      <NewPill :count="unseen" @jump="jump" />
+    </div>
+
+    <!-- Focus: every question in a rail beside the thread, opening in place. -->
+    <div v-if="focus" class="rail" data-test="rail">
+      <p class="eyebrow">{{ rail.here.length + rail.elsewhere.length }} {{ s.closed.value ? 'left open at close' : 'questions' }}<template v-if="scope.kind === 'section' && rail.here.length"> · {{ rail.here.length }} this page links to, first</template></p>
+      <template v-for="(group, gi) in [rail.here, rail.elsewhere]" :key="gi">
+        <p v-if="gi === 1 && group.length" class="eyebrow" data-test="rail-elsewhere">Elsewhere · {{ group.length }}</p>
+        <template v-for="p in group" :key="p.ref">
+          <button class="prow" :class="{ on: expanded === p.ref }" :data-open-point="p.ref" :aria-expanded="expanded === p.ref" @click="ask(p.ref)">
+            <span class="tag" :class="s.closed.value ? '' : p.state === 'answered' ? 'agent' : 'open'">{{ p.kind === 'scope' ? 'Scope' : p.label }}</span>
+            <span class="pt">{{ plainText(p.title) }}</span>
+            <span class="mono faint">{{ s.desk.value ? sectionLabel(s.desk.value, p.section) : '' }} {{ expanded === p.ref ? '▾' : '▸' }}</span>
+          </button>
+          <PointCard v-if="expanded === p.ref" :point="p" />
+        </template>
+      </template>
+      <p v-if="!rail.here.length && !rail.elsewhere.length" class="faint small">{{ s.closed.value ? 'Nothing was left open.' : 'No questions for you.' }}</p>
+    </div>
+
+    <!-- Docked: the questions strip above the composer, folded to one line while you write. -->
+    <button v-else-if="folded" class="fold mono" data-test="asks-folded" @click="unfolded = true">
+      <template v-if="s.closed.value">{{ points.length }} left open at close · show</template>
+      <template v-else>{{ points.length }} question{{ points.length === 1 ? '' : 's' }} for you · folded while you write · show</template>
+    </button>
+    <div v-else-if="points.length" class="asks" data-test="asks">
+      <p class="eyebrow" data-test="asks-heading">{{ s.closed.value ? `Left open at close · ${points.length}` : `${points.length} question${points.length === 1 ? '' : 's'} for you` }}</p>
+      <template v-for="p in points" :key="p.ref">
+        <button class="prow" :class="{ on: expanded === p.ref }" :data-open-point="p.ref" :aria-expanded="scope.kind === 'board' ? undefined : expanded === p.ref" @click="ask(p.ref)">
+          <span class="tag" :class="s.closed.value ? '' : p.state === 'answered' ? 'agent' : 'open'">{{ p.kind === 'scope' ? 'Scope' : p.label }}</span>
+          <span class="pt">{{ plainText(p.title) }}</span>
+          <span class="mono faint">{{ scope.kind === 'board' && s.desk.value ? `${sectionLabel(s.desk.value, p.section)} →` : expanded === p.ref ? '▾' : '▸' }}</span>
+        </button>
+        <PointCard v-if="expanded === p.ref" :point="p" />
+      </template>
+    </div>
+    <Composer class="comp" :section="section" :ref-id="scope.kind === 'point' ? scope.ref : null" :placeholder="`${placeholder} (Shift-Enter for a new line)`" takes-drafts draft-key="panel" />
+  </aside>
+</template>
+
+<style scoped>
+.agent-panel { display: grid; grid-template-areas: "h" "f" "t" "a" "c"; grid-template-rows: auto auto minmax(0, 1fr) auto auto; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0 var(--inset) var(--inset); height: calc(100vh - var(--top) - var(--said, 0px) - 28px); position: sticky; top: calc(var(--top) + 14px); overflow: hidden }
+.ah { grid-area: h; margin: 0 calc(-1 * var(--inset)); padding: 12px 14px; background: linear-gradient(180deg, var(--agent-soft), transparent); border-bottom: 1px solid var(--line); display: grid; gap: 6px }
+.scroll { grid-area: t; overflow-y: auto; display: grid; gap: 14px; align-content: start; padding: 4px 2px }
+.asks, .fold { grid-area: a }
+.flightbox { grid-area: f; position: relative; min-height: 0 }
+/* Capped: the last visible card fades into the edge, and a pill says how many are below. */
+.flightbox.capped::after { content: ''; position: absolute; left: 0; right: 0; bottom: 1px; height: 48px; background: linear-gradient(transparent, var(--panel)); pointer-events: none }
+.more { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 1; font-size: 11px; color: var(--agent); background: var(--panel); border: 1px solid var(--agent-line); border-radius: 999px; padding: 3px 10px; cursor: pointer; box-shadow: 0 1px 3px rgb(0 0 0 / .08) }
+.flight { display: grid; gap: 8px; max-height: 52vh; overflow-y: auto; padding: 2px 2px 8px; border-bottom: 1px solid var(--line) }
+.agentc { color: var(--agent) }
+.comp { grid-area: c }
+.r1 { display: flex; gap: 8px; align-items: center }
+.grow { flex: 1 }
+.mode { font-size: 12px; padding: 3px 8px; display: inline-flex; gap: 5px; align-items: center; border: 1px solid var(--line) }
+.pinnedw { font-size: 11px }
+.state { font-size: 11.5px; color: var(--muted); display: inline-flex; gap: 6px; align-items: center }
+.r2 { display: flex; gap: 8px; align-items: center }
+.tie { font-size: 11.5px; color: var(--agent); background: var(--agent-soft); padding: 2px 8px; border-radius: 6px }
+.asks { display: grid; gap: 6px; max-height: 45vh; overflow-y: auto; border-top: 1px solid var(--line); padding-top: 8px }
+.fold { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--open); background: none; border: 0; border-top: 1px solid var(--line); padding: 8px 0 0; text-align: left; cursor: pointer }
+.prow { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; text-align: left; font: inherit; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 10px; cursor: pointer }
+.prow:hover, .prow.on { border-color: var(--open) }
+.pt { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.empty { font-size: 12.5px }
+.small { font-size: 12.5px }
+
+/* Focus: thread and composer on the left, the questions rail on the right. */
+.agent-panel.focus { grid-template-areas: "h h" "f r" "t r" "c r"; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: auto auto minmax(0, 1fr) auto; column-gap: 0 }
+.focus .scroll, .focus .comp, .focus .flightbox { margin-right: 14px }
+.rail { grid-area: r; display: grid; gap: 6px; align-content: start; overflow-y: auto; border-left: 1px solid var(--line); padding: 4px 0 0 14px; margin-bottom: calc(-1 * var(--inset)) }
+.rail .pt { white-space: normal }
+@media (max-width: 1100px) { .agent-panel.focus { grid-template-areas: "h" "f" "t" "r" "c"; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto } .rail { border-left: 0; padding-left: 0; max-height: 35vh } }
+</style>

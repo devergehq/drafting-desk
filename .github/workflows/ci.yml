@@ -1,0 +1,157 @@
+# The last job is named "ci" and passes only when every other one did, so it can be the required
+# check and PRs can auto-merge on green.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo fmt --check
+        run: cargo fmt --check
+      - name: cargo clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: cargo test
+        run: cargo test
+
+      # -------------------------------------------------------- install script
+      - name: shellcheck
+        run: shellcheck scripts/install.sh
+      - name: install.sh on a fresh machine, then again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # A machine with nothing installed: its own HOME and install root. The release
+          # build is cached under target/ with the rest of the Rust cache.
+          DRAFTING_DESK_TARGET: ${{ github.workspace }}/target/install
+        run: |
+          # Keep the runner's Rust toolchain when HOME moves.
+          export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+          fresh="$RUNNER_TEMP/fresh"
+          mkdir -p "$fresh/home" "$fresh/bin"
+          # Run from outside any checkout, so it clones the repo itself.
+          cp scripts/install.sh "$fresh/bin/install.sh"
+          cd "$fresh"
+          export DRAFTING_DESK_INSTALL_ROOT="$fresh/root"
+          HOME="$fresh/home" "$fresh/bin/install.sh" --check || true
+          HOME="$fresh/home" "$fresh/bin/install.sh" | tee first.log
+          grep -q "not installed → " first.log
+          HOME="$fresh/home" "$fresh/root/bin/drafting-desk" session new --title "CI sample" --source-text x >/dev/null
+          HOME="$fresh/home" "$fresh/bin/install.sh" | tee second.log
+          grep -q "already up to date" second.log
+          HOME="$fresh/home" "$fresh/bin/install.sh" --check
+
+  # The dashboard's own tests, and the one binary that every browser job runs.
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: pnpm install
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+      - name: pnpm test
+        working-directory: web
+        run: pnpm test
+      - name: pnpm run e2e:build
+        working-directory: web
+        run: pnpm run e2e:build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e-binary
+          path: target/debug/drafting-desk
+          if-no-files-found: error
+          retention-days: 1
+
+  # A real browser on the real binary, in four parts at once. "alone" holds the tests that measure
+  # seconds: they run with nothing beside them.
+  browser:
+    name: browser (${{ matrix.part }})
+    needs: dashboard
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ['1/4', '2/4', '3/4', '4/4', alone]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: pnpm install
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+      # The package server is now and then so slow that this takes a quarter of an hour instead of
+      # half a minute. Then stop and ask again: what has arrived is kept. As root, so that the stop
+      # reaches apt too.
+      - name: Playwright browsers
+        working-directory: web
+        run: |
+          for try in 1 2 3; do
+            if sudo env "PATH=$PATH" timeout --kill-after=10 150 node_modules/.bin/playwright install-deps chromium webkit; then break; fi
+            [ "$try" != 3 ] || exit 1
+            echo "::warning::The system packages did not arrive in 150 seconds. Asking again."
+            sudo dpkg --configure -a
+          done
+          pnpm exec playwright install chromium webkit
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-binary
+          path: target/debug
+      - run: chmod +x target/debug/drafting-desk
+      - name: browser tests
+        working-directory: web
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          if [ "$PART" = alone ]; then pnpm run e2e:alone; else pnpm run e2e:side --shard "$PART"; fi
+      - name: e2e traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results-${{ strategy.job-index }}
+          path: web/test-results
+          if-no-files-found: ignore
+
+  ci:
+    name: ci
+    needs: [rust, dashboard, browser]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || exit 1; done

@@ -1,0 +1,472 @@
+{
+  "project": {
+    "slug": "trams",
+    "title": "City Tram Timetable",
+    "spec_ref": "tram-docs a1b2c3d4e + wiki 3 Nov",
+    "scope": "Day lines only; the night network is a later project."
+  },
+  "keys": {
+    "total": 10,
+    "as_spec": 5,
+    "varied": 1,
+    "open": 2,
+    "held": 2,
+    "covered": 6,
+    "confirmed": 4
+  },
+  "areas": [
+    {
+      "slug": "trams-stops-1a2b",
+      "title": "Stops, access and opening hours",
+      "area": "stops",
+      "hold_reason": null,
+      "keys": 4,
+      "covered": 3,
+      "needs_you": 3,
+      "open_points": 1,
+      "rules": 1,
+      "decisions": 2,
+      "sheets": 1,
+      "coverage": {
+        "total": 4,
+        "covered": 3,
+        "gaps": [
+          "R-4"
+        ],
+        "proposed": 0,
+        "needs_reconfirm": 0
+      }
+    },
+    {
+      "slug": "trams-timetables-3c4d",
+      "title": "Timetables, seasons and holidays",
+      "area": "timetables",
+      "hold_reason": null,
+      "keys": 3,
+      "covered": 3,
+      "needs_you": 1,
+      "open_points": 0,
+      "rules": 2,
+      "decisions": 1,
+      "sheets": 2,
+      "coverage": {
+        "total": 3,
+        "covered": 3,
+        "gaps": [],
+        "proposed": 0,
+        "needs_reconfirm": 0
+      }
+    },
+    {
+      "slug": "trams-notices-5e6f",
+      "title": "Notices on the stop displays",
+      "area": "notices",
+      "hold_reason": null,
+      "keys": 1,
+      "covered": 0,
+      "needs_you": 2,
+      "open_points": 2,
+      "rules": 0,
+      "decisions": 0,
+      "sheets": 0,
+      "coverage": {
+        "total": 1,
+        "covered": 0,
+        "gaps": [
+          "R-1"
+        ],
+        "proposed": 0,
+        "needs_reconfirm": 0
+      }
+    },
+    {
+      "slug": "trams-depots-7a8b",
+      "title": "Home depots (needs the night network)",
+      "area": "depots",
+      "hold_reason": "Needs the night network: not dispatched until that is scoped",
+      "keys": 2,
+      "covered": 0,
+      "needs_you": 0,
+      "open_points": 0,
+      "rules": 0,
+      "decisions": 0,
+      "sheets": 0,
+      "coverage": {
+        "total": 2,
+        "covered": 0,
+        "gaps": [
+          "R-1",
+          "R-2"
+        ],
+        "proposed": 0,
+        "needs_reconfirm": 0
+      }
+    }
+  ],
+  "requirements": [
+    {
+      "key": "TRM:FR-S01",
+      "ref": "R-1",
+      "area": "stops",
+      "session": "trams-stops-1a2b",
+      "spec_kind": "fr",
+      "spec_status": "as_spec",
+      "status": "confirmed",
+      "covered": true,
+      "text": "A stop shows the next **three departures** in each direction.",
+      "spec_text": "A stop shows the next three departures in each direction.",
+      "intent": null,
+      "rulings": [],
+      "questions": []
+    },
+    {
+      "key": "TRM:FR-S02",
+      "ref": "R-2",
+      "area": "stops",
+      "session": "trams-stops-1a2b",
+      "spec_kind": "fr",
+      "spec_status": "varied",
+      "status": "needs_reconfirm",
+      "covered": true,
+      "text": "A stop closed for works is left off the map until it reopens.",
+      "spec_text": "A stop closed for works stays on the map all year.",
+      "intent": null,
+      "rulings": [
+        "RUL-98"
+      ],
+      "questions": []
+    },
+    {
+      "key": "TRM:AC-2.1",
+      "ref": "R-3",
+      "area": "stops",
+      "session": "trams-stops-1a2b",
+      "spec_kind": "ac",
+      "spec_status": "open",
+      "status": "proposed",
+      "covered": true,
+      "text": "Two trams due in the same minute: the express is listed first.",
+      "spec_text": "Two trams due in the same minute: the express is listed first.",
+      "intent": null,
+      "rulings": [],
+      "questions": [
+        "QRY-0112"
+      ]
+    },
+    {
+      "key": "TRM:FR-S05",
+      "ref": "R-4",
+      "area": "stops",
+      "session": "trams-stops-1a2b",
+      "spec_kind": "fr",
+      "spec_status": "as_spec",
+      "status": "proposed",
+      "covered": false,
+      "text": "A rider sees the walking time to every stop.",
+      "spec_text": "A rider sees the walking time to every stop.",
+      "intent": null,
+      "rulings": [],
+      "questions": []
+    },
+    {
+      "key": "TRM:FR-T07",
+      "ref": "R-1",
+      "area": "timetables",
+      "session": "trams-timetables-3c4d",
+      "spec_kind": "fr",
+      "spec_status": "as_spec",
+      "status": "confirmed",
+      "covered": true,
+      "text": "Every line has one printed table per season.",
+      "spec_text": "Every line has one printed table per season.",
+      "intent": "Read as: one table to pin up, not one file to print from.",
+      "rulings": [],
+      "questions": []
+    },
+    {
+      "key": "TRM:FR-T08",
+      "ref": "R-2",
+      "area": "timetables",
+      "session": "trams-timetables-3c4d",
+      "spec_kind": "fr",
+      "spec_status": "as_spec",
+      "status": "confirmed",
+      "covered": true,
+      "text": "Times are shown on the 24-hour clock.",
+      "spec_text": "Times are shown on the 24-hour clock.",
+      "intent": null,
+      "rulings": [],
+      "questions": []
+    },
+    {
+      "key": "TRM:FR-T09",
+      "ref": "R-3",
+      "area": "timetables",
+      "session": "trams-timetables-3c4d",
+      "spec_kind": "fr",
+      "spec_status": "as_spec",
+      "status": "confirmed",
+      "covered": true,
+      "text": "A line with no weekend service says so.",
+      "spec_text": "A line with no weekend service says so.",
+      "intent": null,
+      "rulings": [],
+      "questions": []
+    },
+    {
+      "key": "NET-02",
+      "ref": "R-1",
+      "area": "notices",
+      "session": "trams-notices-5e6f",
+      "spec_kind": "platform",
+      "spec_status": "open",
+      "status": "proposed",
+      "covered": false,
+      "text": "A delay reaches the stop displays within a minute.",
+      "spec_text": "A delay reaches the stop displays within a minute.",
+      "intent": null,
+      "rulings": [],
+      "questions": [
+        "TQ-D3"
+      ]
+    },
+    {
+      "key": "TRM:FR-D01",
+      "ref": "R-1",
+      "area": "depots",
+      "session": "trams-depots-7a8b",
+      "spec_kind": "fr",
+      "spec_status": "held",
+      "status": "proposed",
+      "covered": false,
+      "text": "Each tram starts its day at its home depot.",
+      "spec_text": "Each tram starts its day at its home depot.",
+      "intent": null,
+      "rulings": [],
+      "questions": []
+    },
+    {
+      "key": "TRM:FR-D01a",
+      "ref": "R-2",
+      "area": "depots",
+      "session": "trams-depots-7a8b",
+      "spec_kind": "fr",
+      "spec_status": "held",
+      "status": "proposed",
+      "covered": false,
+      "text": "A tram swapped overnight keeps its line number.",
+      "spec_text": "A tram swapped overnight keeps its line number.",
+      "intent": null,
+      "rulings": [],
+      "questions": [
+        "QRY-0153"
+      ]
+    }
+  ],
+  "rulings": [
+    {
+      "ref": "RUL-98",
+      "who": "Nora Fields",
+      "decided_on": "2026-11-05",
+      "quote": "A closed stop stays **off the map**.",
+      "url": "https://example.com/RUL-98",
+      "keys": [
+        "TRM:FR-S02"
+      ],
+      "source": "Linear"
+    },
+    {
+      "ref": "SPEC:TRM:FR-S09@2026-11-02",
+      "who": "Theo Marsh",
+      "decided_on": "2026-11-02",
+      "quote": "FR-S09 is withdrawn from the spec.",
+      "url": null,
+      "keys": [
+        "TRM:FR-S09"
+      ],
+      "source": "spec amendment"
+    }
+  ],
+  "questions": [
+    {
+      "ref": "QRY-0112",
+      "question": "Two trams in the same minute: is the express *always* first?",
+      "owner": "Nora Fields",
+      "state": "raised",
+      "answer": null,
+      "answered_by": null,
+      "answered_on": null,
+      "ruling": null,
+      "url": "https://example.com/QRY-0112",
+      "keys": [
+        "TRM:AC-2.1"
+      ]
+    },
+    {
+      "ref": "QRY-0153",
+      "question": "Is FR-D01a in scope before the night network is?",
+      "owner": "Nora Fields",
+      "state": "raised",
+      "answer": null,
+      "answered_by": null,
+      "answered_on": null,
+      "ruling": null,
+      "url": null,
+      "keys": [
+        "TRM:FR-D01a"
+      ]
+    },
+    {
+      "ref": "QRY-0090",
+      "question": "Where do we show a closed stop?",
+      "owner": "Nora Fields",
+      "state": "answered",
+      "answer": "Nowhere, until it reopens.",
+      "answered_by": "Nora Fields",
+      "answered_on": "2026-11-05",
+      "ruling": "RUL-98",
+      "url": null,
+      "keys": [
+        "TRM:FR-S02"
+      ]
+    },
+    {
+      "ref": "TQ-D3",
+      "question": "Push delays to the displays, or let each display ask?",
+      "owner": "Ada O'Byrne",
+      "state": "draft",
+      "answer": null,
+      "answered_by": null,
+      "answered_on": null,
+      "ruling": null,
+      "url": null,
+      "keys": [
+        "NET-02"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "alias": "I-15",
+      "ref": "D-1",
+      "area": "timetables",
+      "session": "trams-timetables-3c4d",
+      "kind": "rule",
+      "title": "The table of the current season is never removed.",
+      "layer": "guard",
+      "status": "confirmed"
+    },
+    {
+      "alias": "I-16",
+      "ref": "D-2",
+      "area": "timetables",
+      "session": "trams-timetables-3c4d",
+      "kind": "rule",
+      "title": "One printed table per line.",
+      "layer": "database",
+      "status": "proposed"
+    },
+    {
+      "alias": "P-04",
+      "ref": "D-3",
+      "area": "stops",
+      "session": "trams-stops-1a2b",
+      "kind": "pattern",
+      "title": "Opening hours are rows, one per season.",
+      "layer": null,
+      "status": "confirmed"
+    },
+    {
+      "alias": "D-14",
+      "ref": "D-4",
+      "area": "stops",
+      "session": "trams-stops-1a2b",
+      "kind": "design",
+      "title": "Keep opening hours with the stop, not the line.",
+      "layer": null,
+      "status": "needs_reconfirm"
+    }
+  ],
+  "inbox": [
+    {
+      "session": "trams-notices-5e6f",
+      "area": "notices",
+      "ref": "Q-1",
+      "label": "1a",
+      "kind": "point",
+      "title": "Push to the **displays**, or let each one ask?",
+      "why": "open point",
+      "blocks": 14
+    },
+    {
+      "session": "trams-stops-1a2b",
+      "area": "stops",
+      "ref": "D-4",
+      "label": "D-14",
+      "kind": "decision",
+      "title": "Keep opening hours with the stop",
+      "why": "TRM:FR-S02 varied by RUL-98",
+      "blocks": 3
+    },
+    {
+      "session": "trams-stops-1a2b",
+      "area": "stops",
+      "ref": "R-4",
+      "label": "TRM:FR-S05",
+      "kind": "requirement",
+      "title": "A rider sees the walking time to every stop",
+      "why": "to confirm",
+      "blocks": 0
+    },
+    {
+      "session": "trams-timetables-3c4d",
+      "area": "timetables",
+      "ref": "S-2",
+      "label": "W06",
+      "kind": "sheet",
+      "title": "A season's table, from draft to display",
+      "why": "to confirm",
+      "blocks": 0
+    }
+  ],
+  "check": {
+    "ok": false,
+    "unowned_keys": [
+      "TRM:FR-S09"
+    ],
+    "gaps": [
+      {
+        "key": "TRM:FR-S05",
+        "area": "stops"
+      },
+      {
+        "key": "NET-02",
+        "area": "notices"
+      }
+    ],
+    "stale_refs": [
+      {
+        "from": "stops/D-2",
+        "to": "timetables/D-5",
+        "why": "superseded"
+      }
+    ],
+    "newer_revisions": [
+      {
+        "from": "stops/S-1",
+        "key": "TRM:FR-T07",
+        "pinned": 1,
+        "now": 2
+      }
+    ],
+    "unruled_amendments": [],
+    "open_but_settled": [
+      {
+        "key": "TRM:AC-2.1",
+        "question": "QRY-0112",
+        "by": "stops/D-1"
+      }
+    ],
+    "duplicate_aliases": []
+  }
+}
