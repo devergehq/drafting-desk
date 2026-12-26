@@ -280,7 +280,8 @@ fn a_question_opens_again_when_the_agent_withdraws_its_decision() {
     assert_eq!((p.state, &p.resolved_by), (PointState::Open, &None));
     assert_eq!(before(&p), [("D-1", "Asked too early")]);
     assert_eq!(s.desk(&slug).unwrap().counts.open_points, 1);
-    assert_eq!(s.questions_opened_by(&slug, &d1).unwrap(), ["Q-1"]);
+    let open = s.questions_opened_by(&slug, &d1).unwrap();
+    assert_eq!((open[0].question.as_str(), &open[0].choice), ("Q-1", &None));
 
     // The developer can answer it, and a new decision settles it. What was withdrawn stays.
     choose(&mut s, &slug, "A");
@@ -311,6 +312,8 @@ fn a_question_that_opens_again_keeps_the_developers_choice() {
     let p = point(&s, &slug);
     assert_eq!(p.state, PointState::Answered);
     assert_eq!(p.answer.unwrap().option, "B");
+    let open = s.questions_opened_by(&slug, &d).unwrap();
+    assert_eq!(open[0].choice.as_deref(), Some("B"));
     choose(&mut s, &slug, "A");
     assert_eq!(point(&s, &slug).answer.unwrap().option, "A");
 }
@@ -395,6 +398,25 @@ fn the_developers_yes_to_a_withdrawal_opens_the_question_and_tells_the_agent() {
     let told = s.inbox(&slug).unwrap();
     assert_eq!(told.len(), 1);
     assert_eq!(told[0].body, "D-1 is withdrawn. Q-1 is open again.");
+}
+
+#[test]
+fn the_agent_is_told_that_a_choice_still_stands() {
+    let (mut s, slug) = setup();
+    choose(&mut s, &slug, "A");
+    choose(&mut s, &slug, "B");
+    let d = write_up(&mut s, &slug, None);
+    s.confirm_all(&slug, "developer").unwrap();
+    s.withdraw(&slug, &d, "The kitchen has no tablet").unwrap();
+    s.inbox(&slug).unwrap();
+    answer(&mut s, &slug, &d, true);
+    // Nothing waits for the developer, so the agent must not wait for them either.
+    assert_eq!(point(&s, &slug).state, PointState::Answered);
+    assert_eq!(s.desk(&slug).unwrap().counts.needs_you, 0);
+    assert_eq!(
+        s.inbox(&slug).unwrap()[0].body,
+        "D-1 is withdrawn. Q-1 is open again. The developer's choice B still stands: write a new decision for it."
+    );
 }
 
 #[test]

@@ -690,8 +690,30 @@ fn stands(c: &Connection, mut id: i64) -> Result<Stands> {
     }
 }
 
+/// A question that is open again because the decision that settled it was withdrawn.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct OpenAgain {
+    pub question: String,
+    /// What the developer chose, which still stands: the agent writes the next decision. Without
+    /// a choice, the question waits for the developer.
+    pub choice: Option<String>,
+}
+
+impl std::fmt::Display for OpenAgain {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{} is open again.", self.question)?;
+        match &self.choice {
+            Some(o) => write!(
+                f,
+                " The developer's choice {o} still stands: write a new decision for it."
+            ),
+            None => Ok(()),
+        }
+    }
+}
+
 /// The questions that are open again because decision `id` was withdrawn.
-pub(crate) fn opened_by(c: &Connection, sid: i64, id: i64) -> Result<Vec<String>> {
+pub(crate) fn opened_by(c: &Connection, sid: i64, id: i64) -> Result<Vec<OpenAgain>> {
     let points: Vec<(i64, i64)> = c
         .prepare(
             "SELECT num, resolved_by FROM points
@@ -703,7 +725,16 @@ pub(crate) fn opened_by(c: &Connection, sid: i64, id: i64) -> Result<Vec<String>
     for (num, by) in points {
         let now = stands(c, by)?;
         if now.id == id && now.withdrawn.is_some() {
-            open.push(format!("Q-{num}"));
+            let question = format!("Q-{num}");
+            let choice = c
+                .query_row(
+                    "SELECT option FROM messages
+                     WHERE session_id = ?1 AND kind = 'choice' AND ref = ?2 ORDER BY id DESC LIMIT 1",
+                    params![sid, question],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            open.push(OpenAgain { question, choice });
         }
     }
     Ok(open)
@@ -713,7 +744,7 @@ pub(crate) fn opened_by(c: &Connection, sid: i64, id: i64) -> Result<Vec<String>
 
 impl Store {
     /// The questions that are open again because this decision was withdrawn.
-    pub fn questions_opened_by(&self, slug: &str, decision: &str) -> Result<Vec<String>> {
+    pub fn questions_opened_by(&self, slug: &str, decision: &str) -> Result<Vec<OpenAgain>> {
         let ItemRef::Decision(num) = ItemRef::parse(decision)? else {
             return Ok(vec![]);
         };

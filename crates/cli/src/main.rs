@@ -1834,7 +1834,7 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
             if target.trim().starts_with(['D', 'd']) {
                 let open = store.questions_opened_by(&session, &target)?;
                 if !open.is_empty() {
-                    done["open_again"] = open.into();
+                    done["open_again"] = json!(open);
                 }
             }
             print(done);

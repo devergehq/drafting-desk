@@ -638,7 +638,10 @@ fn a_decision_resolves_an_open_point_through_the_cli() {
         "asked too early",
     ]);
     assert_eq!(out["withdrawn"], "D-1");
-    assert_eq!(out["open_again"], serde_json::json!(["Q-1"]));
+    assert_eq!(
+        out["open_again"],
+        serde_json::json!([{ "question": "Q-1", "choice": null }])
+    );
 }
 
 #[test]

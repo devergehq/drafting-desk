@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+use crate::desk::OpenAgain;
 use crate::error::{Result, StoreError};
 use crate::model::{AmendCause, ItemRef, Role, Status};
 use crate::util::now;
@@ -833,17 +834,17 @@ impl Store {
 }
 
 /// The questions that are open again now that this item is withdrawn.
-fn opens(c: &Connection, sid: i64, kind: &str, id: i64) -> Result<Vec<String>> {
+fn opens(c: &Connection, sid: i64, kind: &str, id: i64) -> Result<Vec<OpenAgain>> {
     match kind {
         "decision" => crate::desk::opened_by(c, sid, id),
         _ => Ok(vec![]),
     }
 }
 
-fn opened(says: &str, questions: &[String]) -> String {
+fn opened(says: &str, questions: &[OpenAgain]) -> String {
     questions
         .iter()
-        .fold(says.to_string(), |s, q| format!("{s} {q} is open again."))
+        .fold(says.to_string(), |s, q| format!("{s} {q}"))
 }
 
 fn with(says: &str, note: &str) -> String {

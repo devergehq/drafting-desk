@@ -399,7 +399,7 @@ Every command prints JSON. Exit 1 on an error, 3 for `coverage --strict` with ga
 | `sheet revise --session s S-n [--mermaid-file f] [--body-file f]` | Redraw. One that the developer confirmed stays as it is until they agree. |
 | `decision add --session s --title … --chosen "L: summary" [--rejected "L: summary :: reason"]… --req R-n [--supersedes D-n]` | Add a decision. If the developer confirmed D-n, it stays in force until they agree. |
 | `link --session s S-n --req R-n[:why] [--illustrates]` | One more link. One to something confirmed waits until the developer agrees. |
-| `withdraw --session s <ref> --reason …` | Take an item out, keeping it. One that the developer confirmed stays until they agree. Also takes `Q-n`, `E-n`, `F-n`. |
+| `withdraw --session s <ref> --reason …` | Take an item out, keeping it. One that the developer confirmed stays until they agree. Also takes `Q-n`, `E-n`, `F-n`. If questions open again with it, `open_again` names them, each with the developer's `choice` if there is one: that still stands, and the agent writes a new decision for it. |
 | `coverage --session s [--strict]` | Gaps and what is waiting. |
 | `export --session s [--repo .]` | Write the package. Reports open points (`open_points`) but does not refuse; they are not in the package. |
 | `verify <dir>` | Check a package or a project export against its manifest. `kind` says which it was. |
