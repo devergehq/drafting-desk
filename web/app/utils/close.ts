@@ -2,6 +2,7 @@
 // the agent's suggestion, the closed banner's line, and the home page's search. Closing is
 // the developer's; the agent can only suggest it. Pure, so the unit tests can hold it.
 
+import { asksYou } from './board'
 import { reviewItems, shortDate } from './review'
 import type { Closed, Desk, Message, Outcome, Package, SectionKey, SessionSummary } from './types'
 
@@ -25,7 +26,7 @@ export function unfinished(d: Desk, p: Package): Unfinished[] {
     ref: i.ref, hash: i.hash, text: i.text, section: i.section, point: false,
     why: i.change?.edit ? 'to be changed' as const : i.change && !i.change.by ? 'to be withdrawn' as const : i.status === 'needs_reconfirm' ? 'needs reconfirm' as const : 'unconfirmed' as const,
   }))
-  const points: Unfinished[] = d.points.filter(q => q.state === 'open')
+  const points: Unfinished[] = d.points.filter(asksYou)
     .map(q => ({ ref: q.ref, hash: q.content_hash, text: `${q.label}: ${q.title}`, why: 'open point' as const, section: q.section, point: true }))
   const gaps: Unfinished[] = p.coverage.gaps.map((ref) => {
     const r = p.requirements.find(x => x.ref === ref)

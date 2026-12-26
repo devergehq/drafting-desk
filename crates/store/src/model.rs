@@ -389,6 +389,10 @@ pub struct Decision {
     pub waiting: Option<crate::Waiting>,
     /// The item this one replaces as soon as the developer agrees.
     pub replaces: Option<crate::Replaces>,
+    /// Questions it settles, or would settle, with another option than the developer chose. Only
+    /// while it waits for them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub other_choice: Vec<crate::OtherChoice>,
     pub withdrawn_reason: Option<String>,
     pub links: Vec<Link>,
     pub status: Status,

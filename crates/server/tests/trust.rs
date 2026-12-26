@@ -565,6 +565,85 @@ fn choosing_without_the_cookie_is_refused() {
     assert!(messages(&f).is_empty());
 }
 
+/// What an agent noted as the developer's answer becomes one by their press alone, for the note
+/// they were shown, and once.
+#[test]
+fn a_noted_answer_is_the_developers_to_confirm_as_shown_and_once() {
+    let f = start();
+    add_point(&f);
+    let mut s = Store::open(&f.db).unwrap();
+    let old = s.hear(&f.slug, "Q-1", "A", "The first.").unwrap().id;
+    let id = s.hear(&f.slug, "Q-1", "B", "The second.").unwrap().id;
+    let state = |s: &Store| s.desk(&f.slug).unwrap().points[0].state;
+    let post = |id: i64, body: &str, cookie: Option<&(&'static str, String)>| {
+        let path = format!("/api/sessions/{}/points/Q-1/heard/{id}", f.slug);
+        let mut headers = vec![origin(f.addr), json()];
+        headers.extend(cookie.cloned());
+        request(f.addr, "POST", &path, &headers, body)
+    };
+    let yes = format!(r#"{{"agreed":true,"press":"{:032x}"}}"#, 1);
+    assert_eq!(post(id, &yes, None).status, 401);
+    let cookie = sign_in(f.addr);
+    assert_eq!(post(old, &yes, Some(&cookie)).status, 409);
+    assert_eq!(post(id, r#"{"agreed":"yes"}"#, Some(&cookie)).status, 400);
+    assert_eq!(state(&s), PointState::Open);
+    assert!(messages(&f).is_empty());
+
+    let r = post(id, &yes, Some(&cookie));
+    assert_eq!(r.status, 200, "{}", r.body);
+    let again = post(id, &yes, Some(&cookie));
+    assert!(again.body.contains(r#""again":true"#), "{}", again.body);
+    assert_eq!(state(&s), PointState::Answered);
+    assert_eq!(messages(&f).len(), 1);
+}
+
+#[test]
+fn a_request_to_withdraw_an_answered_question_is_the_developers_to_answer_as_shown_and_once() {
+    let f = start();
+    add_point(&f);
+    let mut s = Store::open(&f.db).unwrap();
+    let h = s.hear(&f.slug, "Q-1", "B", "The second.").unwrap().id;
+    s.answer_heard(&f.slug, "Q-1", h, true).unwrap();
+    assert!(!s.withdraw_desk_item(&f.slug, "Q-1", "Not needed").unwrap());
+    let point = |s: &Store| s.desk(&f.slug).unwrap().points.remove(0);
+    let id = point(&s).withdrawal.unwrap().id;
+    let post = |id: i64, body: &str, cookie: Option<&(&'static str, String)>| {
+        let path = format!("/api/sessions/{}/points/Q-1/withdrawal/{id}", f.slug);
+        let mut headers = vec![origin(f.addr), json()];
+        headers.extend(cookie.cloned());
+        request(f.addr, "POST", &path, &headers, body)
+    };
+    let no = |option: &str, press: u8| {
+        format!(
+            r#"{{"agreed":false,"option":"{option}","note":"We need it.","press":"{press:032x}"}}"#
+        )
+    };
+    assert_eq!(post(id, &no("B", 1), None).status, 401);
+    let cookie = sign_in(f.addr);
+    assert_eq!(post(id + 1, &no("B", 2), Some(&cookie)).status, 409);
+    assert_eq!(post(id, &no("A", 3), Some(&cookie)).status, 409);
+    for body in [r#"{"agreed":true}"#, r#"{"option":"B"}"#] {
+        assert_eq!(post(id, body, Some(&cookie)).status, 400);
+    }
+    assert_eq!(point(&s).withdrawal.unwrap().id, id);
+    assert_eq!(messages(&f).len(), 1);
+
+    let r = post(id, &no("B", 4), Some(&cookie));
+    assert_eq!(r.status, 200, "{}", r.body);
+    let again = post(id, &no("B", 4), Some(&cookie));
+    assert!(again.body.contains(r#""again":true"#), "{}", again.body);
+    assert_eq!(messages(&f).len(), 2);
+    assert_eq!(
+        (point(&s).state, point(&s).withdrawal),
+        (PointState::Answered, None)
+    );
+    let told = s.inbox(&f.slug).unwrap();
+    assert_eq!(
+        told.last().unwrap().body,
+        "Keep Q-1. My answer is still B. We need it."
+    );
+}
+
 #[test]
 fn the_developer_accepts_a_proposal() {
     let f = start();

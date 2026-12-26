@@ -328,6 +328,44 @@ adds a line, Enter sends. A half-written message is kept on the session, so it s
 Exit focus and switching views. While there is text in it, the docked questions strip
 folds to one line ("4 questions for you · folded while you write · show").
 
+### An answer given in the conversation (schema v15)
+
+The developer sometimes answers an open point in the conversation with the agent instead of on
+the desk. The agent notes the option and the words with `point heard`. That is the agent's
+account, so the point stays open and still waits on the developer. The desk shows it, marked
+"Said in the conversation", with a yes and a no:
+
+| The developer | What happens |
+|---|---|
+| says yes | It is recorded as their choice, like one made on the desk, and keeps the mark. |
+| says no | The point is open as before, and the agent's inbox says so. |
+| chooses an option | That is the answer, and the note no longer counts. |
+
+A press is for the note that was shown: a newer note takes its place, and an older one is refused
+with `409`. A decision settles a point only with the developer's answer, and only if it chooses the
+same option. A point with a note that waits can't be withdrawn.
+Points settled without an answer before version 15 stay settled.
+
+A decision that **replaces** the one that settles a point may choose another option: before a pull
+request, decisions are brought in line with what was built. That is not refused, but marked. While
+such a decision waits on the developer, it carries `other_choice` (the point, the option they chose
+last, and the option it chooses, if any), and the page says so wherever they confirm it.
+
+### Withdrawing a point that the developer has answered (schema v16)
+
+`withdraw` on an answered point records a request, and the point stays as it is, with its answer.
+It then waits on the developer again and counts in "needs you". The desk shows the agent's reason
+with two buttons:
+
+| What happens | The point | The agent's inbox |
+|---|---|---|
+| The developer says yes | It is withdrawn, for the agent's reason. | "Q-1 is withdrawn." |
+| The developer says no | It stays, with its answer. | "Keep Q-1. My answer is still B.", and their reason if they gave one. |
+| A decision settles it instead | The request ends, and doesn't come back if the point opens again. | Nothing |
+
+A press is for the request and the answer that were shown. If the agent has asked again for another
+reason, or another option stands now, it is refused with `409`.
+
 ### The Choose → Confirm trail (schema v6)
 
 Every open point the developer answers becomes a trail with three stops, each with its
@@ -408,7 +446,8 @@ Every command prints JSON. Exit 1 on an error, 3 for `coverage --strict` with ga
 | `session desk <slug>` | The working desk: sections, points, entries, figures, messages, criteria, counts. |
 | `section set --session s <key> [--template t] [--heading h] [--intro i] [--summary "one line"] [--hide \| --show]` / `section list` | Shape the board for this piece of work. `--summary` leads the section's Board tile. |
 | `point add --session s --section k [--label 1a] [--scope] --title … --question … (--option "A: title"… \| --options-file f.json) [--req R-n]…` / `point list` | Put a question to the developer. |
-| `decision add … --resolves Q-n` | Record the decision that settles an open point. |
+| `decision add … --resolves Q-n` | Record the decision that settles an open point. Refused, with nothing written, until the developer has answered it, and unless `--chosen` is the option they chose. |
+| `point heard --session s Q-n --option B --said "…"` | Note what the developer answered in the conversation. It counts once they say yes on the desk. |
 | `entry add --session s --section k [--kind note\|state] --text … [--detail …] [--tag …] [--point Q-n]` / `entry set` | A note or a states-table row. |
 | `figure add --session s --section k --png f --title … [--caption …] [--tag …] [--point Q-n]` / `figure set [--point Q-n]` | A frame, e.g. exported from pen. `--point` puts it beside that point in the Conversation view. |
 | `ref add --session s [--section backend] path:line[-end] [--note …] [--point Q-n]` | Where something lives in the code, listed under the page's diagram. |
@@ -435,6 +474,8 @@ Every command prints JSON. Exit 1 on an error, 3 for `coverage --strict` with ga
 | `GET /api/sessions/{slug}/figures/{F-n}.png` | none | The PNG, `image/png`, with `default-src 'none'; sandbox`. |
 | `POST /api/sessions/{slug}/messages` `{section, ref?, body}` | cookie | The developer writes to the agent. |
 | `POST /api/sessions/{slug}/points/{Q-n}/choose` `{option, hash, note?}` | cookie | Answers an open point, bound to the content hash shown; `409` if it changed. Records **no** decision. |
+| `POST /api/sessions/{slug}/points/{Q-n}/heard/{id}` `{agreed, press}` | cookie | Yes or no to what the agent noted as the developer's answer. A yes records the choice. `409` if that note is no longer asked about. |
+| `POST /api/sessions/{slug}/points/{Q-n}/withdrawal/{id}` `{agreed, option, note, press}` | cookie | Yes or no to the agent's request to withdraw a point they answered. `option` is the answer that was shown. `409` if the request no longer waits or another answer stands. |
 | `POST /api/sessions/{slug}/decisions/{D-n}/not-why` `{hash, note?}` | cookie | "That's not why": sends a write-up still waiting on the developer back to the agent with a note, bound to its content hash; `409` if it changed. Confirms nothing and keeps the choice. |
 | `POST /api/sessions/{slug}/messages/{id}/reply` `{verdict: accept\|change\|not_now, body?}` | cookie | The developer's verdict on a proposal. |
 | anything else | none | The dashboard (single-page fallback to `index.html`). |
@@ -485,7 +526,7 @@ every Drafting Desk, move `desk.db`, `desk.db-wal` and `desk.db-shm` away, and c
 running when a newer version upgrades the store** stops using it from 0.12.0 on: the server reads the
 number at each request, and each write reads it again under its lock. Before that they
 went on, which does no harm with version 11: it only adds a table. **Version 12** adds the tables
-`changes` and `earlier`, **version 13** the table `edits`, and **version 14** the table `settled_before`; none changes a row. **Any change to what is stored raises `SCHEMA_VERSION`**, even when no
+`changes` and `earlier`, **version 13** the table `edits`, **version 14** the table `settled_before`, **version 15** the tables `heard` and `heard_answers`, and **version 16** the tables `withdrawals` and `withdrawal_answers`; none changes a row. **Any change to what is stored raises `SCHEMA_VERSION`**, even when no
 table changes.
 
 Run by hand, `serve` works as it always did: `127.0.0.1` only, its own port, no redirect.

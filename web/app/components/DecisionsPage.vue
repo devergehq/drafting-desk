@@ -61,6 +61,7 @@ reading.follow(() => current.value && { ref: current.value.item.ref, text: (plan
   () => s.pkg.value ? { item: current.value?.item.ref } : null)
 const events = computed(() => s.pkg.value && current.value ? decisionHistory(current.value, s.pkg.value, s.desk.value) : [])
 const point = computed(() => current.value?.kind === 'decision' ? settles(s.desk.value, current.value.item.ref, s.pkg.value ?? undefined) : undefined)
+const others = computed(() => current.value?.kind === 'decision' ? current.value.item.other_choice ?? [] : [])
 const kindWord = computed(() => current.value?.kind === 'sheet' ? 'Sheet' : 'Decision')
 const isAmended = (c: ReconfirmCause): c is AmendedCause => c.kind === 'amended'
 
@@ -154,7 +155,8 @@ const shortcutNote = useShortcuts({ j: move(1), k: move(-1), c: confirmByKey })
       </div>
       <div v-else-if="current.item.status === 'proposed' && !current.item.replaces" class="why quiet" data-test="detail-why">
         <p class="eyebrow">Why it needs you</p>
-        <p v-if="point?.answer">The agent wrote this up from your choice of {{ point.answer.option }} on point {{ point.label }}. Confirm it if it says what you meant.</p>
+        <OtherChoice v-if="others.length" :of="others" />
+        <p v-else-if="point?.answer">The agent wrote this up from your choice of {{ point.answer.option }} on point {{ point.label }}. Confirm it if it says what you meant.</p>
         <p v-else>The agent proposed this. Nothing is agreed until you confirm it.</p>
       </div>
 
@@ -174,6 +176,7 @@ const shortcutNote = useShortcuts({ j: move(1), k: move(-1), c: confirmByKey })
       </div>
       <SheetCard v-else :sheet="current.item" bare />
 
+      <OtherChoice v-if="current.item.replaces || current.item.status === 'needs_reconfirm'" :of="others" />
       <ItemChange :key="current.item.ref" :item="current.item.ref" :around="moving" />
       <ChangedNote v-if="s.developer.value && plan" :items="readOf(s.slug.value, plan.items)" />
       <div v-if="s.developer.value && plan" class="acts">

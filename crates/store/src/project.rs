@@ -1829,11 +1829,7 @@ impl Store {
                 }
             }
             // Inbox: open points nobody answered, then everything waiting on a confirm.
-            for pt in d
-                .points
-                .iter()
-                .filter(|x| x.state == crate::PointState::Open)
-            {
+            for pt in d.points.iter().filter(|x| x.needs_you()) {
                 inbox.push(InboxItem {
                     session: session.clone(),
                     area: area.clone(),
@@ -1953,11 +1949,7 @@ impl Store {
                 keys: area_keys,
                 covered: area_covered,
                 needs_you: d.counts.needs_you,
-                open_points: d
-                    .points
-                    .iter()
-                    .filter(|x| x.state == crate::PointState::Open)
-                    .count(),
+                open_points: d.points.iter().filter(|x| x.needs_you()).count(),
                 rules: p
                     .decisions
                     .iter()

@@ -201,6 +201,8 @@ export interface Decision {
   waiting?: Waiting | null
   /** The confirmed item that this one replaces once you agree (0.15.0). */
   replaces?: { id: number, ref: string } | null
+  /** Questions that it settles with another option than you chose, while it waits for you (0.21.0). */
+  other_choice?: OtherChoice[]
   withdrawn_reason: string | null
   links: Link[]
   status: Status
@@ -219,6 +221,9 @@ export interface Decision {
   repo?: string | null
   refs?: ItemRef[]
 }
+
+/** `decides`: null if the decision names none of the question's options. */
+export interface OtherChoice { point: string, chose: string, decides: string | null }
 
 export type DecisionKind = 'design' | 'rule' | 'pattern'
 
@@ -271,7 +276,12 @@ export interface Point {
   options: PointOption[]
   requirements: string[]
   state: PointState
-  answer: { option: string, note: string, at: string } | null
+  /** `heard`: said in the conversation and confirmed here. The words the agent noted. */
+  answer: { option: string, note: string, at: string, heard: string | null } | null
+  /** The agent's note of an answer from the conversation. No answer until the developer says yes. */
+  heard: { id: number, option: string, words: string, at: string } | null
+  /** The agent's request to withdraw it although it is answered, while it waits for the yes or no. */
+  withdrawal: { id: number, reason: string, at: string } | null
   resolved_by: string | null
   /** Decisions that settled it and were withdrawn, oldest first. */
   settled_before: { decision: string, reason: string }[]

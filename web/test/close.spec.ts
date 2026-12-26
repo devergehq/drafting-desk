@@ -11,7 +11,7 @@ const msg = (over: Partial<Message>): Message => ({
 
 const point = (ref: string, state: Point['state']): Point => ({
   ref, label: ref === 'Q-1' ? '1a' : '2', kind: 'question', section: 'backend', title: `Point ${ref}`, question: '?', context: '',
-  options: [], requirements: [], state, answer: null, resolved_by: null, settled_before: [], withdrawn_reason: null, content_hash: 'h', created_at: '',
+  options: [], requirements: [], state, answer: null, resolved_by: null, heard: null, withdrawal: null, settled_before: [], withdrawn_reason: null, content_hash: 'h', created_at: '',
 })
 
 function desk(over: Partial<Desk> = {}): Desk {
@@ -40,6 +40,11 @@ function pkg(): Package {
 }
 
 describe('closing a session out', () => {
+  it('lists an answered point that the agent asks to withdraw, and no other answered one', () => {
+    const asked = { ...point('Q-3', 'answered'), withdrawal: { id: 1, reason: 'Out of scope', at: '' } }
+    const d = desk({ points: [point('Q-2', 'answered'), asked] })
+    expect(unfinished(d, pkg()).filter(i => i.point).map(i => i.ref)).toEqual(['Q-3'])
+  })
   it('lists the unconfirmed, the ones to reconfirm, the open points and the gaps', () => {
     const left = unfinished(desk(), pkg())
     expect(left.map(i => `${i.why}:${i.ref}`)).toEqual(['unconfirmed:D-1', 'needs reconfirm:D-2', 'open point:Q-1', 'gap:R-2'])

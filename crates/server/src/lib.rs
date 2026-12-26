@@ -48,7 +48,9 @@ use axum::http::{header, HeaderMap, HeaderValue, Method, Request, Response, Stat
 use axum::middleware::{self, Next};
 use axum::routing::{get, post};
 use axum::Router;
-use drafting_desk_store::{ChangeAnswer, DeveloperMessage, Place, Store, StoreError, Verdict};
+use drafting_desk_store::{
+    ChangeAnswer, DeveloperMessage, Place, Store, StoreError, Verdict, WithdrawalAnswer,
+};
 use serde_json::{json, Value};
 
 pub const COOKIE: &str = "dd_developer";
@@ -278,6 +280,14 @@ fn routes(state: Arc<AppState>) -> Router {
         .route(
             "/api/sessions/{slug}/points/{reference}/choose",
             post(choose),
+        )
+        .route(
+            "/api/sessions/{slug}/points/{reference}/heard/{id}",
+            post(answer_heard),
+        )
+        .route(
+            "/api/sessions/{slug}/points/{reference}/withdrawal/{id}",
+            post(answer_withdrawal),
         )
         .route(
             "/api/sessions/{slug}/decisions/{reference}/not-why",
@@ -1160,6 +1170,62 @@ async fn choose(
         note: field(&v, "note").unwrap_or_default(),
     };
     say(&state, &slug, at, &v, m)
+}
+
+/// The developer's yes or no to what the agent noted as their answer: `{"agreed": true | false}`.
+/// `409` if that note is no longer asked about.
+async fn answer_heard(
+    State(state): State<Arc<AppState>>,
+    Path((slug, reference, id)): Path<(String, String, i64)>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response<Body> {
+    if !is_developer(&state, &headers) {
+        return not_developer(&state);
+    }
+    let v = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
+    let Some(agreed) = v.get("agreed").and_then(Value::as_bool) else {
+        return problem(StatusCode::BAD_REQUEST, "Send {\"agreed\": true | false}.");
+    };
+    // An option chosen on the same point answers it, too.
+    let mut at = one(format!("{slug} heard {reference} {id}"));
+    at.ends.push(format!("{slug} choose {reference}"));
+    at.ends.push(format!("{slug} not-yet {reference}"));
+    once(&state, at, &v, |s| {
+        Ok(json!({ "id": s.answer_heard(&slug, &reference, id, agreed)? }))
+    })
+}
+
+/// The developer's yes or no to the agent's request to withdraw a question they answered:
+/// `{"agreed": true | false, "option": "B", "note": "…"}`, with the answer that stood beside it.
+/// `409` if the request no longer waits, or another answer stands now.
+async fn answer_withdrawal(
+    State(state): State<Arc<AppState>>,
+    Path((slug, reference, id)): Path<(String, String, i64)>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response<Body> {
+    if !is_developer(&state, &headers) {
+        return not_developer(&state);
+    }
+    let v = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
+    let agreed = v.get("agreed").and_then(Value::as_bool);
+    let (Some(agreed), Some(option)) = (agreed, field(&v, "option")) else {
+        return problem(
+            StatusCode::BAD_REQUEST,
+            "Send {\"agreed\": true | false, \"option\": the answer that was shown}.",
+        );
+    };
+    let a = WithdrawalAnswer {
+        id,
+        option,
+        agreed,
+        note: field(&v, "note").unwrap_or_default(),
+    };
+    let at = one(format!("{slug} withdrawal {reference} {id}"));
+    once(&state, at, &v, |s| {
+        Ok(json!({ "id": s.answer_withdrawal(&slug, &reference, &a)? }))
+    })
 }
 
 /// "That's not why": send a decision's write-up back to the agent with a note, bound to the

@@ -586,6 +586,65 @@ fn a_decision_resolves_an_open_point_through_the_cli() {
         "--req",
         "R-1",
     ]);
+    let decide = |chosen: &str| {
+        d.cmd()
+            .args([
+                "decision",
+                "add",
+                "--session",
+                &slug,
+                "--title",
+                "Too early",
+            ])
+            .args(["--chosen", chosen, "--req", "R-1", "--resolves", "Q-1"])
+            .assert()
+            .failure()
+    };
+    decide("B: Accept this order").stderr(contains("Q-1 has no answer from the developer yet"));
+    let out = d.json(&[
+        "point",
+        "heard",
+        "--session",
+        &slug,
+        "Q-1",
+        "--option",
+        "B",
+        "--said",
+        "The second one.",
+    ]);
+    assert_eq!(out["heard"]["option"], "B");
+    let desk = d.json(&["session", "desk", &slug]);
+    assert_eq!(desk["points"][0]["state"], "open");
+    assert_eq!(desk["points"][0]["heard"]["words"], "The second one.");
+    decide("B: Accept this order").stderr(contains("waits for their yes on the desk"));
+    // No command can say yes for the developer.
+    let id = out["heard"]["id"].as_i64().unwrap();
+    drafting_desk_store::Store::open(&d.dir.path().join("desk.db"))
+        .unwrap()
+        .answer_heard(&slug, "Q-1", id, true)
+        .unwrap();
+    // Nor can one withdraw what they answered: it asks them.
+    let out = d.json(&[
+        "withdraw",
+        "--session",
+        &slug,
+        "Q-1",
+        "--reason",
+        "Too early",
+    ]);
+    assert_eq!(out["waits"], "Q-1");
+    assert_eq!(
+        out["note"],
+        "The developer has answered Q-1, so it stays until they agree. They are asked on the desk."
+    );
+    let desk = d.json(&["session", "desk", &slug]);
+    assert_eq!(desk["points"][0]["state"], "answered");
+    assert_eq!(desk["points"][0]["withdrawal"]["reason"], "Too early");
+    decide("A: A plain button press").stderr(contains(
+        "The developer chose B on Q-1, and this decision chooses A.",
+    ));
+    let pkg = d.json(&["session", "show", &slug]);
+    assert!(pkg["decisions"].as_array().unwrap().is_empty());
     let r = d.json(&[
         "decision",
         "add",
@@ -640,7 +699,7 @@ fn a_decision_resolves_an_open_point_through_the_cli() {
     assert_eq!(out["withdrawn"], "D-1");
     assert_eq!(
         out["open_again"],
-        serde_json::json!([{ "question": "Q-1", "choice": null }])
+        serde_json::json!([{ "question": "Q-1", "choice": "B" }])
     );
 }
 
@@ -849,7 +908,7 @@ fn the_binary_reports_its_version() {
         .assert()
         .success()
         .stdout(contains(env!("CARGO_PKG_VERSION")));
-    assert_eq!(env!("CARGO_PKG_VERSION"), "0.19.0");
+    assert_eq!(env!("CARGO_PKG_VERSION"), "0.21.0");
 }
 
 #[test]

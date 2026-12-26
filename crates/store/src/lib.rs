@@ -25,6 +25,7 @@ pub mod desk;
 pub mod error;
 pub mod export;
 pub mod findings;
+mod heard;
 pub mod linear;
 pub mod model;
 mod once;
@@ -32,6 +33,7 @@ pub mod project;
 mod render;
 pub mod schema;
 pub mod util;
+mod withdrawal;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -46,8 +48,10 @@ pub use changes::{
 };
 pub use desk::*;
 pub use error::{Result, StoreError};
+pub use heard::Heard;
 pub use model::*;
 pub use once::Place;
+pub use withdrawal::{Withdrawal, WithdrawalAnswer};
 
 use util::{hash_fields, now, slugify};
 
@@ -335,11 +339,7 @@ impl Store {
                 let p = self.package(slug)?;
                 let d = self.desk(slug)?;
                 Ok(SessionSummary {
-                    open_points: d
-                        .points
-                        .iter()
-                        .filter(|x| x.state == PointState::Open)
-                        .count(),
+                    open_points: d.points.iter().filter(|x| x.needs_you()).count(),
                     needs_you: d.counts.needs_you,
                     sheets: p.sheets.iter().filter(|s| s.status.is_live()).count(),
                     decisions: p.decisions.iter().filter(|d| d.status.is_live()).count(),
@@ -444,7 +444,7 @@ impl Store {
             left.push((d.reference.clone(), d.content_hash.clone()));
         }
         for q in self.desk(slug)?.points {
-            if q.state == desk::PointState::Open {
+            if q.needs_you() {
                 left.push((q.reference, q.content_hash));
             }
         }
@@ -1688,9 +1688,11 @@ impl Store {
                 refs,
                 waiting: open.on.remove(&("decision".to_string(), id)),
                 replaces: open.by.remove(&("decision".to_string(), id)),
+                other_choice: vec![],
             });
         }
 
+        desk::mark_other_choices(c, sid, &mut decisions)?;
         let coverage = coverage_of(&requirements, &sheets, &decisions, &incoming);
         Ok(Package {
             session,

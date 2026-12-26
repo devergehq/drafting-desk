@@ -11,7 +11,7 @@ function point(n: number, chosen: string | null, at: string, resolvedBy: string 
     ref: `Q-${n}`, label: String(n), kind: 'question', section: 'backend', title: `Point ${n}`, question: `${n}?`, context: '',
     options: [{ label: 'A', title: 'Plain press', summary: '', cost: '', undo: '' }, { label: 'B', title: 'Accept this order', summary: '', cost: '', undo: '' }],
     requirements: [], state: resolvedBy ? 'resolved' : chosen ? 'answered' : 'open', answer: chosen ? { option: chosen, note: '', at } : null,
-    resolved_by: resolvedBy, settled_before: [], withdrawn_reason: null, content_hash: `q${n}`, created_at: '',
+    resolved_by: resolvedBy, heard: null, withdrawal: null, settled_before: [], withdrawn_reason: null, content_hash: `q${n}`, created_at: '',
   }
 }
 function decision(n: number, status: Decision['status'], over: Partial<Decision> = {}): Decision {
@@ -48,6 +48,12 @@ function world(): { d: Desk, p: Package } {
 }
 
 describe('the trail', () => {
+  it('has none for an answered point that the agent asks to withdraw', () => {
+    const { d, p } = world()
+    d.points[1]!.withdrawal = { id: 1, reason: 'Out of scope', at: '' }
+    expect(trails(d, p, NOW).map(t => t.point.ref)).toEqual(['Q-3', 'Q-1', 'Q-5'])
+  })
+
   it('is one per answered point, in the order chosen, and none for a point not yet chosen', () => {
     const { d, p } = world()
     expect(trails(d, p, NOW).map(t => [t.point.ref, t.stage])).toEqual([['Q-3', 'done'], ['Q-1', 'waiting'], ['Q-2', 'writing'], ['Q-5', 'writing']])

@@ -6,7 +6,9 @@ import { answeredText } from '~/utils/changes'
 import type { Change } from '~/utils/changes'
 import type { Unfinished } from '~/utils/close'
 import type { Read } from '~/utils/shown'
-import type { Closed, Desk, Outcome, Package, SectionKey, Verdict } from '~/utils/types'
+import type { Closed, Desk, Outcome, Package, Point, SectionKey, Verdict } from '~/utils/types'
+
+const chosenText = (option: string, point: string) => `Sent: ${option} on ${point}. The agent records the decision; you confirm it.`
 
 export interface SessionCtx extends ChangesCtx {
   slug: Ref<string>
@@ -30,6 +32,10 @@ export interface SessionCtx extends ChangesCtx {
   reload: () => Promise<void>
   confirm: (items: { ref: string, hash: string }[]) => Promise<boolean>
   choose: (point: string, option: string, hash: string, note?: string) => Promise<void>
+  /** Yes or no to the agent's note of an answer. True once it is recorded. */
+  answerHeard: (q: Point, agreed: boolean) => Promise<boolean>
+  /** Yes or no to withdrawing an answered question. `note` goes to the agent with a no. */
+  answerWithdrawal: (q: Point, agreed: boolean, note: string) => Promise<boolean>
   /** `had`: the desk already had these words, under this number. Nothing was sent: ask. */
   say: (section: string, ref: string | null, body: string) => Promise<{ sent: boolean, had?: string }>
   notYet: (section: string, ref: string | null) => Promise<boolean>
@@ -164,8 +170,12 @@ export function makeSession(slug: Ref<string>, nav: { openSection: (k: SectionKe
       act(() => api.answerChange(slug.value, c, agreed, note), r => saved(r, answeredText(c, agreed)), undefined, readChange(slug.value, c), c),
     keepKey: ref => draftKey(`keep:${ref}`),
     choose: async (point, option, hash, note = '') => {
-      await act(() => api.choose(slug.value, point, option, hash, note), r => saved(r, `Sent: ${option} on ${point}. The agent records the decision; you confirm it.`), [{ ref: point, hash }])
+      await act(() => api.choose(slug.value, point, option, hash, note), r => saved(r, chosenText(option, point)), [{ ref: point, hash }])
     },
+    answerHeard: (q, agreed) =>
+      act(() => api.answerHeard(slug.value, q, agreed), r => saved(r, agreed ? chosenText(q.heard!.option, q.ref) : `${q.ref} is open again. The agent is told.`), undefined, readHeard(slug.value, q)),
+    answerWithdrawal: (q, agreed, note) =>
+      act(() => api.answerWithdrawal(slug.value, q, agreed, note), r => saved(r, agreed ? `${q.ref} is withdrawn. The agent is told.` : `${q.ref} stays, with your answer ${q.answer!.option}. The agent is told.`), undefined, readWithdrawal(slug.value, q)),
     say: async (section, ref, body) => {
       let had: string | undefined
       const ok = await act(() => api.say(slug.value, section, ref, body), (r) => {

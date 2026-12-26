@@ -34,6 +34,7 @@ const resolves = computed(() => s.desk.value?.points.find(p => p.resolved_by ===
       </div>
     </header>
     <ChangedNote v-if="s.developer.value && plan" :items="readOf(s.slug.value, plan.items)" />
+    <OtherChoice :of="decision.other_choice" />
     <ItemChange :item="decision.ref" />
     <dl v-if="special && (decision.layer || decision.mechanism || decision.prevents)" class="rule" data-test="rule-fields">
       <template v-if="decision.layer"><dt>Layer</dt><dd class="mono">{{ decision.layer }}</dd></template>

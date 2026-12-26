@@ -249,14 +249,16 @@ impl Store {
                 continue;
             };
             // A choice is only ever made on an open point, so once that point is
-            // resolved or withdrawn the agent has dealt with it, whatever the clock says.
-            let point_settled = m.kind == MessageKind::Choice
+            // resolved or withdrawn the agent has dealt with it, whatever the clock says. If it asks
+            // to withdraw the point, it waits for the developer instead of writing it up.
+            let point_done = m.kind == MessageKind::Choice
                 && desk.points.iter().any(|p| {
                     Some(p.reference.as_str()) == m.reference.as_deref()
-                        && matches!(p.state, PointState::Resolved | PointState::Withdrawn)
+                        && (p.withdrawal.is_some()
+                            || matches!(p.state, PointState::Resolved | PointState::Withdrawn))
                 });
             let answered = last_agent.is_some_and(|a| a > m.id)
-                || point_settled
+                || point_done
                 || changed_since(c, sid, &m.section, m.reference.as_deref(), at)?;
             if !answered && at.as_str() >= cap.as_str() {
                 in_hand.push(OnItem {

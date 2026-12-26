@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { panelLabel, stateTone } from '~/utils/activity'
-import { pointsFor, sectionLabel, threadFor } from '~/utils/board'
+import { asksYou, pointsFor, sectionLabel, threadFor } from '~/utils/board'
 import type { Scope } from '~/utils/board'
 import { railOrder } from '~/utils/focus'
 import { inFlight, trails } from '~/utils/trail'
@@ -16,9 +16,9 @@ const s = useSession()
 const focus = computed(() => s.focus.value)
 const thread = computed(() => s.desk.value ? threadFor(s.desk.value.messages, props.scope) : [])
 // Questions still to answer. One he has answered is a trail in flight now, not a question.
-const points = computed(() => s.desk.value ? pointsFor(s.desk.value, props.scope).filter(p => p.state === 'open' || props.scope.kind === 'point') : [])
+const points = computed(() => s.desk.value ? pointsFor(s.desk.value, props.scope).filter(p => asksYou(p) || props.scope.kind === 'point') : [])
 // In focus the rail lists every question: this page's first, then the rest.
-const rail = computed(() => s.desk.value ? railOrder({ ...s.desk.value, points: s.desk.value.points.filter(p => p.state === 'open') }, props.scope.kind === 'section' ? props.scope.key : null) : { here: [], elsewhere: [] })
+const rail = computed(() => s.desk.value ? railOrder({ ...s.desk.value, points: s.desk.value.points.filter(asksYou) }, props.scope.kind === 'section' ? props.scope.key : null) : { here: [], elsewhere: [] })
 const section = computed(() => props.scope.kind === 'section' ? props.scope.key : 'board')
 const list = ref<HTMLElement | null>(null)
 const expanded = computed({ get: () => s.asked.value, set: (v: string | null) => { s.asked.value = v } })

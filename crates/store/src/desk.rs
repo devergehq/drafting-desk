@@ -161,6 +161,8 @@ pub struct Answer {
     pub option: String,
     pub note: String,
     pub at: String,
+    /// Said in the conversation and confirmed on the desk: the words the agent noted.
+    pub heard: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -178,6 +180,12 @@ pub struct Point {
     pub requirements: Vec<String>,
     pub state: PointState,
     pub answer: Option<Answer>,
+    /// What the agent noted as their answer from the conversation, while it waits for their yes
+    /// or no. The question is open until then.
+    pub heard: Option<crate::Heard>,
+    /// The agent's request to withdraw it, while it waits for their yes or no. The question and
+    /// its answer stand until then.
+    pub withdrawal: Option<crate::Withdrawal>,
     /// The decision recorded for it. None while the question is open, also when it is open again.
     pub resolved_by: Option<String>,
     /// Decisions that settled it and were withdrawn, oldest first.
@@ -186,6 +194,39 @@ pub struct Point {
     /// What a developer's answer is bound to.
     pub content_hash: String,
     pub created_at: String,
+}
+
+/// The option with this label. One written in the other case is found too, but only if none has
+/// the label exactly: a question can have both `a` and `A`.
+pub(crate) fn labelled<'a>(options: &'a [PointOption], label: &str) -> Option<&'a PointOption> {
+    let label = label.trim();
+    let exact = options.iter().find(|o| o.label.trim() == label);
+    exact.or_else(|| {
+        options
+            .iter()
+            .find(|o| o.label.trim().eq_ignore_ascii_case(label))
+    })
+}
+
+/// The option a decision chooses, which it names by its label or by its title.
+fn picked<'a>(options: &'a [PointOption], chosen: &str) -> Option<&'a PointOption> {
+    let titled = |o: &&PointOption| o.title.trim().eq_ignore_ascii_case(chosen.trim());
+    labelled(options, chosen).or_else(|| options.iter().find(titled))
+}
+
+/// What a question is called: its label, or its number.
+fn point_label(label: &str, num: i64) -> String {
+    match label {
+        "" => num.to_string(),
+        label => label.to_string(),
+    }
+}
+
+impl Point {
+    /// Whether it waits for the developer: for an answer, or for their yes or no to withdrawing it.
+    pub fn needs_you(&self) -> bool {
+        self.state == PointState::Open || self.withdrawal.is_some()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -526,14 +567,10 @@ pub struct Counts {
     pub needs_you: usize,
 }
 
-/// The one "needs you" rule: open points nobody has answered, and every live requirement,
+/// The one "needs you" rule: open points nobody has answered or that would be withdrawn, and every live requirement,
 /// sheet and decision that is proposed, needs confirming again or would be withdrawn.
 pub fn needs_you(points: &[Point], pkg: &Package) -> usize {
-    points
-        .iter()
-        .filter(|p| p.state == PointState::Open)
-        .count()
-        + pkg.to_confirm()
+    points.iter().filter(|p| p.needs_you()).count() + pkg.to_confirm()
 }
 
 /// Whether the agent is keeping up with the developer.
@@ -712,6 +749,86 @@ impl std::fmt::Display for OpenAgain {
     }
 }
 
+/// The option the developer chose last on a question.
+fn last_choice(c: &Connection, sid: i64, question: &str) -> Result<Option<String>> {
+    Ok(c.query_row(
+        "SELECT option FROM messages
+         WHERE session_id = ?1 AND kind = 'choice' AND ref = ?2 ORDER BY id DESC LIMIT 1",
+        params![sid, question],
+        |r| r.get(0),
+    )
+    .optional()?)
+}
+
+/// A question that a decision settles, or would settle, with another option than the developer
+/// chose. Only a replacement can: see [`Store::resolve_point`].
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct OtherChoice {
+    /// The question's label, e.g. `1a`.
+    pub point: String,
+    /// The option they chose.
+    pub chose: String,
+    /// The option the decision chooses. None if it names none of the question's.
+    pub decides: Option<String>,
+}
+
+/// Mark each decision that waits for the developer and settles a question with another option than
+/// the one they chose last, itself or once it replaces the one that settles it now.
+pub(crate) fn mark_other_choices(
+    c: &Connection,
+    sid: i64,
+    decisions: &mut [Decision],
+) -> Result<()> {
+    let points: Vec<(i64, i64, String, i64)> = c
+        .prepare(
+            "SELECT id, num, label, resolved_by FROM points
+             WHERE session_id = ?1 AND resolved_by IS NOT NULL AND withdrawn_reason IS NULL ORDER BY num",
+        )?
+        .query_map([sid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, num, label, by) in points {
+        let now = stands(c, by)?;
+        let Some(chose) = last_choice(c, sid, &format!("Q-{num}"))? else {
+            continue;
+        };
+        if now.withdrawn.is_some() {
+            continue;
+        }
+        let options: Vec<PointOption> = c
+            .prepare(
+                "SELECT label, title FROM point_options WHERE point_id = ?1 ORDER BY position",
+            )?
+            .query_map([id], |r| {
+                Ok(PointOption {
+                    label: r.get(0)?,
+                    title: r.get(1)?,
+                    summary: String::new(),
+                    cost: String::new(),
+                    undo: String::new(),
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        for d in decisions.iter_mut() {
+            let settles = d.reference == now.reference
+                || d.replaces
+                    .as_ref()
+                    .is_some_and(|r| r.reference == now.reference);
+            if !settles || !matches!(d.status, Status::Proposed | Status::NeedsReconfirm) {
+                continue;
+            }
+            let decides = picked(&options, &d.chosen.label).map(|o| o.label.clone());
+            if decides.as_ref() != Some(&chose) {
+                d.other_choice.push(OtherChoice {
+                    point: point_label(&label, num),
+                    chose: chose.clone(),
+                    decides,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The questions that are open again because decision `id` was withdrawn.
 pub(crate) fn opened_by(c: &Connection, sid: i64, id: i64) -> Result<Vec<OpenAgain>> {
     let points: Vec<(i64, i64)> = c
@@ -726,14 +843,7 @@ pub(crate) fn opened_by(c: &Connection, sid: i64, id: i64) -> Result<Vec<OpenAga
         let now = stands(c, by)?;
         if now.id == id && now.withdrawn.is_some() {
             let question = format!("Q-{num}");
-            let choice = c
-                .query_row(
-                    "SELECT option FROM messages
-                     WHERE session_id = ?1 AND kind = 'choice' AND ref = ?2 ORDER BY id DESC LIMIT 1",
-                    params![sid, question],
-                    |r| r.get(0),
-                )
-                .optional()?;
+            let choice = last_choice(c, sid, &question)?;
             open.push(OpenAgain { question, choice });
         }
     }
@@ -896,63 +1006,103 @@ impl Store {
         Ok(format!("Q-{num}"))
     }
 
+    /// Add a decision, and with `resolves` settle that open point with it: both or neither.
+    pub fn decide(
+        &mut self,
+        slug: &str,
+        new: NewDecision,
+        resolves: Option<&str>,
+    ) -> Result<String> {
+        self.whole(|s| {
+            // Whether it can be settled at all is said before anything about the decision.
+            if let Some(q) = resolves {
+                s.may_settle(slug, q, &new.chosen.label)?;
+            }
+            let d = s.add_decision(slug, new)?;
+            if let Some(q) = resolves {
+                s.resolve_point(slug, q, &d)?;
+            }
+            Ok(d)
+        })
+    }
+
     /// Record that a decision settles an open point. The decision is the agent's record
     /// of the developer's answer, with the reasons the other options lost; it is
     /// confirmed, like any decision, only by the developer.
+    ///
+    /// Only their own answer lets a decision settle it, and the decision chooses that option.
     pub fn resolve_point(&mut self, slug: &str, point: &str, decision: &str) -> Result<()> {
-        let ItemRef::Decision(dnum) = ItemRef::parse(decision)? else {
+        let decision = ItemRef::parse(decision)?;
+        if !matches!(decision, ItemRef::Decision(_)) {
             return Err(StoreError::Invalid(format!("{decision} is not a decision")));
-        };
-        let tx = begin(&mut self.conn)?;
-        let sid = session_id(&tx, slug)?;
-        let pid = point_id(&tx, sid, point)?;
-        let (resolved, withdrawn): (Option<i64>, Option<String>) = tx.query_row(
-            "SELECT resolved_by, withdrawn_reason FROM points WHERE id = ?1",
-            [pid],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        if let Some(by) = resolved {
-            if stands(&tx, by)?.withdrawn.is_none() {
-                return Err(StoreError::NotLive(point.to_string(), "already resolved"));
-            }
         }
-        if withdrawn.is_some() {
-            return Err(StoreError::NotLive(point.to_string(), "withdrawn"));
-        }
-        let did: i64 = tx
-            .query_row(
-                "SELECT id FROM decisions WHERE session_id = ?1 AND num = ?2 AND superseded_by IS NULL AND withdrawn_reason IS NULL",
-                params![sid, dnum],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or_else(|| StoreError::NotFound(format!("live decision {decision}")))?;
-        if let Some(by) = resolved {
+        let decision = decision.to_string();
+        self.whole(|s| {
+            let d = s
+                .package(slug)?
+                .decisions
+                .into_iter()
+                .find(|d| d.reference == decision && d.status.is_live())
+                .ok_or_else(|| StoreError::NotFound(format!("live decision {decision}")))?;
+            s.may_settle(slug, point, &d.chosen.label)?;
+            let tx = begin(&mut s.conn)?;
+            let sid = session_id(&tx, slug)?;
+            let pid = point_id(&tx, sid, point)?;
+            // What settled it before no longer does, or it could not be settled now.
             tx.execute(
-                "INSERT INTO settled_before (point_id, decision_id, until) VALUES (?1, ?2, ?3)",
-                params![pid, by, now()],
+                "INSERT INTO settled_before (point_id, decision_id, until)
+                 SELECT id, resolved_by, ?2 FROM points WHERE id = ?1 AND resolved_by IS NOT NULL",
+                params![pid, now()],
             )?;
-        }
-        tx.execute(
-            "UPDATE points SET resolved_by = ?2 WHERE id = ?1",
-            params![pid, did],
-        )?;
-        touch(&tx, sid)?;
-        tx.commit()?;
-        Ok(())
+            tx.execute(
+                "UPDATE points SET resolved_by =
+                    (SELECT id FROM decisions WHERE session_id = ?2 AND 'D-' || num = ?3)
+                 WHERE id = ?1",
+                params![pid, sid, decision],
+            )?;
+            crate::withdrawal::drop_waiting(&tx, pid)?;
+            touch(&tx, sid)?;
+            tx.commit()?;
+            Ok(())
+        })
     }
 
-    /// Whether an open point can still be resolved. The CLI checks this before it records
-    /// the decision, so a `decision add --resolves` that would fail writes nothing.
-    pub fn point_is_open(&self, slug: &str, point: &str) -> Result<bool> {
+    /// Whether a decision that chooses this option can settle the point. If not, why.
+    fn may_settle(&self, slug: &str, point: &str, chosen: &str) -> Result<()> {
+        let p = self.point(slug, point)?;
+        let q = &p.reference;
+        let answer = match p.state {
+            PointState::Resolved => return Err(StoreError::NotLive(q.clone(), "already resolved")),
+            PointState::Withdrawn => return Err(StoreError::NotLive(q.clone(), "withdrawn")),
+            PointState::Open | PointState::Answered => p.answer,
+        };
+        let Some(answer) = answer else {
+            return Err(StoreError::Invalid(match p.heard {
+                Some(_) => format!("What the developer said about {q} waits for their yes on the desk. A decision can settle it once they have answered."),
+                None => format!("{q} has no answer from the developer yet. Ask on the desk, or record what they said in the conversation with `point heard`. A decision can settle it once they have answered."),
+            }));
+        };
+        match picked(&p.options, chosen) {
+            Some(o) if o.label == answer.option => Ok(()),
+            Some(o) => Err(StoreError::Invalid(format!(
+                "The developer chose {} on {q}, and this decision chooses {}. Record the option they chose, or ask again.",
+                answer.option, o.label
+            ))),
+            None => Err(StoreError::Invalid(format!(
+                "The developer chose {0} on {q}, and this decision doesn't say which option it chooses. Write it as `--chosen \"{0}: …\"`.",
+                answer.option
+            ))),
+        }
+    }
+
+    /// One open point, by its ref.
+    pub(crate) fn point(&self, slug: &str, point: &str) -> Result<Point> {
         let wanted = format!("Q-{}", parse_desk_ref(point, 'Q')?);
-        let p = self
-            .desk(slug)?
+        self.desk(slug)?
             .points
             .into_iter()
             .find(|p| p.reference == wanted)
-            .ok_or_else(|| StoreError::NotFound(format!("open point {point}")))?;
-        Ok(matches!(p.state, PointState::Open | PointState::Answered))
+            .ok_or_else(|| StoreError::NotFound(format!("open point {point}")))
     }
 
     pub fn add_entry(&mut self, slug: &str, new: NewEntry) -> Result<String> {
@@ -1181,7 +1331,12 @@ impl Store {
     }
 
     /// Withdraw an open point, entry or figure (`Q-n`, `E-n`, `F-n`), keeping it.
-    pub fn withdraw_desk_item(&mut self, slug: &str, reference: &str, reason: &str) -> Result<()> {
+    pub fn withdraw_desk_item(
+        &mut self,
+        slug: &str,
+        reference: &str,
+        reason: &str,
+    ) -> Result<bool> {
         let reason = reason.trim();
         if reason.is_empty() {
             return Err(StoreError::Invalid("withdrawing needs a reason".into()));
@@ -1201,33 +1356,37 @@ impl Store {
                 )))
             }
         };
-        let tx = begin(&mut self.conn)?;
-        let sid = session_id(&tx, slug)?;
-        if table == "points" {
-            let by: Option<i64> = tx
-                .query_row(
-                    "SELECT resolved_by FROM points WHERE session_id = ?1 AND num = ?2",
-                    params![sid, num],
-                    |r| r.get(0),
-                )
-                .optional()?
-                .flatten();
-            if let Some(by) = by {
-                if stands(&tx, by)?.withdrawn.is_none() {
-                    return Err(StoreError::NotFound(format!("live item {reference}")));
+        self.whole(|s| {
+            if table == "points" {
+                let p = s.point(slug, reference)?;
+                let q = &p.reference;
+                match p.state {
+                    PointState::Answered => {
+                        s.ask_to_withdraw(slug, q, reason)?;
+                        return Ok(false);
+                    }
+                    PointState::Open if p.heard.is_some() => {
+                        return Err(StoreError::Invalid(format!("What the developer said about {q} waits for their yes or no on the desk, so it can't be withdrawn. Ask them.")))
+                    }
+                    PointState::Open => {}
+                    PointState::Resolved | PointState::Withdrawn => {
+                        return Err(StoreError::NotFound(format!("live item {reference}")))
+                    }
                 }
             }
-        }
-        let changed = tx.execute(
-            &format!("UPDATE {table} SET withdrawn_reason = ?3 WHERE session_id = ?1 AND num = ?2 AND withdrawn_reason IS NULL"),
-            params![sid, num, reason],
-        )?;
-        if changed == 0 {
-            return Err(StoreError::NotFound(format!("live item {reference}")));
-        }
-        touch(&tx, sid)?;
-        tx.commit()?;
-        Ok(())
+            let tx = begin(&mut s.conn)?;
+            let sid = session_id(&tx, slug)?;
+            let changed = tx.execute(
+                &format!("UPDATE {table} SET withdrawn_reason = ?3 WHERE session_id = ?1 AND num = ?2 AND withdrawn_reason IS NULL"),
+                params![sid, num, reason],
+            )?;
+            if changed == 0 {
+                return Err(StoreError::NotFound(format!("live item {reference}")));
+            }
+            touch(&tx, sid)?;
+            tx.commit()?;
+            Ok(true)
+        })
     }
 
     /// The agent says something, tied to a section (or `board`) and optionally an item.
@@ -1763,11 +1922,15 @@ impl Store {
                     .find(|m| {
                         m.kind == MessageKind::Choice && m.reference.as_deref() == Some(&reference)
                     })
-                    .map(|m| Answer {
-                        option: m.option.clone().unwrap_or_default(),
-                        note: m.body.clone(),
-                        at: m.created_at.clone(),
-                    });
+                    .map(|m| {
+                        Ok::<_, StoreError>(Answer {
+                            option: m.option.clone().unwrap_or_default(),
+                            note: m.body.clone(),
+                            at: m.created_at.clone(),
+                            heard: crate::heard::words_behind(c, m.id)?,
+                        })
+                    })
+                    .transpose()?;
                 let mut before = settled_before.remove(&id).unwrap_or_default();
                 before.extend(resolved_by);
                 let mut settled_before = Vec::new();
@@ -1793,13 +1956,17 @@ impl Store {
                 } else {
                     PointState::Open
                 };
+                let heard = match state {
+                    PointState::Open => crate::heard::waiting(c, id)?,
+                    _ => None,
+                };
+                let withdrawal = match state {
+                    PointState::Answered => crate::withdrawal::waiting(c, id)?,
+                    _ => None,
+                };
                 points.push(Point {
                     reference,
-                    label: if label.is_empty() {
-                        num.to_string()
-                    } else {
-                        label
-                    },
+                    label: point_label(&label, num),
                     kind,
                     section,
                     title,
@@ -1809,6 +1976,8 @@ impl Store {
                     requirements: reqs,
                     state,
                     answer,
+                    heard,
+                    withdrawal,
                     resolved_by,
                     settled_before,
                     withdrawn_reason,

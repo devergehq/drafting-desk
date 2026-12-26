@@ -24,6 +24,6 @@ export default defineConfig({
     { name: 'desk', use: { ...devices['Desktop Chrome'] } },
     // Safari's engine, for the sign-in link, for what a press confirms, and for a desk that stops: each browser keeps the address
     // and its history its own way, and ends a request its own way.
-    { name: 'safari', testMatch: /(changed|drafts|edits|link|many|reading|replace|stopped)\.spec\.ts/, use: { ...devices['Desktop Safari'] } },
+    { name: 'safari', testMatch: /(changed|drafts|edits|heard|link|many|reading|replace|stopped|withdrawal)\.spec\.ts/, use: { ...devices['Desktop Safari'] } },
   ],
 })
