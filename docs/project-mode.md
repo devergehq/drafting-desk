@@ -274,5 +274,15 @@ areas/<area>.md           per area: its sheets, decisions, rules (by ref), refs 
 05-open-questions.md      grouped by owner
 06-traceability.md        key → items, generated
 07-lands-in.md            decisions grouped by repo
-package.json              every file with its sha256; `verify` cannot check a project export yet
+package.json              every file with its sha256, and a digest over all of it
 ```
+
+`drafting-desk verify docs/solution/<slug>` checks an export as it checks a session's package:
+it names every changed, missing and added file, every link, and says whether `package.json` was
+changed. The answer's `kind` is `project`. Its limits:
+
+- An export from before 0.18.0 has no digest. Its files are compared with its list, but nothing
+  shows whether `package.json` was changed. So `ok` is `false` and the exit code
+  is 4, even if nothing was changed. The answer says so, and a new export settles it.
+- It says whether the files are as exported, not whether they still match the record.
+- The digest isn't a signature: somebody who rewrites everything consistently isn't noticed.

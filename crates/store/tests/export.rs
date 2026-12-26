@@ -3,7 +3,9 @@
 use std::fs;
 use std::path::Path;
 
-use drafting_desk_store::export::{export, export_with, verify, ExportOptions, Manifest};
+use drafting_desk_store::export::{
+    export, export_with, verify, ExportKind, ExportOptions, Manifest, ManifestChecked,
+};
 use drafting_desk_store::*;
 
 fn filled_store() -> (Store, String) {
@@ -787,4 +789,218 @@ fn every_text_of_an_item_is_looked_through() {
         assert!(no.contains(&place), "{place}: {no}");
         assert!(!no.contains(&key));
     }
+}
+
+/// A made-up project's export, in `repo`.
+fn project_export(repo: &std::path::Path) -> std::path::PathBuf {
+    let mut s = Store::open_in_memory().unwrap();
+    s.create_project("trams", "City Tram Timetable", "spec v1", "Day lines only")
+        .unwrap();
+    s.export_project("trams", repo, None).unwrap().dir
+}
+
+fn manifest_of(dir: &std::path::Path) -> serde_json::Value {
+    serde_json::from_str(&fs::read_to_string(dir.join("package.json")).unwrap()).unwrap()
+}
+
+fn write_manifest(dir: &std::path::Path, m: &serde_json::Value) {
+    fs::write(
+        dir.join("package.json"),
+        serde_json::to_string_pretty(m).unwrap(),
+    )
+    .unwrap();
+}
+
+/// Make an export what a version before 0.18.0 wrote: no digest over all of package.json.
+fn as_before_0_18(dir: &std::path::Path) {
+    let readme: String = fs::read_to_string(dir.join("README.md"))
+        .unwrap()
+        .lines()
+        .filter(|l| !l.contains("package-digest"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    fs::write(dir.join("README.md"), &readme).unwrap();
+    let mut m = manifest_of(dir);
+    m.as_object_mut().unwrap().remove("package_digest").unwrap();
+    for f in m["files"].as_array_mut().unwrap() {
+        if f["path"] == "README.md" {
+            f["sha256"] = sha256_hex(readme.as_bytes()).into();
+        }
+    }
+    write_manifest(dir, &m);
+}
+
+/// Add a file and enter it in package.json by hand.
+fn add_and_enter(dir: &std::path::Path) {
+    fs::write(dir.join("extra.md"), "added later").unwrap();
+    let mut m = manifest_of(dir);
+    m["files"].as_array_mut().unwrap().push(
+        serde_json::json!({"path": "extra.md", "sha256": sha256_hex("added later".as_bytes())}),
+    );
+    write_manifest(dir, &m);
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+#[test]
+fn verify_says_which_kind_of_export_it_checked() {
+    let (s, slug) = filled_store();
+    let repo = tempfile::tempdir().unwrap();
+    let package = export(&s.package(&slug).unwrap(), repo.path()).unwrap().dir;
+    let v = verify(&package).unwrap();
+    assert_eq!((v.ok, v.kind), (true, ExportKind::Package));
+    assert_eq!((v.manifest_checked, v.note), (ManifestChecked::Full, None));
+    let v = verify(&project_export(repo.path())).unwrap();
+    assert_eq!((v.ok, v.kind), (true, ExportKind::Project));
+    assert_eq!((v.manifest_checked, v.note), (ManifestChecked::Full, None));
+    assert_eq!(v.unconfirmed, None, "a project export does not say");
+}
+
+#[test]
+fn verify_names_what_changed_in_a_project_export() {
+    let repo = tempfile::tempdir().unwrap();
+    let dir = project_export(repo.path());
+    fs::write(dir.join("02-rules.md"), "other rules").unwrap();
+    fs::remove_file(dir.join("04-rulings.md")).unwrap();
+    fs::create_dir_all(dir.join("areas/new")).unwrap();
+    fs::write(dir.join("areas/new/x.md"), "added later").unwrap();
+    let v = verify(&dir).unwrap();
+    assert!(!v.ok);
+    assert_eq!(v.modified, ["02-rules.md"]);
+    assert_eq!(v.missing, ["04-rulings.md"]);
+    assert_eq!(v.unexpected, ["areas/new/x.md"]);
+    assert!(!v.manifest_modified);
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_names_a_link_in_a_project_export() {
+    let repo = tempfile::tempdir().unwrap();
+    let dir = project_export(repo.path());
+    std::os::unix::fs::symlink("nowhere", dir.join("areas/away")).unwrap();
+    let v = verify(&dir).unwrap();
+    assert_eq!((v.ok, v.links), (false, vec!["areas/away".to_string()]));
+}
+
+#[test]
+fn verify_catches_an_edited_package_json_of_a_project() {
+    let repo = tempfile::tempdir().unwrap();
+    let dir = project_export(repo.path());
+    let good = manifest_of(&dir);
+    let edits: [fn(&mut serde_json::Value); 4] = [
+        |m| m["check_ok"] = (!m["check_ok"].as_bool().unwrap()).into(),
+        |m| m["project"]["title"] = "Another".into(),
+        |m| m["added"] = 1.into(),
+        // Taken out here, it still stands in the README: not an older export.
+        |m| drop(m.as_object_mut().unwrap().remove("package_digest")),
+    ];
+    for (i, edit) in edits.iter().enumerate() {
+        let mut m = good.clone();
+        edit(&mut m);
+        assert_ne!(m, good, "{i}");
+        write_manifest(&dir, &m);
+        let v = verify(&dir).unwrap();
+        assert!(!v.ok && v.manifest_modified, "{i}");
+        assert_eq!(v.manifest_checked, ManifestChecked::Full, "{i}");
+    }
+    write_manifest(&dir, &good);
+    assert!(verify(&dir).unwrap().ok);
+}
+
+#[test]
+fn a_new_digest_in_package_json_alone_does_not_help() {
+    let repo = tempfile::tempdir().unwrap();
+    let dir = project_export(repo.path());
+    let mut m = manifest_of(&dir);
+    m["project"]["title"] = "Another".into();
+    let mut covered = m.clone();
+    covered.as_object_mut().unwrap().remove("package_digest");
+    let files = covered["files"].as_array_mut().unwrap();
+    files.retain(|f| f["path"] != "README.md");
+    m["package_digest"] = sha256_hex(covered.to_string().as_bytes()).into();
+    write_manifest(&dir, &m);
+    let v = verify(&dir).unwrap();
+    assert!(
+        !v.ok && v.manifest_modified,
+        "the README still has the old one"
+    );
+}
+
+#[test]
+fn an_older_project_export_never_passes_and_says_why() {
+    let repo = tempfile::tempdir().unwrap();
+    let dir = project_export(repo.path());
+    as_before_0_18(&dir);
+    let v = verify(&dir).unwrap();
+    assert!(!v.ok);
+    assert_eq!(v.manifest_checked, ManifestChecked::None);
+    let note = v.note.unwrap();
+    for said in [
+        "does not mean that something was changed",
+        "this check cannot pass",
+        "Export the project again",
+    ] {
+        assert!(note.contains(said), "{note}");
+    }
+    assert!(v.modified.is_empty() && !v.manifest_modified);
+    // Its files are compared all the same.
+    fs::write(dir.join("02-rules.md"), "other rules").unwrap();
+    assert_eq!(verify(&dir).unwrap().modified, ["02-rules.md"]);
+}
+
+#[test]
+fn verify_catches_a_file_that_was_also_entered_by_hand() {
+    let (s, slug) = filled_store();
+    let repo = tempfile::tempdir().unwrap();
+    let package = export(&s.package(&slug).unwrap(), repo.path()).unwrap().dir;
+    for dir in [package, project_export(repo.path())] {
+        add_and_enter(&dir);
+        let v = verify(&dir).unwrap();
+        assert!(!v.ok && v.manifest_modified, "{:?}", v.kind);
+        assert!(v.unexpected.is_empty() && v.modified.is_empty());
+    }
+}
+
+#[test]
+fn an_older_package_still_passes_and_says_what_is_not_covered() {
+    let (s, slug) = filled_store();
+    let repo = tempfile::tempdir().unwrap();
+    let dir = export(&s.package(&slug).unwrap(), repo.path()).unwrap().dir;
+    as_before_0_18(&dir);
+    let v = verify(&dir).unwrap();
+    assert!(v.ok, "{v:?}");
+    assert_eq!(v.manifest_checked, ManifestChecked::Part);
+    assert!(v.note.unwrap().contains("is not noticed"));
+    // What the older digest covers is still checked.
+    let mut m = manifest_of(&dir);
+    m["unconfirmed"] = false.into();
+    write_manifest(&dir, &m);
+    let v = verify(&dir).unwrap();
+    assert!(!v.ok && v.manifest_modified);
+}
+
+/// Exports lie in repositories for years. If this digest changes, all of them fail.
+#[test]
+fn a_package_json_from_0_18_0_keeps_its_digest() {
+    let dir = tempfile::tempdir().unwrap();
+    let digest = "f8fa1aa60864797fa5df57ef56810a260b8f4dd81b395f40327a151b7494daf7";
+    let readme = format!("# Trams\n<!-- drafting-desk package-digest: {digest} -->\n");
+    fs::write(dir.path().join("README.md"), &readme).unwrap();
+    // The keys are deliberately not in alphabetical order.
+    fs::write(
+        dir.path().join("package.json"),
+        format!(
+            r#"{{"tool":"drafting-desk 0.18.0","schema":"drafting-desk/solution@1","project":{{"title":"Trams","slug":"trams"}},"check_ok":true,"package_digest":"{digest}","files":[{{"path":"README.md","sha256":"{}"}}]}}"#,
+            sha256_hex(readme.as_bytes())
+        ),
+    )
+    .unwrap();
+    let v = verify(dir.path()).unwrap();
+    assert!(v.ok, "{v:?}");
 }

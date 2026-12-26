@@ -28,6 +28,7 @@ use crate::render;
 use crate::util::{is_valid_slug, now, sha256_hex};
 
 pub const MANIFEST_SCHEMA: &str = "drafting-desk/package@1";
+pub const SOLUTION_SCHEMA: &str = "drafting-desk/solution@1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ManifestFile {
@@ -62,8 +63,11 @@ pub struct Manifest {
     pub coverage: ManifestCoverage,
     pub items: Vec<ManifestItem>,
     /// sha256 over session, unconfirmed, coverage and items. Also written into
-    /// README.md, whose own hash is listed in `files`.
+    /// README.md, whose own hash is listed in `files`. Versions before 0.18.0 check only this.
     pub digest: String,
+    /// [`package_digest`]. Packages from before 0.18.0 have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package_digest: Option<String>,
     pub files: Vec<ManifestFile>,
 }
 
@@ -209,6 +213,48 @@ fn manifest_digest(
 }
 
 const DIGEST_MARKER: &str = "<!-- drafting-desk manifest-digest: ";
+const PACKAGE_DIGEST_MARKER: &str = "<!-- drafting-desk package-digest: ";
+
+/// sha256 over all of package.json, the list of files included. Left out are the digest itself
+/// and the entry for README.md, because the README carries the digest.
+fn package_digest(package: &serde_json::Value) -> String {
+    let mut covered = package.clone();
+    if let Some(all) = covered.as_object_mut() {
+        all.remove("package_digest");
+    }
+    if let Some(files) = covered["files"].as_array_mut() {
+        files.retain(|f| f["path"] != "README.md");
+    }
+    sha256_hex(covered.to_string().as_bytes())
+}
+
+pub(crate) fn listing(files: &Files) -> Vec<ManifestFile> {
+    files
+        .iter()
+        .map(|(path, text)| ManifestFile {
+            path: path.clone(),
+            sha256: sha256_hex(text.as_bytes()),
+        })
+        .collect()
+}
+
+/// Write the digest of `package`, which lists `files`, into the README. Gives the digest and the
+/// list with the README's new hash, for package.json.
+pub(crate) fn seal(
+    package: &serde_json::Value,
+    files: &mut Files,
+) -> Result<(String, Vec<ManifestFile>)> {
+    let digest = package_digest(package);
+    let (_, readme) = files
+        .iter_mut()
+        .find(|(path, _)| path == "README.md")
+        .ok_or_else(|| StoreError::Invalid("an export needs a README.md".into()))?;
+    if !readme.ends_with('\n') {
+        readme.push('\n');
+    }
+    readme.push_str(&format!("{PACKAGE_DIGEST_MARKER}{digest} -->\n"));
+    Ok((digest, listing(files)))
+}
 
 /// What an export writes: each file's path and its text.
 pub(crate) type Files = Vec<(String, String)>;
@@ -363,7 +409,7 @@ fn package_files(pkg: &Package, with_source: bool, accepted: Option<&str>) -> Re
         files.push((format!("decisions/{}.md", d.reference), render::decision(d)));
     }
 
-    let manifest = Manifest {
+    let mut manifest = Manifest {
         schema: MANIFEST_SCHEMA.into(),
         tool: format!("drafting-desk {}", env!("CARGO_PKG_VERSION")),
         session,
@@ -372,14 +418,12 @@ fn package_files(pkg: &Package, with_source: bool, accepted: Option<&str>) -> Re
         coverage,
         items,
         digest,
-        files: files
-            .iter()
-            .map(|(path, text)| ManifestFile {
-                path: path.clone(),
-                sha256: sha256_hex(text.as_bytes()),
-            })
-            .collect(),
+        package_digest: None,
+        files: listing(&files),
     };
+    let (digest, listed) = seal(&serde_json::to_value(&manifest)?, &mut files)?;
+    manifest.package_digest = Some(digest);
+    manifest.files = listed;
     files.push((
         "package.json".into(),
         serde_json::to_string_pretty(&manifest)? + "\n",
@@ -387,9 +431,31 @@ fn package_files(pkg: &Package, with_source: bool, accepted: Option<&str>) -> Re
     Ok(files)
 }
 
+/// Which export was checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExportKind {
+    /// A session's package, `docs/desk/<slug>/`.
+    Package,
+    /// A project's solution document, `docs/solution/<slug>/`.
+    Project,
+}
+
+/// How much of package.json could be checked. Exports of earlier versions carry less.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ManifestChecked {
+    Full,
+    /// Everything but the list of files: a package from before 0.18.0.
+    Part,
+    /// Nothing: a project export from before 0.18.0. Never `ok`.
+    None,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct VerifyReport {
     pub ok: bool,
+    pub kind: ExportKind,
     pub dir: PathBuf,
     /// Listed in the manifest, contents changed.
     pub modified: Vec<String>,
@@ -399,9 +465,15 @@ pub struct VerifyReport {
     pub unexpected: Vec<String>,
     /// Links to a file or a folder. An export writes none, and what one leads to can change.
     pub links: Vec<String>,
-    /// package.json's statuses, coverage or flags no longer match what was exported.
+    /// package.json no longer matches what was exported, as far as it could be checked.
     pub manifest_modified: bool,
-    pub unconfirmed: bool,
+    pub manifest_checked: ManifestChecked,
+    /// What could not be checked, and what to do about it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Only a session's package says this in its package.json.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unconfirmed: Option<bool>,
 }
 
 /// What a path in a package is. Only a plain file is read: a link leads elsewhere, and reading a
@@ -449,7 +521,7 @@ fn everything_in(dir: &Path) -> Result<HashMap<String, Entry>> {
     Ok(found)
 }
 
-/// Check that a package on disk is exactly what was exported.
+/// Check that a package or a project export on disk is exactly what was exported.
 pub fn verify(dir: &Path) -> Result<VerifyReport> {
     let listing = dir.join("package.json");
     let unreadable = |e: std::io::Error| {
@@ -467,23 +539,25 @@ pub fn verify(dir: &Path) -> Result<VerifyReport> {
         )));
     }
     let raw = fs::read_to_string(&listing).map_err(unreadable)?;
-    if serde_json::from_str::<serde_json::Value>(&raw)?["schema"] == "drafting-desk/solution@1" {
-        return Err(StoreError::Invalid(
-            "this is a project export, and `verify` cannot check those yet. Nothing was checked."
-                .into(),
-        ));
-    }
-    let manifest: Manifest = serde_json::from_str(&raw)?;
-    if manifest.schema != MANIFEST_SCHEMA {
-        return Err(StoreError::Invalid(format!(
-            "unknown manifest schema `{}`",
-            manifest.schema
-        )));
-    }
+    let package: serde_json::Value = serde_json::from_str(&raw)?;
+    let (kind, manifest) = match package["schema"].as_str() {
+        Some(MANIFEST_SCHEMA) => (
+            ExportKind::Package,
+            Some(serde_json::from_str::<Manifest>(&raw)?),
+        ),
+        Some(SOLUTION_SCHEMA) => (ExportKind::Project, None),
+        other => {
+            return Err(StoreError::Invalid(format!(
+                "unknown manifest schema `{}`",
+                other.unwrap_or_default()
+            )))
+        }
+    };
+    let listed_files: Vec<ManifestFile> = serde_json::from_value(package["files"].clone())?;
     let found = everything_in(dir)?;
     let mut modified = Vec::new();
     let mut missing = Vec::new();
-    for f in &manifest.files {
+    for f in &listed_files {
         if f.path.contains("..") || Path::new(&f.path).is_absolute() {
             return Err(StoreError::Invalid(format!(
                 "manifest lists an unsafe path `{}`",
@@ -503,7 +577,7 @@ pub fn verify(dir: &Path) -> Result<VerifyReport> {
             None => missing.push(f.path.clone()),
         }
     }
-    let listed: HashSet<&str> = manifest.files.iter().map(|f| f.path.as_str()).collect();
+    let listed: HashSet<&str> = listed_files.iter().map(|f| f.path.as_str()).collect();
     let (mut links, mut unexpected) = (Vec::new(), Vec::new());
     for (path, entry) in &found {
         if *entry == Entry::Link {
@@ -514,35 +588,57 @@ pub fn verify(dir: &Path) -> Result<VerifyReport> {
     }
     links.sort();
     unexpected.sort();
-    let recomputed = manifest_digest(
-        &manifest.session,
-        manifest.unconfirmed,
-        &manifest.coverage,
-        &manifest.items,
-    )?;
-    let in_readme = (found.get("README.md") == Some(&Entry::File))
+    let readme = (found.get("README.md") == Some(&Entry::File))
         .then(|| fs::read_to_string(dir.join("README.md")).ok())
         .flatten()
-        .and_then(|r| {
-            r.lines().rev().find_map(|l| {
-                l.strip_prefix(DIGEST_MARKER)
-                    .map(|d| d.trim_end_matches(" -->").to_string())
-            })
-        });
-    let manifest_modified =
-        recomputed != manifest.digest || in_readme.as_deref() != Some(recomputed.as_str());
+        .unwrap_or_default();
+    let in_readme = |marker: &str| {
+        readme.lines().rev().find_map(|l| {
+            l.strip_prefix(marker)
+                .map(|d| d.trim_end_matches(" -->").to_string())
+        })
+    };
+    let mut manifest_modified = false;
+    if let Some(m) = &manifest {
+        let now = manifest_digest(&m.session, m.unconfirmed, &m.coverage, &m.items)?;
+        manifest_modified = now != m.digest || in_readme(DIGEST_MARKER) != Some(now);
+    }
+    // Only an export with the digest in neither place is an older one: where it is gone from
+    // one of the two, somebody took it out.
+    let said = package.get("package_digest");
+    let carried = in_readme(PACKAGE_DIGEST_MARKER);
+    let (manifest_checked, note) = if said.is_some() || carried.is_some() {
+        let now = package_digest(&package);
+        manifest_modified |= said.and_then(|d| d.as_str()) != Some(now.as_str())
+            || carried.as_deref() != Some(now.as_str());
+        (ManifestChecked::Full, None)
+    } else if kind == ExportKind::Package {
+        (ManifestChecked::Part, Some(OLDER_PACKAGE))
+    } else {
+        (ManifestChecked::None, Some(OLDER_PROJECT))
+    };
     Ok(VerifyReport {
         ok: modified.is_empty()
             && missing.is_empty()
             && unexpected.is_empty()
             && links.is_empty()
-            && !manifest_modified,
+            && !manifest_modified
+            && manifest_checked != ManifestChecked::None,
+        kind,
         manifest_modified,
+        manifest_checked,
+        note: note.map(String::from),
         dir: dir.to_path_buf(),
         modified,
         missing,
         unexpected,
         links,
-        unconfirmed: manifest.unconfirmed,
+        unconfirmed: manifest.map(|m| m.unconfirmed),
     })
 }
+
+const OLDER_PACKAGE: &str = "This package was exported before 0.18.0. A file that was added and \
+    also entered in package.json is not noticed. Export it again for the full check.";
+const OLDER_PROJECT: &str = "This project was exported before 0.18.0. That does not mean that \
+    something was changed: it cannot be shown for package.json, so this check cannot pass. The \
+    files were compared with its list. Export the project again, and the check is complete.";

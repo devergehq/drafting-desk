@@ -14,7 +14,7 @@ use crate::begin;
 use crate::changes::{asks_here, Edited};
 use crate::error::{Result, StoreError};
 use crate::model::*;
-use crate::util::{hash_fields, now, sha256_hex};
+use crate::util::{hash_fields, now};
 use crate::Store;
 
 // ---------------------------------------------------------------------------- types
@@ -2238,21 +2238,18 @@ fn solution_files(
         let at = readme.find("\n\n").map_or(0, |i| i + 2);
         readme.insert_str(at, &format!("{}\n", crate::render::accepted_banner(n)));
     }
-    let listed: Vec<serde_json::Value> = files
-        .iter()
-        .map(
-            |(path, body)| serde_json::json!({"path": path, "sha256": sha256_hex(body.as_bytes())}),
-        )
-        .collect();
-    let pkg = serde_json::json!({
-        "schema": "drafting-desk/solution@1",
+    let mut pkg = serde_json::json!({
+        "schema": crate::export::SOLUTION_SCHEMA,
         "tool": format!("drafting-desk {}", env!("CARGO_PKG_VERSION")),
         "project": v.project,
         "exported_at": now(),
         "keys": v.keys,
         "check_ok": v.check.ok,
-        "files": listed,
+        "files": crate::export::listing(&files),
     });
+    let (digest, listed) = crate::export::seal(&pkg, &mut files)?;
+    pkg["package_digest"] = digest.into();
+    pkg["files"] = serde_json::to_value(listed)?;
     files.push(("package.json".into(), serde_json::to_string_pretty(&pkg)?));
     Ok(files)
 }
