@@ -22,7 +22,7 @@ use crate::error::{Result, StoreError};
 /// Any change to what is stored raises this, even when no table changes: a new value in an
 /// old column, or a new meaning for one. The number is all an older version, and the
 /// Millryte app, have to go by.
-pub const SCHEMA_VERSION: i64 = 16;
+pub const SCHEMA_VERSION: i64 = 17;
 
 /// How long to wait for another program's write.
 pub const BUSY: Duration = Duration::from_secs(5);
@@ -547,6 +547,16 @@ CREATE TRIGGER IF NOT EXISTS withdrawal_answers_no_delete BEFORE DELETE ON withd
 BEGIN SELECT RAISE(ABORT, 'answers to requests to withdraw are append-only'); END;
 "#;
 
+/// Version 17: indexes for what is read by its session or by its item. Without them each session in
+/// a list reads whole tables, so the time grows with the square of the number of sessions.
+pub const SCHEMA_V17: &str = r#"
+CREATE INDEX IF NOT EXISTS amendments_by_requirement ON amendments (requirement_id);
+CREATE INDEX IF NOT EXISTS options_by_decision ON options (decision_id);
+CREATE INDEX IF NOT EXISTS confirmations_by_target ON confirmations (target_kind, target_id);
+CREATE INDEX IF NOT EXISTS messages_by_session ON messages (session_id);
+CREATE INDEX IF NOT EXISTS links_by_target ON links (target_kind, target_id);
+"#;
+
 /// The version number the store holds, read through this connection.
 pub fn version(conn: &Connection) -> rusqlite::Result<i64> {
     conn.query_row("PRAGMA user_version", [], |r| r.get(0))
@@ -621,14 +631,14 @@ pub fn migrate(conn: &Connection) -> Result<()> {
 /// stays as it is. The caller holds the write lock: what is copied is what is upgraded, and no
 /// other program is making a copy. Returns where the copy is.
 fn keep_as_it_was(conn: &Connection) -> Result<Option<PathBuf>> {
-    let has = |table: &str| {
-        conn.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1")?
-            .exists([table])
+    let has = |name: &str| {
+        conn.prepare("SELECT 1 FROM sqlite_master WHERE name = ?1")?
+            .exists([name])
     };
-    // A new store has nothing to keep. One that has the newest table was upgraded before, and
+    // A new store has nothing to keep. One that has the newest index was upgraded before, and
     // a version before 0.10.0 only set its number back, which every command of it does.
     let path = conn.path().unwrap_or_default().to_string();
-    if path.is_empty() || !has("sessions")? || has("withdrawals")? {
+    if path.is_empty() || !has("sessions")? || has("links_by_target")? {
         return Ok(None);
     }
     remove_parts(Path::new(&path));
@@ -726,6 +736,7 @@ fn upgrade(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(SCHEMA_V14)?;
     conn.execute_batch(SCHEMA_V15)?;
     conn.execute_batch(SCHEMA_V16)?;
+    conn.execute_batch(SCHEMA_V17)?;
     let has_section: bool = conn
         .prepare("SELECT 1 FROM pragma_table_info('sheets') WHERE name = 'section'")?
         .exists([])?;

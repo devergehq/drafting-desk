@@ -53,7 +53,7 @@ pub use model::*;
 pub use once::Place;
 pub use withdrawal::{Withdrawal, WithdrawalAnswer};
 
-use util::{hash_fields, now, slugify};
+use util::{hash_fields, now, slugify, Ask as _};
 
 pub struct Store {
     conn: Connection,
@@ -173,6 +173,26 @@ impl Store {
         done.unwrap_or_else(|panic| resume_unwind(panic))
     }
 
+    /// Read several things as they are at one moment. Faster too: SQLite locks the file once and
+    /// not for each question.
+    pub fn at_once<T>(&self, read: impl FnOnce(&Store) -> Result<T>) -> Result<T> {
+        if !self.conn.is_autocommit() {
+            return read(self);
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        let v = read(self)?;
+        tx.commit()?;
+        Ok(v)
+    }
+
+    /// A number that is another one after any program, or another connection of this one, has
+    /// written to the store. It says nothing about writes through this `Store` itself.
+    pub fn others_wrote(&self) -> Result<i64> {
+        Ok(self
+            .conn
+            .query_row("PRAGMA data_version", [], |r| r.get(0))?)
+    }
+
     fn init(conn: Connection) -> Result<Store> {
         conn.busy_timeout(schema::BUSY)?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
@@ -187,6 +207,8 @@ impl Store {
             use_wal(&conn)?;
             schema::migrate(&conn)?;
         }
+        // The lists ask the same questions for every session. SQLite works each one out once.
+        conn.set_prepared_statement_cache_capacity(128);
         Ok(Store { conn })
     }
 
@@ -234,7 +256,7 @@ impl Store {
         let mut slug = base.clone();
         let mut n = 2;
         while tx
-            .query_row(
+            .ask(
                 "SELECT 1 FROM sessions WHERE slug = ?1",
                 [&slug],
                 |_| Ok(()),
@@ -268,7 +290,7 @@ impl Store {
 
     pub fn session(&self, slug: &str) -> Result<Session> {
         self.conn
-            .query_row(
+            .ask(
                 "SELECT slug, title, source_kind, source_ref, source_text, tier, state, created_at, updated_at,
                         closed_at, closed_outcome, closed_note, pr_url,
                         (SELECT p.slug FROM projects p WHERE p.id = sessions.project_id), area, hold_reason
@@ -330,14 +352,14 @@ impl Store {
     pub fn list_sessions(&self) -> Result<Vec<SessionSummary>> {
         let slugs: Vec<String> = self
             .conn
-            .prepare("SELECT slug FROM sessions ORDER BY updated_at DESC, id DESC")?
+            .prepare_cached("SELECT slug FROM sessions ORDER BY updated_at DESC, id DESC")?
             .query_map([], |r| r.get(0))?
             .collect::<std::result::Result<_, _>>()?;
         slugs
             .iter()
             .map(|slug| {
                 let p = self.package(slug)?;
-                let d = self.desk(slug)?;
+                let d = self.desk_of(&p)?;
                 Ok(SessionSummary {
                     open_points: d.points.iter().filter(|x| x.needs_you()).count(),
                     needs_you: d.counts.needs_you,
@@ -477,7 +499,7 @@ impl Store {
         let id = self.session_id(slug)?;
         let rows = self
             .conn
-            .prepare("SELECT event, outcome, note, by, at FROM session_events WHERE session_id = ?1 ORDER BY id")?
+            .prepare_cached("SELECT event, outcome, note, by, at FROM session_events WHERE session_id = ?1 ORDER BY id")?
             .query_map([id], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
@@ -620,7 +642,7 @@ impl Store {
         let sid = session_id(&tx, slug)?;
         let num = project::requirement_num(&tx, sid, reference)?;
         let (rid, old, rev, withdrawn, key): (i64, String, i64, Option<String>, Option<String>) = tx
-            .query_row(
+            .ask(
                 "SELECT id, text, revision, withdrawn_reason, key FROM requirements WHERE session_id = ?1 AND num = ?2",
                 params![sid, num],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
@@ -764,7 +786,7 @@ impl Store {
         let tx = begin(&mut self.conn)?;
         let sid = session_id(&tx, slug)?;
         let id = live_target(&tx, sid, reference, "sheets")?;
-        let (rev, was, drawn): (i64, String, String) = tx.query_row(
+        let (rev, was, drawn): (i64, String, String) = tx.ask(
             "SELECT revision, body, mermaid FROM sheets WHERE id = ?1",
             [id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
@@ -1127,7 +1149,7 @@ impl Store {
         // confirmations: (kind, id) -> [(hash, at)]
         let mut confirmations: HashMap<(String, i64), Vec<(String, String)>> = HashMap::new();
         {
-            let mut stmt = c.prepare(
+            let mut stmt = c.prepare_cached(
                 "SELECT c.target_kind, c.target_id, c.content_hash, c.confirmed_at FROM confirmations c
                  WHERE (c.target_kind = 'requirement' AND c.target_id IN (SELECT id FROM requirements WHERE session_id = ?1))
                     OR (c.target_kind = 'sheet' AND c.target_id IN (SELECT id FROM sheets WHERE session_id = ?1))
@@ -1178,7 +1200,7 @@ impl Store {
         // requirements
         let mut amendments: HashMap<i64, Vec<Amendment>> = HashMap::new();
         {
-            let mut stmt = c.prepare(
+            let mut stmt = c.prepare_cached(
                 "SELECT a.requirement_id, a.revision, a.previous_text, a.new_text, a.reason, a.created_at, a.cause, a.ruling
                  FROM amendments a JOIN requirements q ON q.id = a.requirement_id
                  WHERE q.session_id = ?1 ORDER BY a.revision",
@@ -1206,7 +1228,7 @@ impl Store {
         let mut req_by_id: HashMap<i64, (String, i64)> = HashMap::new();
         let mut req_amends: HashMap<String, Vec<Amendment>> = HashMap::new();
         {
-            let mut stmt = c.prepare(
+            let mut stmt = c.prepare_cached(
                 "SELECT id, num, kind, origin, source_quote, text, revision, withdrawn_reason,
                         key, spec_kind, spec_text, held, intent
                  FROM requirements WHERE session_id = ?1 ORDER BY num",
@@ -1302,7 +1324,7 @@ impl Store {
             // Links whose target is in this session (the requirement may be in another area),
             // and links from this session's requirements to items in other areas, which only
             // count toward this session's coverage.
-            let mut stmt = c.prepare(
+            let mut stmt = c.prepare_cached(
                 "SELECT l.target_kind, l.target_id, l.requirement_id, l.role, l.rationale,
                         CASE WHEN l.created_at > CASE l.target_kind
                             WHEN 'sheet' THEN (SELECT created_at FROM sheets WHERE id = l.target_id)
@@ -1318,9 +1340,12 @@ impl Store {
                             ELSE (SELECT superseded_by IS NULL AND withdrawn_reason IS NULL FROM decisions WHERE id = l.target_id) END
                  FROM links l JOIN requirements q ON q.id = l.requirement_id
                  JOIN sessions s ON s.id = q.session_id
+                 WHERE l.requirement_id IN (SELECT id FROM requirements WHERE session_id = ?1)
+                    OR (l.target_kind = 'sheet' AND l.target_id IN (SELECT id FROM sheets WHERE session_id = ?1))
+                    OR (l.target_kind = 'decision' AND l.target_id IN (SELECT id FROM decisions WHERE session_id = ?1))
                  ORDER BY q.session_id, q.num",
             )?;
-            let rows = stmt.query_map([], |r| {
+            let rows = stmt.query_map([sid], |r| {
                 Ok((
                     (
                         r.get::<_, String>(0)?,
@@ -1409,7 +1434,7 @@ impl Store {
         let mut sheet_ref: HashMap<i64, String> = HashMap::new();
         let mut sheet_rows = Vec::new();
         {
-            let mut stmt = c.prepare(
+            let mut stmt = c.prepare_cached(
                 "SELECT id, num, kind, title, body, mermaid, revision, author, superseded_by, withdrawn_reason, section, revised_at, alias
                  FROM sheets WHERE session_id = ?1 ORDER BY num",
             )?;
@@ -1526,7 +1551,7 @@ impl Store {
         // decisions
         let mut options: HashMap<i64, Vec<(bool, DecisionOption)>> = HashMap::new();
         {
-            let mut stmt = c.prepare(
+            let mut stmt = c.prepare_cached(
                 "SELECT o.decision_id, o.chosen, o.label, o.summary, o.rejected_reason
                  FROM options o JOIN decisions d ON d.id = o.decision_id
                  WHERE d.session_id = ?1 ORDER BY o.decision_id, o.position",
@@ -1550,7 +1575,7 @@ impl Store {
         let mut decision_rows = Vec::new();
         let mut decision_ref: HashMap<i64, String> = HashMap::new();
         {
-            let mut stmt = c.prepare(
+            let mut stmt = c.prepare_cached(
                 "SELECT id, num, title, context, superseded_by, withdrawn_reason, created_at,
                         kind, alias, layer, mechanism, prevents, repo
                  FROM decisions WHERE session_id = ?1 ORDER BY num",
@@ -2023,7 +2048,7 @@ fn coverage_of(
 // ---------------------------------------------------------------------------- helpers
 
 fn session_id(c: &Connection, slug: &str) -> Result<i64> {
-    c.query_row("SELECT id FROM sessions WHERE slug = ?1", [slug], |r| {
+    c.ask("SELECT id FROM sessions WHERE slug = ?1", [slug], |r| {
         r.get(0)
     })
     .optional()?

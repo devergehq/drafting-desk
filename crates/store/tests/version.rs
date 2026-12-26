@@ -299,7 +299,7 @@ fn a_version_10_store_can_note_presses_once_it_is_upgraded() {
     Connection::open(&db)
         .unwrap()
         .execute_batch(
-            "DROP TABLE withdrawal_answers; DROP TABLE withdrawals; DROP TABLE heard_answers; DROP TABLE heard; DROP TABLE settled_before; DROP TABLE edits; DROP TABLE changes; DROP TABLE earlier; DROP TABLE presses; PRAGMA user_version = 10;",
+            "DROP INDEX links_by_target; DROP TABLE withdrawal_answers; DROP TABLE withdrawals; DROP TABLE heard_answers; DROP TABLE heard; DROP TABLE settled_before; DROP TABLE edits; DROP TABLE changes; DROP TABLE earlier; DROP TABLE presses; PRAGMA user_version = 10;",
         )
         .unwrap();
     let mut s = Store::open(&db).unwrap();
@@ -367,7 +367,7 @@ fn a_version_11_store_keeps_every_row_and_asks_about_nothing() {
          UPDATE requirements SET text = 'Every stop has two lamps.', revision = 2 WHERE num = 2;
          UPDATE requirements SET withdrawn_reason = 'No budget.' WHERE num = 3;
          UPDATE decisions SET superseded_by = (SELECT id FROM decisions WHERE num = 2) WHERE num = 1;
-         DROP TABLE withdrawal_answers; DROP TABLE withdrawals; DROP TABLE heard_answers; DROP TABLE heard; DROP TABLE settled_before; DROP TABLE edits; DROP TABLE changes; DROP TABLE earlier; PRAGMA user_version = 11;",
+         DROP INDEX links_by_target; DROP TABLE withdrawal_answers; DROP TABLE withdrawals; DROP TABLE heard_answers; DROP TABLE heard; DROP TABLE settled_before; DROP TABLE edits; DROP TABLE changes; DROP TABLE earlier; PRAGMA user_version = 11;",
     )
     .unwrap();
     drop(c);
@@ -423,7 +423,7 @@ fn a_version_12_store_keeps_every_row_and_what_it_asks() {
     drop(s);
     Connection::open(&db)
         .unwrap()
-        .execute_batch("DROP TABLE withdrawal_answers; DROP TABLE withdrawals; DROP TABLE heard_answers; DROP TABLE heard; DROP TABLE settled_before; DROP TABLE edits; PRAGMA user_version = 12;")
+        .execute_batch("DROP INDEX links_by_target; DROP TABLE withdrawal_answers; DROP TABLE withdrawals; DROP TABLE heard_answers; DROP TABLE heard; DROP TABLE settled_before; DROP TABLE edits; PRAGMA user_version = 12;")
         .unwrap();
     let tables = tables_of(&db);
     let before = rows_of(&db, &tables);
@@ -481,7 +481,7 @@ fn a_version_13_store_keeps_every_row_and_opens_what_nothing_settles() {
         .unwrap();
     Connection::open(&db)
         .unwrap()
-        .execute_batch("DROP TABLE withdrawal_answers; DROP TABLE withdrawals; DROP TABLE heard_answers; DROP TABLE heard; DROP TABLE settled_before; PRAGMA user_version = 13;")
+        .execute_batch("DROP INDEX links_by_target; DROP TABLE withdrawal_answers; DROP TABLE withdrawals; DROP TABLE heard_answers; DROP TABLE heard; DROP TABLE settled_before; PRAGMA user_version = 13;")
         .unwrap();
     let tables = tables_of(&db);
     let before = rows_of(&db, &tables);
@@ -530,7 +530,7 @@ fn a_version_14_store_keeps_every_row_and_what_was_settled_without_an_answer() {
     drop(s);
     Connection::open(&db)
         .unwrap()
-        .execute_batch("UPDATE points SET resolved_by = 1; DROP TABLE withdrawal_answers; DROP TABLE withdrawals; DROP TABLE heard_answers; DROP TABLE heard; PRAGMA user_version = 14;")
+        .execute_batch("UPDATE points SET resolved_by = 1; DROP INDEX links_by_target; DROP TABLE withdrawal_answers; DROP TABLE withdrawals; DROP TABLE heard_answers; DROP TABLE heard; PRAGMA user_version = 14;")
         .unwrap();
     let tables = tables_of(&db);
     let before = rows_of(&db, &tables);
@@ -584,7 +584,7 @@ fn a_version_15_store_keeps_every_row_and_can_ask_afterwards() {
     Connection::open(&db)
         .unwrap()
         .execute_batch(
-            "DROP TABLE withdrawal_answers; DROP TABLE withdrawals; PRAGMA user_version = 15;",
+            "DROP INDEX links_by_target; DROP TABLE withdrawal_answers; DROP TABLE withdrawals; PRAGMA user_version = 15;",
         )
         .unwrap();
     let tables = tables_of(&db);
@@ -619,7 +619,7 @@ fn version_10(dir: &Path) -> PathBuf {
     s.create_session(idea("Before")).unwrap();
     let c = Connection::open(&live).unwrap();
     c.execute_batch(
-        "DROP TABLE withdrawal_answers; DROP TABLE withdrawals; DROP TABLE heard_answers; DROP TABLE heard; DROP TABLE settled_before; DROP TABLE edits; DROP TABLE changes; DROP TABLE earlier; DROP TABLE presses; PRAGMA user_version = 10;",
+        "DROP INDEX links_by_target; DROP TABLE withdrawal_answers; DROP TABLE withdrawals; DROP TABLE heard_answers; DROP TABLE heard; DROP TABLE settled_before; DROP TABLE edits; DROP TABLE changes; DROP TABLE earlier; DROP TABLE presses; PRAGMA user_version = 10;",
     )
     .unwrap();
     let db = dir.join("desk.db");

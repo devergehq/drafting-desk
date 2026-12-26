@@ -12,6 +12,7 @@
 //! At most one change waits for an item, so that a yes never decides more than was shown. A
 //! further edit joins the one that waits, and the two are asked as one new question.
 
+use crate::util::Ask as _;
 use std::collections::HashMap;
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -155,7 +156,7 @@ pub(crate) fn waits_on_developer(status: Status, waiting: &Option<Waiting>) -> b
 /// Whether the developer ever confirmed it, in any version.
 pub(crate) fn was_confirmed(c: &Connection, kind: &str, id: i64) -> Result<bool> {
     Ok(
-        c.prepare("SELECT 1 FROM confirmations WHERE target_kind = ?1 AND target_id = ?2")?
+        c.prepare_cached("SELECT 1 FROM confirmations WHERE target_kind = ?1 AND target_id = ?2")?
             .exists(params![kind, id])?,
     )
 }
@@ -188,7 +189,7 @@ fn table(kind: &str) -> &'static str {
 /// Refuse a second change to an item that has one waiting.
 fn none_waits(c: &Connection, kind: &str, id: i64) -> Result<()> {
     let open: Option<Option<i64>> = c
-        .query_row(
+        .ask(
             "SELECT by_id FROM changes WHERE target_kind = ?1 AND target_id = ?2 AND answer IS NULL",
             params![kind, id],
             |r| r.get(0),
@@ -218,7 +219,7 @@ fn none_waits(c: &Connection, kind: &str, id: i64) -> Result<()> {
 
 /// The change that this item waits to make: its number, and the item in force.
 fn made_by(c: &Connection, kind: &str, id: i64) -> Result<Option<(i64, i64)>> {
-    Ok(c.query_row(
+    Ok(c.ask(
         "SELECT id, target_id FROM changes WHERE target_kind = ?1 AND by_id = ?2 AND answer IS NULL",
         params![kind, id],
         |r| Ok((r.get(0)?, r.get(1)?)),
@@ -275,7 +276,7 @@ fn close(c: &Connection, change: i64, answer: &str, note: &str, by: &str) -> Res
 /// The edit that waits on an item, with the number of its change.
 fn waiting_edit(c: &Connection, kind: &str, id: i64) -> Result<Option<(i64, Edit)>> {
     let found: Option<(i64, String)> = c
-        .query_row(
+        .ask(
             "SELECT c.id, e.says FROM changes c JOIN edits e ON e.change_id = c.id
              WHERE c.target_kind = ?1 AND c.target_id = ?2 AND c.answer IS NULL",
             params![kind, id],
@@ -344,7 +345,7 @@ impl Edit {
         self.mermaid = add.mermaid.or(self.mermaid.take());
         for l in add.links {
             let there = c
-                .prepare("SELECT 1 FROM links WHERE requirement_id = ?1 AND target_kind = ?2 AND target_id = ?3")?
+                .prepare_cached("SELECT 1 FROM links WHERE requirement_id = ?1 AND target_kind = ?2 AND target_id = ?3")?
                 .exists(params![l.requirement, kind, id])?;
             if there || self.links.iter().any(|x| x.requirement == l.requirement) {
                 return Err(StoreError::Invalid(format!(
@@ -358,7 +359,7 @@ impl Edit {
                 return Err(StoreError::Invalid("an item cannot refer to itself".into()));
             }
             let there = c
-                .prepare("SELECT 1 FROM refs WHERE from_kind = ?1 AND from_id = ?2 AND to_kind = ?3 AND to_id = ?4")?
+                .prepare_cached("SELECT 1 FROM refs WHERE from_kind = ?1 AND from_id = ?2 AND to_kind = ?3 AND to_id = ?4")?
                 .exists(params![kind, id, r.kind, r.id])?;
             let same = |x: &RefTo| x.kind == r.kind && x.id == r.id;
             if there || self.refs.iter().any(same) {
@@ -374,7 +375,7 @@ impl Edit {
     /// Leave out what the item says already.
     fn drop_what_is_in_force(&mut self, c: &Connection, kind: &str, id: i64) -> Result<()> {
         if kind == "requirement" {
-            let (text, intent): (String, Option<String>) = c.query_row(
+            let (text, intent): (String, Option<String>) = c.ask(
                 "SELECT text, intent FROM requirements WHERE id = ?1",
                 [id],
                 |r| Ok((r.get(0)?, r.get(1)?)),
@@ -386,7 +387,7 @@ impl Edit {
                 .take_if(|i| i.trim() == intent.as_deref().unwrap_or("").trim());
         }
         if kind == "sheet" {
-            let (body, mermaid): (String, String) = c.query_row(
+            let (body, mermaid): (String, String) = c.ask(
                 "SELECT body, mermaid FROM sheets WHERE id = ?1",
                 [id],
                 |r| Ok((r.get(0)?, r.get(1)?)),
@@ -424,7 +425,7 @@ impl Edit {
                     Ok(WaitingLink {
                         requirement: name("requirements", "requirement", l.requirement)?,
                         withdrawn: c
-                            .prepare("SELECT 1 FROM requirements WHERE id = ?1 AND withdrawn_reason IS NOT NULL")?
+                            .prepare_cached("SELECT 1 FROM requirements WHERE id = ?1 AND withdrawn_reason IS NOT NULL")?
                             .exists([l.requirement])?,
                         role: l.role,
                         rationale: l.rationale,
@@ -468,15 +469,21 @@ pub(crate) struct Open {
     pub new: HashMap<(String, i64), i64>,
 }
 
+/// The changes that wait on the items of one session, of the kind kept in table `t`. CROSS JOIN:
+/// it goes from the session's items to their changes, not through the changes of all sessions.
+fn waiting_sql(t: &str) -> String {
+    format!(
+        "SELECT c.id, c.target_id, x.num, c.by_id, (SELECT num FROM {t} WHERE id = c.by_id), c.reason, c.asked_at
+         FROM {t} x CROSS JOIN changes c ON c.target_id = x.id
+         WHERE c.target_kind = ?1 AND x.session_id = ?2 AND c.answer IS NULL"
+    )
+}
+
 pub(crate) fn open_in(c: &Connection, sid: i64) -> Result<Open> {
     let mut open = Open::default();
     for kind in ["requirement", "sheet", "decision"] {
         let t = table(kind);
-        let mut stmt = c.prepare(&format!(
-            "SELECT c.id, c.target_id, x.num, c.by_id, (SELECT num FROM {t} WHERE id = c.by_id), c.reason, c.asked_at
-             FROM changes c JOIN {t} x ON x.id = c.target_id
-             WHERE c.target_kind = ?1 AND x.session_id = ?2 AND c.answer IS NULL"
-        ))?;
+        let mut stmt = c.prepare_cached(&waiting_sql(t))?;
         type Row = (i64, i64, i64, Option<i64>, Option<i64>, String, String);
         let rows: Vec<Row> = stmt
             .query_map(params![kind, sid], |r| {
@@ -581,7 +588,7 @@ impl Store {
         let Some(id) = id else { return Ok(false) };
         let open = self
             .conn
-            .prepare("SELECT 1 FROM changes WHERE target_kind = ?1 AND target_id = ?2 AND answer IS NULL")?
+            .prepare_cached("SELECT 1 FROM changes WHERE target_kind = ?1 AND target_id = ?2 AND answer IS NULL")?
             .exists(params![kind, id])?;
         Ok(open
             || (was_confirmed(&self.conn, kind, id)?
@@ -622,7 +629,7 @@ impl Store {
         }
         for l in edit.links {
             let c = &self.conn;
-            let (gone, num): (bool, i64) = c.query_row(
+            let (gone, num): (bool, i64) = c.ask(
                 "SELECT withdrawn_reason IS NOT NULL, num FROM requirements WHERE id = ?1",
                 [l.requirement],
                 |r| Ok((r.get(0)?, r.get(1)?)),
@@ -669,7 +676,7 @@ impl Store {
             .ok_or_else(|| StoreError::NotFound(format!("live item {reference}")))?;
         let superseded = kind != "requirement"
             && tx
-                .prepare(&format!(
+                .prepare_cached(&format!(
                     "SELECT 1 FROM {table} WHERE id = ?1 AND superseded_by IS NOT NULL"
                 ))?
                 .exists([id])?;
@@ -803,7 +810,7 @@ impl Store {
                 };
                 let is: Option<bool> = s
                     .conn
-                    .query_row(
+                    .ask(
                         "SELECT c.target_kind = 'requirement' AND e.change_id IS NOT NULL
                          FROM changes c LEFT JOIN edits e ON e.change_id = c.id WHERE c.id = ?1",
                         [id],
@@ -917,5 +924,24 @@ impl crate::model::Package {
             .chain(s.filter_map(|s| Some((&*s.reference, &*s.title, s.waiting.as_ref()?))))
             .chain(d.filter_map(|d| Some((&*d.reference, &*d.title, d.waiting.as_ref()?))))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The front page asks this for every session, so it may not read what waits in the others.
+    #[test]
+    fn what_waits_is_looked_up_by_item() {
+        let s = Store::open_in_memory().unwrap();
+        for kind in ["requirement", "sheet", "decision"] {
+            let sql = format!("EXPLAIN QUERY PLAN {}", waiting_sql(table(kind)));
+            let mut stmt = s.conn.prepare(&sql).unwrap();
+            let rows = stmt.query_map(params![kind, 1], |r| r.get::<_, String>(3));
+            let plan: Vec<String> = rows.unwrap().map(|r| r.unwrap()).collect();
+            let by_item = |l: &String| l.contains("SEARCH c") && l.contains("target_id=?");
+            assert!(plan.iter().any(by_item), "{kind}: {plan:?}");
+        }
     }
 }

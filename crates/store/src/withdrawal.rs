@@ -3,6 +3,7 @@
 //! The answer is theirs, so the question stays, with its answer, until they say yes or no on the
 //! desk. A decision recorded for the question in the meantime ends the request.
 
+use crate::util::Ask as _;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
@@ -34,7 +35,7 @@ pub struct WithdrawalAnswer {
 /// The latest request on a question, unless it has ended. A new one takes the place of the one
 /// before.
 pub(crate) fn waiting(c: &Connection, point: i64) -> Result<Option<Withdrawal>> {
-    Ok(c.query_row(
+    Ok(c.ask(
         "SELECT w.id, w.reason, w.asked_at FROM withdrawals w
          WHERE w.id = (SELECT max(id) FROM withdrawals WHERE point_id = ?1)
            AND NOT EXISTS (SELECT 1 FROM withdrawal_answers a WHERE a.withdrawal_id = w.id)",

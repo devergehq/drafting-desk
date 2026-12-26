@@ -18,6 +18,7 @@
 //! All of it is agent-side state. None of it is hashed or exported, and none of it can
 //! confirm anything.
 
+use crate::util::Ask as _;
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 
@@ -190,7 +191,7 @@ impl Store {
     pub(crate) fn activity_at(&self, sid: i64, desk: &Desk, now: i64) -> Result<Activity> {
         let c = &self.conn;
         let presence: Option<PresenceRow> = c
-            .query_row(
+            .ask(
                 "SELECT listening_at, activity, activity_section, activity_ref, activity_at
                  FROM presence WHERE session_id = ?1",
                 [sid],
@@ -210,7 +211,7 @@ impl Store {
 
         let mut read_at = std::collections::HashMap::new();
         {
-            let mut stmt = c.prepare(
+            let mut stmt = c.prepare_cached(
                 "SELECT r.message_id, r.read_at FROM message_reads r
                  JOIN messages m ON m.id = r.message_id WHERE m.session_id = ?1",
             )?;
@@ -356,7 +357,7 @@ fn changed_since(
         .and_then(|n| n.parse::<i64>().ok())
     {
         let resolved: bool = c
-            .prepare(
+            .prepare_cached(
                 "SELECT 1 FROM points p JOIN decisions d ON d.id = p.resolved_by
                  WHERE p.session_id = ?1 AND p.num = ?2 AND d.created_at > ?3",
             )?
@@ -366,7 +367,7 @@ fn changed_since(
         }
     }
     let changed: bool = c
-        .prepare(
+        .prepare_cached(
             "SELECT 1 FROM entries WHERE session_id = ?1 AND (?2 = 'board' OR section = ?2) AND updated_at > ?3
              UNION ALL SELECT 1 FROM figures WHERE session_id = ?1 AND (?2 = 'board' OR section = ?2) AND created_at > ?3
              UNION ALL SELECT 1 FROM points WHERE session_id = ?1 AND (?2 = 'board' OR section = ?2) AND created_at > ?3
