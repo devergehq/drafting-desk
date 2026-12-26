@@ -354,6 +354,20 @@ enum PointCmd {
         #[arg(long = "req")]
         requirements: Vec<String>,
     },
+    /// Note what the developer answered in the conversation instead of on the desk. The question
+    /// stays open until they confirm it there.
+    Heard {
+        #[arg(long)]
+        session: String,
+        /// The question, e.g. Q-1.
+        point: String,
+        /// The label of the option they chose, e.g. B.
+        #[arg(long)]
+        option: String,
+        /// What they said, in their words.
+        #[arg(long)]
+        said: String,
+    },
     /// Every open point with its state: open, answered, resolved or withdrawn.
     List {
         #[arg(long)]
@@ -1391,6 +1405,17 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
             )?;
             print(json!({ "ref": r, "state": "open" }));
         }
+        Cmd::Point(PointCmd::Heard {
+            session,
+            point,
+            option,
+            said,
+        }) => {
+            let heard = store.hear(&session, &point, &option, &said)?;
+            print(
+                json!({ "point": point, "heard": heard, "waits_for": "the developer's yes or no on the desk" }),
+            );
+        }
         Cmd::Point(PointCmd::List { session }) => {
             print(json!({ "points": store.desk(&session)?.points }));
         }
@@ -1760,18 +1785,11 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
             depends: deps,
             links: l,
         }) => {
-            if let Some(q) = &resolves {
-                if !store.point_is_open(&session, q)? {
-                    return Err(Fail::Message(format!(
-                        "{q} is already resolved or withdrawn"
-                    )));
-                }
-            }
             let rejected = rejected
                 .iter()
                 .map(|r| parse_option(r, true))
                 .collect::<Result<Vec<_>, _>>()?;
-            let r = store.add_decision(
+            let r = store.decide(
                 &session,
                 NewDecision {
                     title,
@@ -1788,10 +1806,8 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
                     },
                     refs: depends(&deps),
                 },
+                resolves.as_deref(),
             )?;
-            if let Some(q) = &resolves {
-                store.resolve_point(&session, q, &r)?;
-            }
             print(added(
                 &store.package(&session)?,
                 &r,

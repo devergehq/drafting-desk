@@ -9,6 +9,8 @@
 // D-22, D-23 and D-24 proposed. R-9 was amended twice and S-2, D-13 and D-15 rely on it
 // (D-15's link has no reason), so Review and confirm groups them under the one change. Of 24 decisions, 17 are confirmed and 2 superseded.
 
+import { DatabaseSync } from 'node:sqlite'
+
 export const SCALE_TITLE = 'Sample at scale: offline field notes'
 
 const REQS = [
@@ -31,7 +33,7 @@ const TOPICS = [
   'Draft autosave interval', 'Offline search',
 ]
 
-export function seedScale(desk, file) {
+export function seedScale(desk, file, db) {
   const slug = desk('session', 'new', '--title', SCALE_TITLE,
     '--source-text', 'Field teams take notes where there is no signal. The notes have to reach the office without anyone losing work.').slug
   const on = (...a) => desk(...a.slice(0, 2), '--session', slug, ...a.slice(2))
@@ -68,10 +70,15 @@ export function seedScale(desk, file) {
       '--chosen', 'B: The careful way', '--rejected', 'A: The simple way :: loses work on a bad day', '--req', n === 13 ? 'R-9:one row per note version, keyed by note id and edit time' : `R-${((n - 1) % 8) + 1}`]
     // D-15 also answers R-9, with no reason recorded on the link.
     if (n === 15) args.push('--req', 'R-9')
-    if (n <= 15) args.push('--resolves', `Q-${n}`)
     if (n === 11) args.push('--supersedes', 'D-2')
     on(...args)
   }
+  // As in a store from before 0.20.0, where a decision could settle a question without an answer:
+  // the seed has no developer.
+  const store = new DatabaseSync(db)
+  store.prepare(`UPDATE points SET resolved_by = (SELECT d.id FROM decisions d WHERE d.session_id = points.session_id AND d.num = points.num)
+    WHERE num <= 15 AND session_id = (SELECT id FROM sessions WHERE slug = ?)`).run(slug)
+  store.close()
   on('withdraw', 'Q-16', '--reason', 'Folded into 6')
   on('withdraw', 'Q-17', '--reason', 'Out of scope for the first release')
   return slug

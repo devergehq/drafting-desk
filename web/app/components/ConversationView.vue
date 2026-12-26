@@ -56,6 +56,7 @@ const { unseen, jump } = useStickyScroll(scroller, () => thread.value, { scope: 
       </header>
       <div ref="scroller" class="scroll" data-test="conversation-thread">
         <ChangedNote v-if="s.developer.value && current.state === 'open'" :items="readOf(s.slug.value, [{ ref: current.ref, hash: current.content_hash }])" then="choose" />
+        <HeardNote :point="current" />
         <div class="options">
           <div v-for="o in current.options" :key="o.label" class="option" :class="{ was: current.answer?.option === o.label }" :data-option="o.label">
             <span class="eyebrow">Option {{ o.label }}</span>
@@ -73,7 +74,7 @@ const { unseen, jump } = useStickyScroll(scroller, () => thread.value, { scope: 
           </div>
         </div>
         <p v-if="s.closed.value && current.state === 'open'" class="faint" data-test="closed-why">Closed: reopen the session to choose.</p>
-        <p v-if="current.state === 'answered'" class="answered" data-test="answered">You chose {{ current.answer?.option }}.</p>
+        <p v-if="current.state === 'answered'" class="answered" data-test="answered">You chose {{ current.answer?.option }}.<template v-if="current.answer?.heard"> Said in the conversation.</template></p>
         <TrailNote v-if="current.state === 'answered' || current.state === 'resolved'" :point="current.ref" />
         <DecisionCard v-if="decision" :decision="decision" />
         <MessageList :messages="thread" />

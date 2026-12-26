@@ -25,6 +25,7 @@ pub mod desk;
 pub mod error;
 pub mod export;
 pub mod findings;
+mod heard;
 pub mod linear;
 pub mod model;
 mod once;
@@ -46,6 +47,7 @@ pub use changes::{
 };
 pub use desk::*;
 pub use error::{Result, StoreError};
+pub use heard::Heard;
 pub use model::*;
 pub use once::Place;
 

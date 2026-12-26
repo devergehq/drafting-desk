@@ -174,6 +174,14 @@ fn a_choice_on_a_point_that_changed_since_it_was_shown_is_refused() {
 fn the_agent_resolves_a_point_with_a_decision_the_developer_still_confirms() {
     let (mut s, slug) = store_with_session();
     let q = allow_point(&mut s, &slug);
+    let hash = s.desk(&slug).unwrap().points[0].content_hash.clone();
+    let b = DeveloperMessage::Choice {
+        point: q.clone(),
+        option: "B".into(),
+        hash,
+        note: String::new(),
+    };
+    s.developer_says(&slug, b).unwrap();
     let d = s
         .add_decision(
             &slug,

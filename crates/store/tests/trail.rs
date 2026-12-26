@@ -96,6 +96,10 @@ fn write_up(s: &mut Store, slug: &str, supersedes: Option<&str>) -> String {
         )
         .unwrap();
     if supersedes.is_none() {
+        let q = s.desk(slug).unwrap().points.remove(0);
+        if q.answer.is_none() {
+            choose(s, slug, "B");
+        }
         s.resolve_point(slug, "Q-1", &r).unwrap();
     }
     r
@@ -124,15 +128,15 @@ fn not_why(s: &mut Store, slug: &str, d: &str, note: &str) -> Result<i64> {
 #[test]
 fn a_choice_can_change_until_the_write_up_lands_and_the_latest_one_counts() {
     let (mut s, slug) = setup();
-    choose(&mut s, &slug, "B");
     choose(&mut s, &slug, "A");
+    choose(&mut s, &slug, "B");
     assert_eq!(
         s.desk(&slug).unwrap().points[0]
             .answer
             .as_ref()
             .unwrap()
             .option,
-        "A"
+        "B"
     );
     write_up(&mut s, &slug, None);
     let hash = s.desk(&slug).unwrap().points[0].content_hash.clone();
@@ -277,15 +281,14 @@ fn a_question_opens_again_when_the_agent_withdraws_its_decision() {
 
     s.withdraw(&slug, &d1, "Asked too early").unwrap();
     let p = point(&s, &slug);
-    assert_eq!((p.state, &p.resolved_by), (PointState::Open, &None));
+    assert_eq!((p.state, &p.resolved_by), (PointState::Answered, &None));
     assert_eq!(before(&p), [("D-1", "Asked too early")]);
     assert_eq!(s.desk(&slug).unwrap().counts.open_points, 1);
     let open = s.questions_opened_by(&slug, &d1).unwrap();
-    assert_eq!((open[0].question.as_str(), &open[0].choice), ("Q-1", &None));
+    let b = Some("B".to_string());
+    assert_eq!((open[0].question.as_str(), &open[0].choice), ("Q-1", &b));
 
-    // The developer can answer it, and a new decision settles it. What was withdrawn stays.
-    choose(&mut s, &slug, "A");
-    assert_eq!(point(&s, &slug).state, PointState::Answered);
+    // Their choice stays, and a new decision settles it. What was withdrawn stays, too.
     let d2 = write_up(&mut s, &slug, None);
     let p = point(&s, &slug);
     assert_eq!(p.state, PointState::Resolved);
@@ -331,10 +334,8 @@ fn a_question_follows_its_decision_to_the_one_that_replaced_it() {
 
     s.withdraw(&slug, &d2, "Not this either").unwrap();
     let p = point(&s, &slug);
-    assert_eq!(p.state, PointState::Open);
+    assert_eq!(p.state, PointState::Answered);
     assert_eq!(before(&p), [("D-2", "Not this either")]);
-    s.withdraw_desk_item(&slug, "Q-1", "Not needed").unwrap();
-    assert_eq!(point(&s, &slug).state, PointState::Withdrawn);
 }
 
 #[test]
@@ -365,6 +366,14 @@ fn the_developers_no_opens_the_question_and_tells_the_agent() {
         },
     )
     .unwrap();
+    let hash = s.desk(&slug).unwrap().points[1].content_hash.clone();
+    let b = DeveloperMessage::Choice {
+        point: "Q-2".into(),
+        option: "B".into(),
+        hash,
+        note: String::new(),
+    };
+    s.developer_says(&slug, b).unwrap();
     let d2 = write_up(&mut s, &slug, Some(&d1));
     s.resolve_point(&slug, "Q-2", &d2).unwrap();
     s.inbox(&slug).unwrap();
@@ -372,13 +381,13 @@ fn the_developers_no_opens_the_question_and_tells_the_agent() {
     answer(&mut s, &slug, &d1, false);
     let points = s.desk(&slug).unwrap().points;
     assert_eq!(points[0].state, PointState::Resolved, "D-1 still stands");
-    assert_eq!(points[1].state, PointState::Open);
+    assert_eq!(points[1].state, PointState::Answered);
     assert_eq!(points[1].settled_before[0].decision, d2);
     let told = s.inbox(&slug).unwrap();
     assert_eq!(told.len(), 1);
     assert_eq!(
         told[0].body,
-        "Keep D-1. D-2 is withdrawn. Q-2 is open again."
+        "Keep D-1. D-2 is withdrawn. Q-2 is open again. The developer's choice B still stands: write a new decision for it."
     );
 }
 
@@ -387,6 +396,7 @@ fn the_developers_yes_to_a_withdrawal_opens_the_question_and_tells_the_agent() {
     let (mut s, slug) = setup();
     let d = write_up(&mut s, &slug, None);
     s.confirm_all(&slug, "developer").unwrap();
+    s.inbox(&slug).unwrap();
     s.withdraw(&slug, &d, "The kitchen has no tablet").unwrap();
     assert_eq!(
         point(&s, &slug).state,
@@ -394,10 +404,13 @@ fn the_developers_yes_to_a_withdrawal_opens_the_question_and_tells_the_agent() {
         "only asked for"
     );
     answer(&mut s, &slug, &d, true);
-    assert_eq!(point(&s, &slug).state, PointState::Open);
+    assert_eq!(point(&s, &slug).state, PointState::Answered);
     let told = s.inbox(&slug).unwrap();
     assert_eq!(told.len(), 1);
-    assert_eq!(told[0].body, "D-1 is withdrawn. Q-1 is open again.");
+    assert_eq!(
+        told[0].body,
+        "D-1 is withdrawn. Q-1 is open again. The developer's choice B still stands: write a new decision for it."
+    );
 }
 
 #[test]

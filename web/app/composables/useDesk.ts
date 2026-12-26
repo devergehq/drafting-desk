@@ -1,4 +1,4 @@
-import type { About, Desk, LinearMirror, Outcome, Package, PreviewFile, ProjectQuestion, ProjectSummary, ProjectView, Ruling, Session, SessionSummary, Verdict } from '~/utils/types'
+import type { About, Desk, LinearMirror, Outcome, Package, Point, PreviewFile, ProjectQuestion, ProjectSummary, ProjectView, Ruling, Session, SessionSummary, Verdict } from '~/utils/types'
 import { NoAnswer, call } from '~/utils/call'
 import { seenIn } from '~/utils/changes'
 import type { Change } from '~/utils/changes'
@@ -114,6 +114,9 @@ export function useDesk() {
      */
     choose: (slug: string, point: string, option: string, hash: string, note = '') =>
       sign(readOf(slug, [{ ref: point, hash }]), 'choose', () => record<{ id: number }>(`/api/sessions/${encodeURIComponent(slug)}/points/${encodeURIComponent(point)}/choose`, { option, hash, note })),
+    /** Yes or no to what the agent noted as an answer from the conversation. A yes is the answer. */
+    answerHeard: (slug: string, q: Point, agreed: boolean) =>
+      sign(readHeard(slug, q), 'answer', () => record<{ id: number }>(`/api/sessions/${encodeURIComponent(slug)}/points/${encodeURIComponent(q.ref)}/heard/${q.heard!.id}`, { agreed })),
     notWhy: (slug: string, decision: string, hash: string, note = '') =>
       sign(readOf(slug, [{ ref: decision, hash }]), 'send', () => record<{ id: number }>(`/api/sessions/${encodeURIComponent(slug)}/decisions/${encodeURIComponent(decision)}/not-why`, { hash, note })),
     reply: (slug: string, id: number, verdict: Verdict, body = '') =>

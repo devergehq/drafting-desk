@@ -20,6 +20,7 @@ const p = computed(() => props.point)
     </div>
     <h3>{{ plainText(p.question) }}</h3>
     <OpenAgain :point="p" />
+    <HeardNote :point="p" />
     <!-- Once chosen, one line instead of the options: the trail carries it from here. -->
     <TrailNote v-if="p.state !== 'open'" :point="p.ref" />
     <template v-if="p.state === 'open'">

@@ -177,7 +177,7 @@ function png(w, h, shade) {
 }
 
 // ----------------------------------------------------------- a session at real scale
-console.log(`seeded ${seedScale(desk, file)}`)
+console.log(`seeded ${seedScale(desk, file, db)}`)
 
 // ----------------------------------------------------- a project of three areas (0.7.0)
 console.log(`seeded project ${Object.values(seedProject(desk, file)).join(', ')}`)

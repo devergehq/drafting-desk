@@ -23,6 +23,7 @@ crates/store/src/lib.rs
 crates/store/src/schema.rs
 crates/store/src/desk.rs
 crates/store/src/changes.rs
+crates/store/src/heard.rs
 crates/store/src/project.rs
 crates/store/src/findings.rs
 crates/store/src/export.rs
@@ -41,6 +42,7 @@ web/app/composables/useReading.ts
 web/app/composables/useChanges.ts
 web/app/composables/useShown.ts
 web/app/components/ItemChange.vue
+web/app/components/HeardNote.vue
 web/app/components/EditsList.vue
 web/app/utils/call.ts
 web/app/utils/changes.ts

@@ -2,7 +2,7 @@ import { seenIn } from '~/utils/changes'
 import type { Change } from '~/utils/changes'
 import { Shown } from '~/utils/shown'
 import type { Read, Then } from '~/utils/shown'
-import type { Desk, Package, ProjectQuestion, Requirement } from '~/utils/types'
+import type { Desk, Package, Point, ProjectQuestion, Requirement } from '~/utils/types'
 
 // One for the whole page, whatever component shows the item.
 const shown = new Shown(shallowReactive(new Map()))
@@ -23,6 +23,11 @@ export const readAsked = (slug: string, c: Change): Read =>
   })
 /** All that an answer to it is for. */
 export const readChange = (slug: string, c: Change): Read[] => [...readOf(slug, seenIn(c)), readAsked(slug, c)]
+/** What the agent noted as the reader's answer: with a new note it is another question. */
+export const readHeard = (slug: string, q: Point): Read[] => [
+  ...readOf(slug, [{ ref: q.ref, hash: q.content_hash }]),
+  ...(q.heard ? [{ id: `${slug}/${q.ref} heard`, label: `The agent's note on ${q.ref}`, hash: JSON.stringify([q.heard.id, q.heard.option, q.heard.words]) }] : []),
+]
 /** A project's question: it has no hash, so its own words stand for it. */
 export const readQuestion = (project: string, q: ProjectQuestion): Read =>
   ({ id: `project ${project}/${q.ref}`, label: q.ref, hash: JSON.stringify([q.question, q.keys]) })

@@ -280,6 +280,10 @@ fn routes(state: Arc<AppState>) -> Router {
             post(choose),
         )
         .route(
+            "/api/sessions/{slug}/points/{reference}/heard/{id}",
+            post(answer_heard),
+        )
+        .route(
             "/api/sessions/{slug}/decisions/{reference}/not-why",
             post(not_why),
         )
@@ -1160,6 +1164,30 @@ async fn choose(
         note: field(&v, "note").unwrap_or_default(),
     };
     say(&state, &slug, at, &v, m)
+}
+
+/// The developer's yes or no to what the agent noted as their answer: `{"agreed": true | false}`.
+/// `409` if that note is no longer asked about.
+async fn answer_heard(
+    State(state): State<Arc<AppState>>,
+    Path((slug, reference, id)): Path<(String, String, i64)>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response<Body> {
+    if !is_developer(&state, &headers) {
+        return not_developer(&state);
+    }
+    let v = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
+    let Some(agreed) = v.get("agreed").and_then(Value::as_bool) else {
+        return problem(StatusCode::BAD_REQUEST, "Send {\"agreed\": true | false}.");
+    };
+    // An option chosen on the same point answers it, too.
+    let mut at = one(format!("{slug} heard {reference} {id}"));
+    at.ends.push(format!("{slug} choose {reference}"));
+    at.ends.push(format!("{slug} not-yet {reference}"));
+    once(&state, at, &v, |s| {
+        Ok(json!({ "id": s.answer_heard(&slug, &reference, id, agreed)? }))
+    })
 }
 
 /// "That's not why": send a decision's write-up back to the agent with a note, bound to the

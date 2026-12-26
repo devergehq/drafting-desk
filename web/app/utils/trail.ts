@@ -71,7 +71,7 @@ export function trails(d: Desk, p: Package, now = new Date()): Trail[] {
     const writing = stage === 'writing' ? `D-${next++}` : null
     const opt = q.options.find(o => o.label === q.answer!.option)
     const stops: Stop[] = [
-      { key: 'choice', title: `Your choice: ${q.answer!.option}`, detail: [clock(q.answer!.at, now), opt ? `"${plainText(opt.title)}"` : ''].filter(Boolean).join(' · '), owner: 'done' },
+      { key: 'choice', title: `Your choice: ${q.answer!.option}`, detail: [clock(q.answer!.at, now), opt ? `"${plainText(opt.title)}"` : '', q.answer!.heard ? 'said in the conversation' : ''].filter(Boolean).join(' · '), owner: 'done' },
       stage === 'writing'
         ? { key: 'writeup', title: 'Agent\'s write-up', detail: `Writing ${writing} now`, owner: 'agents' }
         : stage === 'rewriting'

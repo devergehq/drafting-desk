@@ -11,7 +11,7 @@ function point(n: number, chosen: string | null, at: string, resolvedBy: string 
     ref: `Q-${n}`, label: String(n), kind: 'question', section: 'backend', title: `Point ${n}`, question: `${n}?`, context: '',
     options: [{ label: 'A', title: 'Plain press', summary: '', cost: '', undo: '' }, { label: 'B', title: 'Accept this order', summary: '', cost: '', undo: '' }],
     requirements: [], state: resolvedBy ? 'resolved' : chosen ? 'answered' : 'open', answer: chosen ? { option: chosen, note: '', at } : null,
-    resolved_by: resolvedBy, settled_before: [], withdrawn_reason: null, content_hash: `q${n}`, created_at: '',
+    resolved_by: resolvedBy, heard: null, settled_before: [], withdrawn_reason: null, content_hash: `q${n}`, created_at: '',
   }
 }
 function decision(n: number, status: Decision['status'], over: Partial<Decision> = {}): Decision {

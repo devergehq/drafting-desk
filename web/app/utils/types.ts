@@ -271,7 +271,10 @@ export interface Point {
   options: PointOption[]
   requirements: string[]
   state: PointState
-  answer: { option: string, note: string, at: string } | null
+  /** `heard`: said in the conversation and confirmed here. The words the agent noted. */
+  answer: { option: string, note: string, at: string, heard: string | null } | null
+  /** The agent's note of an answer from the conversation. No answer until the developer says yes. */
+  heard: { id: number, option: string, words: string, at: string } | null
   resolved_by: string | null
   /** Decisions that settled it and were withdrawn, oldest first. */
   settled_before: { decision: string, reason: string }[]

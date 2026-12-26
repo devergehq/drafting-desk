@@ -170,6 +170,8 @@ you ── drafting-desk serve ── dashboard: Board, Conversation, Workbook �
 - **Choose does not decide.** It sends your answer, bound to the open point as you saw it. The
   agent records the decision with the reasons the other options lost
   (`decision add --resolves Q-n`), and you confirm that decision. Only you can confirm.
+- **An answer you give in the conversation** is noted by the agent (`point heard`) and shown on
+  the open point. It counts once you say yes to it there.
 - **"Need you" counts everything waiting on you:** open points to answer plus every item to
   confirm, the same number on the sessions list, the Board and the strip. **Review and
   confirm** lists each item with its page, why it came back if you confirmed it before (which
