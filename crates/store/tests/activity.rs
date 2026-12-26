@@ -257,6 +257,25 @@ fn a_choice_is_answered_when_the_agent_writes_the_decision_without_saying_so() {
 }
 
 #[test]
+fn asking_to_withdraw_an_answered_point_waits_for_the_developer() {
+    let (mut s, slug) = store_with_session();
+    let q = allow_point(&mut s, &slug);
+    choose(&mut s, &slug, &q, "B");
+    s.heard_listening(&slug).unwrap();
+    s.inbox(&slug).unwrap();
+    assert_eq!(
+        s.desk(&slug).unwrap().activity.state,
+        ActivityState::Working
+    );
+    s.withdraw_desk_item(&slug, &q, "Out of scope").unwrap();
+    let a = s.desk(&slug).unwrap().activity;
+    assert_eq!(
+        (a.state, a.on.is_none()),
+        (ActivityState::WaitingForYou, true)
+    );
+}
+
+#[test]
 fn a_message_is_answered_when_the_agent_changes_its_section() {
     let (mut s, slug) = store_with_session();
     say(&mut s, &slug, "frontend", "Add the blocked state");

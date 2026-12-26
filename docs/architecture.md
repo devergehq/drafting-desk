@@ -343,8 +343,23 @@ account, so the point stays open and still waits on the developer. The desk show
 
 A press is for the note that was shown: a newer note takes its place, and an older one is refused
 with `409`. A decision settles a point only with the developer's answer, and only if it chooses the
-same option. A point that they have answered can't be withdrawn, nor one with a note that waits.
+same option. A point with a note that waits can't be withdrawn.
 Points settled without an answer before version 15 stay settled.
+
+### Withdrawing a point that the developer has answered (schema v16)
+
+`withdraw` on an answered point records a request, and the point stays as it is, with its answer.
+It then waits on the developer again and counts in "needs you". The desk shows the agent's reason
+with two buttons:
+
+| What happens | The point | The agent's inbox |
+|---|---|---|
+| The developer says yes | It is withdrawn, for the agent's reason. | "Q-1 is withdrawn." |
+| The developer says no | It stays, with its answer. | "Keep Q-1. My answer is still B.", and their reason if they gave one. |
+| A decision settles it instead | The request ends, and doesn't come back if the point opens again. | Nothing |
+
+A press is for the request and the answer that were shown. If the agent has asked again for another
+reason, or another option stands now, it is refused with `409`.
 
 ### The Choose → Confirm trail (schema v6)
 
@@ -455,6 +470,7 @@ Every command prints JSON. Exit 1 on an error, 3 for `coverage --strict` with ga
 | `POST /api/sessions/{slug}/messages` `{section, ref?, body}` | cookie | The developer writes to the agent. |
 | `POST /api/sessions/{slug}/points/{Q-n}/choose` `{option, hash, note?}` | cookie | Answers an open point, bound to the content hash shown; `409` if it changed. Records **no** decision. |
 | `POST /api/sessions/{slug}/points/{Q-n}/heard/{id}` `{agreed, press}` | cookie | Yes or no to what the agent noted as the developer's answer. A yes records the choice. `409` if that note is no longer asked about. |
+| `POST /api/sessions/{slug}/points/{Q-n}/withdrawal/{id}` `{agreed, option, note, press}` | cookie | Yes or no to the agent's request to withdraw a point they answered. `option` is the answer that was shown. `409` if the request no longer waits or another answer stands. |
 | `POST /api/sessions/{slug}/decisions/{D-n}/not-why` `{hash, note?}` | cookie | "That's not why": sends a write-up still waiting on the developer back to the agent with a note, bound to its content hash; `409` if it changed. Confirms nothing and keeps the choice. |
 | `POST /api/sessions/{slug}/messages/{id}/reply` `{verdict: accept\|change\|not_now, body?}` | cookie | The developer's verdict on a proposal. |
 | anything else | none | The dashboard (single-page fallback to `index.html`). |
@@ -505,7 +521,7 @@ every Drafting Desk, move `desk.db`, `desk.db-wal` and `desk.db-shm` away, and c
 running when a newer version upgrades the store** stops using it from 0.12.0 on: the server reads the
 number at each request, and each write reads it again under its lock. Before that they
 went on, which does no harm with version 11: it only adds a table. **Version 12** adds the tables
-`changes` and `earlier`, **version 13** the table `edits`, and **version 14** the table `settled_before`, and **version 15** the tables `heard` and `heard_answers`; none changes a row. **Any change to what is stored raises `SCHEMA_VERSION`**, even when no
+`changes` and `earlier`, **version 13** the table `edits`, **version 14** the table `settled_before`, **version 15** the tables `heard` and `heard_answers`, and **version 16** the tables `withdrawals` and `withdrawal_answers`; none changes a row. **Any change to what is stored raises `SCHEMA_VERSION`**, even when no
 table changes.
 
 Run by hand, `serve` works as it always did: `127.0.0.1` only, its own port, no redirect.

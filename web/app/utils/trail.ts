@@ -52,9 +52,10 @@ export function liveSuccessor(p: Package, ref: string | null): Decision | null {
 
 const num = (ref: string) => Number(ref.split('-')[1]) || 0
 
-/** Every trail in the session, in the order the choices were made. */
+/** Every trail in the session, in the order the choices were made. None for a point that the agent
+ *  asks to withdraw: nobody is writing that one up. */
 export function trails(d: Desk, p: Package, now = new Date()): Trail[] {
-  const answered = d.points.filter(q => q.answer && q.state !== 'withdrawn' && (q.state === 'answered' || q.state === 'resolved'))
+  const answered = d.points.filter(q => q.answer && !q.withdrawal && q.state !== 'withdrawn' && (q.state === 'answered' || q.state === 'resolved'))
     .sort((a, b) => a.answer!.at.localeCompare(b.answer!.at))
   let next = Math.max(0, ...p.decisions.map(x => num(x.ref))) + 1
   const on = (d.activity as Activity | undefined)?.on ?? null

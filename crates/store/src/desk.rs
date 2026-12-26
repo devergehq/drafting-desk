@@ -183,6 +183,9 @@ pub struct Point {
     /// What the agent noted as their answer from the conversation, while it waits for their yes
     /// or no. The question is open until then.
     pub heard: Option<crate::Heard>,
+    /// The agent's request to withdraw it, while it waits for their yes or no. The question and
+    /// its answer stand until then.
+    pub withdrawal: Option<crate::Withdrawal>,
     /// The decision recorded for it. None while the question is open, also when it is open again.
     pub resolved_by: Option<String>,
     /// Decisions that settled it and were withdrawn, oldest first.
@@ -191,6 +194,13 @@ pub struct Point {
     /// What a developer's answer is bound to.
     pub content_hash: String,
     pub created_at: String,
+}
+
+impl Point {
+    /// Whether it waits for the developer: for an answer, or for their yes or no to withdrawing it.
+    pub fn needs_you(&self) -> bool {
+        self.state == PointState::Open || self.withdrawal.is_some()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -531,14 +541,10 @@ pub struct Counts {
     pub needs_you: usize,
 }
 
-/// The one "needs you" rule: open points nobody has answered, and every live requirement,
+/// The one "needs you" rule: open points nobody has answered or that would be withdrawn, and every live requirement,
 /// sheet and decision that is proposed, needs confirming again or would be withdrawn.
 pub fn needs_you(points: &[Point], pkg: &Package) -> usize {
-    points
-        .iter()
-        .filter(|p| p.state == PointState::Open)
-        .count()
-        + pkg.to_confirm()
+    points.iter().filter(|p| p.needs_you()).count() + pkg.to_confirm()
 }
 
 /// Whether the agent is keeping up with the developer.
@@ -955,6 +961,7 @@ impl Store {
                  WHERE id = ?1",
                 params![pid, sid, decision],
             )?;
+            crate::withdrawal::drop_waiting(&tx, pid)?;
             touch(&tx, sid)?;
             tx.commit()?;
             Ok(())
@@ -1231,7 +1238,12 @@ impl Store {
     }
 
     /// Withdraw an open point, entry or figure (`Q-n`, `E-n`, `F-n`), keeping it.
-    pub fn withdraw_desk_item(&mut self, slug: &str, reference: &str, reason: &str) -> Result<()> {
+    pub fn withdraw_desk_item(
+        &mut self,
+        slug: &str,
+        reference: &str,
+        reason: &str,
+    ) -> Result<bool> {
         let reason = reason.trim();
         if reason.is_empty() {
             return Err(StoreError::Invalid("withdrawing needs a reason".into()));
@@ -1257,7 +1269,8 @@ impl Store {
                 let q = &p.reference;
                 match p.state {
                     PointState::Answered => {
-                        return Err(StoreError::Invalid(format!("The developer has answered {q}, so it can't be withdrawn. Record the decision, or ask them.")))
+                        s.ask_to_withdraw(slug, q, reason)?;
+                        return Ok(false);
                     }
                     PointState::Open if p.heard.is_some() => {
                         return Err(StoreError::Invalid(format!("What the developer said about {q} waits for their yes or no on the desk, so it can't be withdrawn. Ask them.")))
@@ -1279,7 +1292,7 @@ impl Store {
             }
             touch(&tx, sid)?;
             tx.commit()?;
-            Ok(())
+            Ok(true)
         })
     }
 
@@ -1854,6 +1867,10 @@ impl Store {
                     PointState::Open => crate::heard::waiting(c, id)?,
                     _ => None,
                 };
+                let withdrawal = match state {
+                    PointState::Answered => crate::withdrawal::waiting(c, id)?,
+                    _ => None,
+                };
                 points.push(Point {
                     reference,
                     label: if label.is_empty() {
@@ -1871,6 +1888,7 @@ impl Store {
                     state,
                     answer,
                     heard,
+                    withdrawal,
                     resolved_by,
                     settled_before,
                     withdrawn_reason,

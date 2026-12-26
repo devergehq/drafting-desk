@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { asksYou } from '~/utils/board'
 import { plainText } from '~/utils/markdown'
 import type { Point } from '~/utils/types'
 
@@ -14,13 +15,14 @@ const p = computed(() => props.point)
   <div v-shows="readOf(s.slug.value, [{ ref: p.ref, hash: p.content_hash }])" class="card" :data-point="p.ref">
     <div class="ph">
       <span class="eyebrow agentc">{{ p.kind === 'scope' ? 'Scope question' : 'Question for you' }} · {{ p.label }}</span>
-      <span v-if="p.state === 'open'" class="tag open">Waiting for you</span>
+      <span v-if="asksYou(p)" class="tag open">Waiting for you</span>
       <span v-else-if="p.state === 'answered'" class="tag agent">Answered · agent recording</span>
       <span v-else-if="p.state === 'resolved'" class="tag ok">Resolved · {{ p.resolved_by }}</span>
     </div>
     <h3>{{ plainText(p.question) }}</h3>
     <OpenAgain :point="p" />
     <HeardNote :point="p" />
+    <WithdrawNote :point="p" />
     <!-- Once chosen, one line instead of the options: the trail carries it from here. -->
     <TrailNote v-if="p.state !== 'open'" :point="p.ref" />
     <template v-if="p.state === 'open'">

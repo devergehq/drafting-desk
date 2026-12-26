@@ -1066,6 +1066,7 @@ const talk = (q: string) => (d: Signs) => `/sessions/${d.slug}?view=conversation
 const inArea = (d: Signs) => areaUrl(d.area)
 const asked = (d: Signs) => `/sessions/${d.asks}?view=workbook&section=decisions`
 const noted = (d: Signs) => `/sessions/${d.asks}?view=conversation&point=Q-1`
+const unwanted = (d: Signs) => `/sessions/${d.asks}?view=conversation&point=Q-2`
 const pick = (p: Page) => p.locator('[data-outcome="dropped"]').check()
 /** The desk says that it has these words already, so the page asks. */
 async function askedAgain(p: Page) {
@@ -1102,6 +1103,8 @@ const CONTROLS: Record<string, Control> = {
   'change-no': { at: asked },
   'heard-yes': { at: noted },
   'heard-no': { at: noted },
+  'withdraw-yes': { at: unwanted },
+  'withdraw-no': { at: unwanted },
   'edits': { at: d => areaUrl(d.edits), opener: p => p.getByTestId('open-edits'), ready: p => p.locator('[data-tick="R-1"]').check() },
   'close': { at: board, opener: p => p.getByTestId('close-open'), ready: pick, covered: true },
   'reopen': { at: d => `/sessions/${d.shut}` },
@@ -1151,6 +1154,11 @@ test.describe('one press, one act, on every control that signs or cannot be take
     // And has noted an answer from the conversation.
     agent('point', 'add', '--session', asks, '--section', 'backend', '--label', '1', '--title', 'The bench', '--question', 'Which bench?', '--option', 'A: Oak', '--option', 'B: Steel', '--req', 'R-1')
     agent('point', 'heard', '--session', asks, 'Q-1', '--option', 'B', '--said', 'Steel, please.')
+    // And asks to withdraw a question that is answered.
+    agent('point', 'add', '--session', asks, '--section', 'backend', '--label', '2', '--title', 'The lamp', '--question', 'Which lamp?', '--option', 'A: Round', '--option', 'B: Long', '--req', 'R-1')
+    const lamp = (JSON.parse(agent('session', 'desk', asks)) as { points: { ref: string, content_hash: string }[] }).points.find(p => p.ref === 'Q-2')!
+    expect((await page.request.post(`/api/sessions/${asks}/points/Q-2/choose`, { data: { option: 'B', hash: lamp.content_hash }, headers: { origin: desk.url } })).status()).toBe(200)
+    agent('withdraw', '--session', asks, 'Q-2', '--reason', 'Not in this ticket.')
     // And here two edits of confirmed requirements wait.
     const edits = `edits-${made}`
     const two = area(edits)
@@ -1305,7 +1313,7 @@ test.describe('one press, one act, on every control that signs or cannot be take
 
   /** Those that sign words the reader was shown. The others send the reader's own. Not `edits`: when its words change, the tick
    *  goes and there is nothing to press (many.spec.ts). */
-  const SIGNED = ['confirm', 'batch', 'decision-confirm', 'sheet-confirm', 'choose-option', 'card-confirm', 'choose-here', 'choose', 'switch', 'trail-confirm', 'not-why', 'review-one', 'review-all', 'change-yes', 'change-no', 'heard-yes', 'heard-no', 'close', 'answer']
+  const SIGNED = ['confirm', 'batch', 'decision-confirm', 'sheet-confirm', 'choose-option', 'card-confirm', 'choose-here', 'choose', 'switch', 'trail-confirm', 'not-why', 'review-one', 'review-all', 'change-yes', 'change-no', 'heard-yes', 'heard-no', 'withdraw-yes', 'withdraw-no', 'close', 'answer']
   /** A page on which the desk's answers can change under one control, or a write can hang. */
   async function counted(page: Page, name: string) {
     const c = CONTROLS[name]!

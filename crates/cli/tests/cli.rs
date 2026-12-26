@@ -623,6 +623,23 @@ fn a_decision_resolves_an_open_point_through_the_cli() {
         .unwrap()
         .answer_heard(&slug, "Q-1", id, true)
         .unwrap();
+    // Nor can one withdraw what they answered: it asks them.
+    let out = d.json(&[
+        "withdraw",
+        "--session",
+        &slug,
+        "Q-1",
+        "--reason",
+        "Too early",
+    ]);
+    assert_eq!(out["waits"], "Q-1");
+    assert_eq!(
+        out["note"],
+        "The developer has answered Q-1, so it stays until they agree. They are asked on the desk."
+    );
+    let desk = d.json(&["session", "desk", &slug]);
+    assert_eq!(desk["points"][0]["state"], "answered");
+    assert_eq!(desk["points"][0]["withdrawal"]["reason"], "Too early");
     decide("A: A plain button press").stderr(contains(
         "The developer chose B on Q-1, and this decision chooses A.",
     ));
@@ -891,7 +908,7 @@ fn the_binary_reports_its_version() {
         .assert()
         .success()
         .stdout(contains(env!("CARGO_PKG_VERSION")));
-    assert_eq!(env!("CARGO_PKG_VERSION"), "0.20.0");
+    assert_eq!(env!("CARGO_PKG_VERSION"), "0.21.0");
 }
 
 #[test]

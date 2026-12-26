@@ -19,6 +19,7 @@ const s = useSession()
     <p class="q">{{ plainText(point.question) }}</p>
     <OpenAgain :point="point" class="tn" />
     <HeardNote :point="point" class="tn" />
+    <WithdrawNote :point="point" class="tn" />
     <TrailNote v-if="point.state === 'answered' || point.state === 'resolved'" :point="point.ref" class="tn" />
     <ChangedNote v-if="s.developer.value && point.state === 'open'" :items="readOf(s.slug.value, [{ ref: point.ref, hash: point.content_hash }])" then="choose" />
     <div class="scroll-x">

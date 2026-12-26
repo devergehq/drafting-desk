@@ -207,7 +207,7 @@ fn a_note_needs_an_option_of_the_question_and_words() {
 }
 
 #[test]
-fn a_question_with_an_answer_or_a_note_cannot_be_withdrawn() {
+fn a_question_with_a_note_cannot_be_withdrawn() {
     let (mut s, slug) = setup();
     let gone = |s: &mut Store| s.withdraw_desk_item(&slug, "Q-1", "Not needed");
     let h = s.hear(&slug, "Q-1", "B", "Steel.").unwrap();
@@ -216,13 +216,10 @@ fn a_question_with_an_answer_or_a_note_cannot_be_withdrawn() {
         e.contains("waits for their yes or no on the desk, so it can't be withdrawn"),
         "{e}"
     );
+    // After a yes it is an answer like any other, and withdrawing it asks them.
     s.answer_heard(&slug, "Q-1", h.id, true).unwrap();
-    let e = gone(&mut s).unwrap_err().to_string();
-    assert_eq!(e, "The developer has answered Q-1, so it can't be withdrawn. Record the decision, or ask them.");
+    assert!(!gone(&mut s).unwrap());
     assert_eq!(q1(&s, &slug).state, PointState::Answered);
-    let (mut s, _) = setup();
-    choose(&mut s, &slug, "A");
-    assert!(gone(&mut s).is_err());
 }
 
 #[test]

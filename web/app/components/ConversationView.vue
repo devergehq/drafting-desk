@@ -57,6 +57,7 @@ const { unseen, jump } = useStickyScroll(scroller, () => thread.value, { scope: 
       <div ref="scroller" class="scroll" data-test="conversation-thread">
         <ChangedNote v-if="s.developer.value && current.state === 'open'" :items="readOf(s.slug.value, [{ ref: current.ref, hash: current.content_hash }])" then="choose" />
         <HeardNote :point="current" />
+        <WithdrawNote :point="current" />
         <div class="options">
           <div v-for="o in current.options" :key="o.label" class="option" :class="{ was: current.answer?.option === o.label }" :data-option="o.label">
             <span class="eyebrow">Option {{ o.label }}</span>

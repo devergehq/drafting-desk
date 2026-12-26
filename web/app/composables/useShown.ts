@@ -28,6 +28,11 @@ export const readHeard = (slug: string, q: Point): Read[] => [
   ...readOf(slug, [{ ref: q.ref, hash: q.content_hash }]),
   ...(q.heard ? [{ id: `${slug}/${q.ref} heard`, label: `The agent's note on ${q.ref}`, hash: JSON.stringify([q.heard.id, q.heard.option, q.heard.words]) }] : []),
 ]
+/** The agent's request to withdraw a question that the reader answered, beside that answer. */
+export const readWithdrawal = (slug: string, q: Point): Read[] => [
+  ...readOf(slug, [{ ref: q.ref, hash: q.content_hash }]),
+  ...(q.withdrawal ? [{ id: `${slug}/${q.ref} withdrawal`, label: `The request to withdraw ${q.ref}`, hash: JSON.stringify([q.withdrawal.id, q.withdrawal.reason, q.answer?.option]) }] : []),
+]
 /** A project's question: it has no hash, so its own words stand for it. */
 export const readQuestion = (project: string, q: ProjectQuestion): Read =>
   ({ id: `project ${project}/${q.ref}`, label: q.ref, hash: JSON.stringify([q.question, q.keys]) })

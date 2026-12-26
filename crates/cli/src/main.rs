@@ -167,7 +167,7 @@ enum Cmd {
     },
     /// Withdraw a requirement, sheet, decision, open point, entry or figure, with a
     /// reason. Nothing is deleted. A requirement, sheet or decision that the developer
-    /// confirmed stays in force until they agree.
+    /// confirmed stays in force until they agree, and so does an open point they answered.
     Withdraw {
         #[arg(long)]
         session: String,
@@ -1838,7 +1838,13 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
             reason,
         } => {
             if target.trim().starts_with(['Q', 'q', 'E', 'e', 'F', 'f']) {
-                store.withdraw_desk_item(&session, &target, &reason)?;
+                if !store.withdraw_desk_item(&session, &target, &reason)? {
+                    print(json!({
+                        "waits": target,
+                        "note": format!("The developer has answered {target}, so it stays until they agree. They are asked on the desk."),
+                    }));
+                    return Ok(());
+                }
             } else if !store.withdraw(&session, &target, &reason)? {
                 print(json!({
                     "waits": target,

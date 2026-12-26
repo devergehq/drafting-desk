@@ -17,7 +17,7 @@ function point(n: number, answeredAt: string | null, resolvedBy: string | null, 
     ref: `Q-${n}`, label: String(n), kind: 'question', section, title: `Point ${n}`, question: `Point ${n}?`, context: '',
     options: [{ label: 'A', title: 'a', summary: '', cost: '', undo: '' }, { label: 'B', title: 'b', summary: '', cost: '', undo: '' }],
     requirements: [], state: resolvedBy ? 'resolved' : answeredAt ? 'answered' : 'open',
-    answer: answeredAt ? { option: 'B', note: '', at: answeredAt, heard: null } : null, resolved_by: resolvedBy, heard: null, settled_before: [], withdrawn_reason: null, content_hash: 'h', created_at: '',
+    answer: answeredAt ? { option: 'B', note: '', at: answeredAt, heard: null } : null, resolved_by: resolvedBy, heard: null, withdrawal: null, settled_before: [], withdrawn_reason: null, content_hash: 'h', created_at: '',
   }
 }
 

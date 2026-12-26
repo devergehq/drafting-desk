@@ -12,6 +12,11 @@ export function isWaitingPoint(p: Point): boolean {
   return p.state === 'open' || p.state === 'answered'
 }
 
+/** Whether it waits for the developer: for an answer, or for a yes or no to withdrawing it. */
+export function asksYou(p: Point): boolean {
+  return p.state === 'open' || !!p.withdrawal
+}
+
 export function liveEntries(d: Desk, key: SectionKey, kind?: Entry['kind']): Entry[] {
   return d.entries.filter(e => e.section === key && !e.withdrawn_reason && (!kind || e.kind === kind))
 }
