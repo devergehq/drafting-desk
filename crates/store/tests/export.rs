@@ -950,7 +950,7 @@ fn an_older_project_export_never_passes_and_says_why() {
     for said in [
         "does not mean that something was changed",
         "this check cannot pass",
-        "Export the project again",
+        "run: drafting-desk project export trams",
     ] {
         assert!(note.contains(said), "{note}");
     }
@@ -982,7 +982,18 @@ fn an_older_package_still_passes_and_says_what_is_not_covered() {
     let v = verify(&dir).unwrap();
     assert!(v.ok, "{v:?}");
     assert_eq!(v.manifest_checked, ManifestChecked::Part);
-    assert!(v.note.unwrap().contains("is not noticed"));
+    let note = v.note.unwrap();
+    assert!(note.contains("is not noticed"), "{note}");
+    let command = format!("run: drafting-desk export --session {slug}");
+    assert!(note.ends_with(&command), "{note}");
+    // A name that anybody may have written into the file does not go into a command.
+    let good = manifest_of(&dir);
+    let mut m = good.clone();
+    m["session"]["slug"] = "x; rm -r .".into();
+    write_manifest(&dir, &m);
+    let note = verify(&dir).unwrap().note.unwrap();
+    assert!(note.ends_with("export --session <slug>"), "{note}");
+    write_manifest(&dir, &good);
     // What the older digest covers is still checked.
     let mut m = manifest_of(&dir);
     m["unconfirmed"] = false.into();

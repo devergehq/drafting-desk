@@ -638,9 +638,9 @@ pub fn verify(dir: &Path) -> Result<VerifyReport> {
             });
             (ManifestChecked::Full, None)
         } else if kind == ExportKind::Package {
-            (ManifestChecked::Part, Some(OLDER_PACKAGE))
+            (ManifestChecked::Part, Some(older_note(kind, &package)))
         } else {
-            (ManifestChecked::None, Some(OLDER_PROJECT))
+            (ManifestChecked::None, Some(older_note(kind, &package)))
         };
     Ok(VerifyReport {
         ok: modified.is_empty()
@@ -652,7 +652,7 @@ pub fn verify(dir: &Path) -> Result<VerifyReport> {
         kind,
         manifest_modified,
         manifest_checked,
-        note: note.map(String::from),
+        note,
         dir: dir.to_path_buf(),
         modified,
         missing,
@@ -662,8 +662,28 @@ pub fn verify(dir: &Path) -> Result<VerifyReport> {
     })
 }
 
-const OLDER_PACKAGE: &str = "This package was exported before 0.18.0. A file that was added and \
-    also entered in package.json is not noticed. Export it again for the full check.";
-const OLDER_PROJECT: &str = "This project was exported before 0.18.0. That does not mean that \
-    something was changed: it cannot be shown for package.json, so this check cannot pass. The \
-    files were compared with its list. Export the project again, and the check is complete.";
+/// What `verify` says about an export from before 0.18.0, with the command for a new one. The
+/// name comes from a file that anybody may have edited, so only a plain one goes into the command.
+fn older_note(kind: ExportKind, package: &serde_json::Value) -> String {
+    let of = match kind {
+        ExportKind::Package => "session",
+        ExportKind::Project => "project",
+    };
+    let slug = package[of]["slug"]
+        .as_str()
+        .filter(|s| is_valid_slug(s))
+        .unwrap_or("<slug>");
+    match kind {
+        ExportKind::Package => format!(
+            "This package was exported before 0.18.0. A file that was added and also entered in \
+             package.json is not noticed. For the full check, export it again. In the root of the \
+             repository, run: drafting-desk export --session {slug}"
+        ),
+        ExportKind::Project => format!(
+            "This project was exported before 0.18.0. That does not mean that something was \
+             changed: it cannot be shown for package.json, so this check cannot pass. The files \
+             were compared with its list. For the full check, export the project again. In the \
+             root of the repository, run: drafting-desk project export {slug}"
+        ),
+    }
+}
