@@ -627,6 +627,21 @@ fn a_decision_resolves_an_open_point_through_the_cli() {
         .stderr(contains("already resolved"));
     let pkg = d.json(&["session", "show", &slug]);
     assert_eq!(pkg["decisions"].as_array().unwrap().len(), 1);
+
+    // Withdrawn again, the question is open, and the answer names it.
+    let out = d.json(&[
+        "withdraw",
+        "--session",
+        &slug,
+        "D-1",
+        "--reason",
+        "asked too early",
+    ]);
+    assert_eq!(out["withdrawn"], "D-1");
+    assert_eq!(
+        out["open_again"],
+        serde_json::json!([{ "question": "Q-1", "choice": null }])
+    );
 }
 
 #[test]
@@ -834,7 +849,7 @@ fn the_binary_reports_its_version() {
         .assert()
         .success()
         .stdout(contains(env!("CARGO_PKG_VERSION")));
-    assert_eq!(env!("CARGO_PKG_VERSION"), "0.18.0");
+    assert_eq!(env!("CARGO_PKG_VERSION"), "0.19.0");
 }
 
 #[test]

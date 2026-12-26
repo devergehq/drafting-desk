@@ -299,7 +299,7 @@ fn a_version_10_store_can_note_presses_once_it_is_upgraded() {
     Connection::open(&db)
         .unwrap()
         .execute_batch(
-            "DROP TABLE edits; DROP TABLE changes; DROP TABLE earlier; DROP TABLE presses; PRAGMA user_version = 10;",
+            "DROP TABLE settled_before; DROP TABLE edits; DROP TABLE changes; DROP TABLE earlier; DROP TABLE presses; PRAGMA user_version = 10;",
         )
         .unwrap();
     let mut s = Store::open(&db).unwrap();
@@ -367,7 +367,7 @@ fn a_version_11_store_keeps_every_row_and_asks_about_nothing() {
          UPDATE requirements SET text = 'Every stop has two lamps.', revision = 2 WHERE num = 2;
          UPDATE requirements SET withdrawn_reason = 'No budget.' WHERE num = 3;
          UPDATE decisions SET superseded_by = (SELECT id FROM decisions WHERE num = 2) WHERE num = 1;
-         DROP TABLE edits; DROP TABLE changes; DROP TABLE earlier; PRAGMA user_version = 11;",
+         DROP TABLE settled_before; DROP TABLE edits; DROP TABLE changes; DROP TABLE earlier; PRAGMA user_version = 11;",
     )
     .unwrap();
     drop(c);
@@ -382,7 +382,7 @@ fn a_version_11_store_keeps_every_row_and_asks_about_nothing() {
         .into_iter()
         .filter(|t| !tables.contains(t))
         .collect();
-    assert_eq!(added, ["changes", "earlier", "edits"]);
+    assert_eq!(added, ["changes", "earlier", "edits", "settled_before"]);
     assert!(rows_of(&db, &added).is_empty());
     let p = s.package(&slug).unwrap();
     assert!(p.waiting_changes().is_empty());
@@ -411,7 +411,7 @@ fn a_version_12_store_keeps_every_row_and_what_it_asks() {
     drop(s);
     Connection::open(&db)
         .unwrap()
-        .execute_batch("DROP TABLE edits; PRAGMA user_version = 12;")
+        .execute_batch("DROP TABLE settled_before; DROP TABLE edits; PRAGMA user_version = 12;")
         .unwrap();
     let tables = tables_of(&db);
     let before = rows_of(&db, &tables);
@@ -423,6 +423,59 @@ fn a_version_12_store_keeps_every_row_and_what_it_asks() {
     let p = s.package(&slug).unwrap();
     assert_eq!(p.requirements[1].waiting, asked);
     assert!(p.requirements.iter().all(|r| r.status == Status::Confirmed));
+    assert_eq!(kept(dir.path()).len(), 1);
+}
+
+/// In version 13 a question stayed settled when its decision was withdrawn. It opens with the
+/// upgrade, because its state is worked out: no row is changed for it.
+#[test]
+fn a_version_13_store_keeps_every_row_and_opens_what_nothing_settles() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("desk.db");
+    let mut s = Store::open(&db).unwrap();
+    let slug = s.create_session(idea("Tram stops")).unwrap().slug;
+    let items = r#"{"requirements":[{"kind":"criterion","origin":"ticket","text":"Every stop has a roof."}],
+        "decisions":[{"title":"Steel roofs","chosen":{"label":"A","summary":"Steel"},
+            "req":["R-1"]}]}"#;
+    s.import(&slug, serde_json::from_str(items).unwrap())
+        .unwrap();
+    let option = |label: &str| PointOption {
+        label: label.into(),
+        title: "A roof".into(),
+        summary: String::new(),
+        cost: String::new(),
+        undo: String::new(),
+    };
+    s.add_point(
+        &slug,
+        NewPoint {
+            label: String::new(),
+            kind: PointKind::Question,
+            section: "backend".into(),
+            title: "Roofs".into(),
+            question: "Which roof?".into(),
+            context: String::new(),
+            options: vec![option("A"), option("B")],
+            requirements: vec![],
+        },
+    )
+    .unwrap();
+    s.resolve_point(&slug, "Q-1", "D-1").unwrap();
+    s.withdraw(&slug, "D-1", "No budget.").unwrap();
+    drop(s);
+    Connection::open(&db)
+        .unwrap()
+        .execute_batch("DROP TABLE settled_before; PRAGMA user_version = 13;")
+        .unwrap();
+    let tables = tables_of(&db);
+    let before = rows_of(&db, &tables);
+
+    let s = Store::open(&db).unwrap();
+    assert_eq!(version_of(&db), SCHEMA_VERSION);
+    assert_eq!(rows_of(&db, &tables), before);
+    let q = s.desk(&slug).unwrap().points.remove(0);
+    assert_eq!((q.state, q.resolved_by), (PointState::Open, None));
+    assert_eq!(q.settled_before[0].decision, "D-1");
     assert_eq!(kept(dir.path()).len(), 1);
 }
 
@@ -443,7 +496,7 @@ fn version_10(dir: &Path) -> PathBuf {
     s.create_session(idea("Before")).unwrap();
     let c = Connection::open(&live).unwrap();
     c.execute_batch(
-        "DROP TABLE edits; DROP TABLE changes; DROP TABLE earlier; DROP TABLE presses; PRAGMA user_version = 10;",
+        "DROP TABLE settled_before; DROP TABLE edits; DROP TABLE changes; DROP TABLE earlier; DROP TABLE presses; PRAGMA user_version = 10;",
     )
     .unwrap();
     let db = dir.join("desk.db");

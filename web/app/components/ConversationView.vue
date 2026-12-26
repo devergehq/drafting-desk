@@ -52,6 +52,7 @@ const { unseen, jump } = useStickyScroll(scroller, () => thread.value, { scope: 
           <span class="state mono" data-test="thread-agent-state"><span class="dot" :class="stateTone(d.activity.state)" /> {{ panelLabel(d.activity.state) }}</span>
         </div>
         <BlockText v-if="current.context" class="muted" data-field="point-context" :text="current.context" />
+        <OpenAgain :point="current" />
       </header>
       <div ref="scroller" class="scroll" data-test="conversation-thread">
         <ChangedNote v-if="s.developer.value && current.state === 'open'" :items="readOf(s.slug.value, [{ ref: current.ref, hash: current.content_hash }])" then="choose" />

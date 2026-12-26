@@ -19,6 +19,7 @@ const p = computed(() => props.point)
       <span v-else-if="p.state === 'resolved'" class="tag ok">Resolved · {{ p.resolved_by }}</span>
     </div>
     <h3>{{ plainText(p.question) }}</h3>
+    <OpenAgain :point="p" />
     <!-- Once chosen, one line instead of the options: the trail carries it from here. -->
     <TrailNote v-if="p.state !== 'open'" :point="p.ref" />
     <template v-if="p.state === 'open'">

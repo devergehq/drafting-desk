@@ -6,7 +6,7 @@ import type { Desk, Entry, Message, Point } from '../app/utils/types'
 function point(ref: string, section: Point['section'], state: Point['state'] = 'open'): Point {
   return {
     ref, label: ref.slice(2), kind: 'question', section, title: `Title ${ref}`, question: `${ref}?`, context: '', options: [], requirements: [],
-    state, answer: null, resolved_by: state === 'resolved' ? 'D-1' : null, withdrawn_reason: null, content_hash: 'h', created_at: '',
+    state, answer: null, resolved_by: state === 'resolved' ? 'D-1' : null, settled_before: [], withdrawn_reason: null, content_hash: 'h', created_at: '',
   }
 }
 function entry(n: number, tag: Entry['tag'], point: string | null = null): Entry {

@@ -192,7 +192,7 @@ fn the_migration_from_v6_keeps_every_existing_session_open() {
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
     assert_eq!(v, SCHEMA_VERSION);
-    assert_eq!(v, 13);
+    assert_eq!(v, 14);
     drop(s);
     let _ = std::fs::remove_dir_all(&dir);
 }

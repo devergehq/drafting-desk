@@ -70,7 +70,7 @@ exported, and none of it confirms anything.
 | Entity | Key fields | Notes |
 |---|---|---|
 | Section | key (problem, today, frontend, backend, data, workflows, requirements, decisions, plan, delivery), hidden, template (notes/frontend/backend/requirements/decisions), heading, intro | One row per session and section, created on first change. Defaults apply until then. |
-| Open point | `Q-n`, label (e.g. `1a`), kind (question/scope), section, title, question, context, resolved_by → decision, withdrawn_reason | A question with two or more options and **no choice**. Options are fixed (trigger); a changed question is a new point. |
+| Open point | `Q-n`, label (e.g. `1a`), kind (question/scope), section, title, question, context, resolved_by → decision, settled_before, withdrawn_reason | A question with two or more options and **no choice**. It is settled as long as the decision recorded for it, or the last one that replaced that, is not withdrawn. Otherwise it is open again, with the developer's choice if there was one, and `settled_before` names what was withdrawn. Options are fixed (trigger); a changed question is a new point. |
 | Point option | label, title, summary, cost, undo | `cost` is one point per line; `undo` is how hard it is to undo. |
 | Entry | `E-n`, section, kind (note/state), text, detail, tag (agreed/open/gap/info), point | Notes on a page, rows in a front-end states table. **The tag is the agent's label, not a confirmation.** |
 | Figure | `F-n`, section, title, caption, tag, PNG bytes, sha256 | PNG only (signature checked), at most 8 MiB. Served sandboxed. |
@@ -399,7 +399,7 @@ Every command prints JSON. Exit 1 on an error, 3 for `coverage --strict` with ga
 | `sheet revise --session s S-n [--mermaid-file f] [--body-file f]` | Redraw. One that the developer confirmed stays as it is until they agree. |
 | `decision add --session s --title … --chosen "L: summary" [--rejected "L: summary :: reason"]… --req R-n [--supersedes D-n]` | Add a decision. If the developer confirmed D-n, it stays in force until they agree. |
 | `link --session s S-n --req R-n[:why] [--illustrates]` | One more link. One to something confirmed waits until the developer agrees. |
-| `withdraw --session s <ref> --reason …` | Take an item out, keeping it. One that the developer confirmed stays until they agree. Also takes `Q-n`, `E-n`, `F-n`. |
+| `withdraw --session s <ref> --reason …` | Take an item out, keeping it. One that the developer confirmed stays until they agree. Also takes `Q-n`, `E-n`, `F-n`. If questions open again with it, `open_again` names them, each with the developer's `choice` if there is one: that still stands, and the agent writes a new decision for it. |
 | `coverage --session s [--strict]` | Gaps and what is waiting. |
 | `export --session s [--repo .]` | Write the package. Reports open points (`open_points`) but does not refuse; they are not in the package. |
 | `verify <dir>` | Check a package or a project export against its manifest. `kind` says which it was. |
@@ -485,7 +485,7 @@ every Drafting Desk, move `desk.db`, `desk.db-wal` and `desk.db-shm` away, and c
 running when a newer version upgrades the store** stops using it from 0.12.0 on: the server reads the
 number at each request, and each write reads it again under its lock. Before that they
 went on, which does no harm with version 11: it only adds a table. **Version 12** adds the tables
-`changes` and `earlier`, and **version 13** the table `edits`; neither changes a row. **Any change to what is stored raises `SCHEMA_VERSION`**, even when no
+`changes` and `earlier`, **version 13** the table `edits`, and **version 14** the table `settled_before`; none changes a row. **Any change to what is stored raises `SCHEMA_VERSION`**, even when no
 table changes.
 
 Run by hand, `serve` works as it always did: `127.0.0.1` only, its own port, no redirect.
