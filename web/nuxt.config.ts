@@ -36,5 +36,9 @@ export default defineNuxtConfig({
       '/api': { target: `${devApi}/api`, changeOrigin: true, headers: { origin: devApi } },
     },
   },
-  typescript: { strict: true },
+  typescript: {
+    strict: true,
+    // `pnpm run typecheck` reads the tests too. The paths start at .nuxt.
+    tsConfig: { include: ['../test/**/*', '../e2e/**/*', '../vitest.config.ts'] },
+  },
 })

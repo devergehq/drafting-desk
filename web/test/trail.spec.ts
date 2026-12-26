@@ -10,7 +10,7 @@ function point(n: number, chosen: string | null, at: string, resolvedBy: string 
   return {
     ref: `Q-${n}`, label: String(n), kind: 'question', section: 'backend', title: `Point ${n}`, question: `${n}?`, context: '',
     options: [{ label: 'A', title: 'Plain press', summary: '', cost: '', undo: '' }, { label: 'B', title: 'Accept this order', summary: '', cost: '', undo: '' }],
-    requirements: [], state: resolvedBy ? 'resolved' : chosen ? 'answered' : 'open', answer: chosen ? { option: chosen, note: '', at } : null,
+    requirements: [], state: resolvedBy ? 'resolved' : chosen ? 'answered' : 'open', answer: chosen ? { option: chosen, note: '', at, heard: null } : null,
     resolved_by: resolvedBy, heard: null, withdrawal: null, settled_before: [], withdrawn_reason: null, content_hash: `q${n}`, created_at: '',
   }
 }
@@ -38,9 +38,10 @@ function world(): { d: Desk, p: Package } {
     counts: { decisions: 2, open_points: 1, scope_questions: 0, gaps: 0, covered: 0, total: 0, to_confirm: 1, needs_you: 2 },
     agent: 'working',
     activity: { state: 'working', on: { section: 'backend', ref: 'Q-2', text: 'Writing up', source: 'activity' }, queue: [], listening_at: null, listening: true },
+    closes: [],
   }
   const p: Package = {
-    session: { slug: 's', title: 't', source_kind: 'idea', source_ref: null, source_text: '', tier: 'full', state: 'open', created_at: '', updated_at: '' },
+    session: { slug: 's', title: 't', source_kind: 'idea', source_ref: null, source_text: '', tier: 'full', state: 'open', created_at: '', updated_at: '', closed: null, pr_url: null },
     requirements: [], sheets: [], decisions: [decision(1, 'proposed'), decision(2, 'confirmed')],
     coverage: { total: 0, covered: 0, gaps: [], proposed: 1, needs_reconfirm: 0 },
   }

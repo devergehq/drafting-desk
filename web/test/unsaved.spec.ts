@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Ref } from 'vue'
 
 // Nuxt hands these to the page's code by itself; here they are given by hand.
-const ref = <T>(value: T) => ({ value })
+const ref = <T>(value: T) => ({ value }) as Ref<T>
 vi.stubGlobal('ref', ref)
 const { NoAnswer, failed } = await import('../app/utils/call')
 vi.stubGlobal('failed', failed)
 const { makeUnsaved } = await import('../app/composables/useChanges')
 
-const old = { ref: 'D-1', id: 1, hash: 'd1', title: 'Steel', confirmed_at: null }
-const edit = { id: 7, old, reason: '' }
+const old = { ref: 'D-1', hash: 'd1', title: 'Steel', confirmed_at: null }
+const edit = { id: 7, old, by: null, reason: '' }
 const full = new Error('The disk is full.')
 const silent = new NoAnswer('The desk did not answer within 10 seconds. It may or may not be saved: check before you press again.', 'unreachable')
 

@@ -24,7 +24,7 @@ function requirement(n: number, over: Partial<Requirement> = {}): Requirement {
 /** D-2 would replace D-1, and the agent asks to withdraw R-2. Nothing else waits. */
 function pkg(): Package {
   return {
-    session: { slug: 'stops', title: 'Stops', source_kind: 'idea', source_ref: null, source_text: '', tier: 'full', state: 'open', created_at: '', updated_at: '' },
+    session: { slug: 'stops', title: 'Stops', source_kind: 'idea', source_ref: null, source_text: '', tier: 'full', state: 'open', created_at: '', updated_at: '', closed: null, pr_url: null },
     requirements: [requirement(1), requirement(2, { waiting: { id: 5, by: null, reason: 'No budget', asked_at: day } })],
     sheets: [],
     decisions: [

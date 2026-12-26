@@ -13,7 +13,7 @@ function entry(n: number, tag: Entry['tag'], point: string | null = null): Entry
   return { ref: `E-${n}`, section: 'frontend', kind: 'state', text: `Row ${n}`, detail: '', tag, point, withdrawn_reason: null, created_at: '' }
 }
 function msg(id: number, over: Partial<Message> = {}): Message {
-  return { id, author: 'agent', kind: 'say', section: 'board', ref: null, title: '', body: '', touches: [], option: null, reply_to: null, verdict: null, read: true, answered: null, label: '', created_at: '', ...over }
+  return { id, author: 'agent', kind: 'say', section: 'board', ref: null, title: '', body: '', touches: [], option: null, reply_to: null, verdict: null, read: true, answered: null, label: '', intent: '', created_at: '', ...over }
 }
 function desk(): Desk {
   return {
@@ -23,6 +23,7 @@ function desk(): Desk {
     counts: { decisions: 0, open_points: 4, scope_questions: 0, gaps: 0, covered: 0, total: 0, to_confirm: 0, needs_you: 4 },
     agent: 'waiting_for_you',
     activity: { state: 'idle', on: null, queue: [], listening_at: null, listening: true },
+    closes: [],
   }
 }
 
