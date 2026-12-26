@@ -522,10 +522,11 @@ command.**
    that was added, in whatever folder, any link (it reads only plain files of the package itself),
    and an edited `package.json`, for a session's package and for a project's export. From
    0.18.0 on, `package_digest` covers all of `package.json` with its list of files, except
-   itself and the entry for `README.md`. It is also written into `README.md`, whose own hash
-   the manifest lists; taken out of one of the two, the check fails. Rewriting all of it
-   consistently is possible; doing it by accident, flipping one flag or adding one entry is
-   not. **Older exports:** a package's `digest` covers only session, statuses, coverage and
+   itself, and the text of `README.md`. It also stands on the last line of `README.md`; taken
+   out of one of the two, the check fails. A key that stands twice in `package.json` is refused.
+   Rewriting all of it consistently is possible, or making an export look older: the digest
+   taken out of both files and an older version put into `tool`. Doing it by accident, flipping
+   one flag, adding one entry or entering an edited file's new hash is not enough. **Older exports:** a package's `digest` covers only session, statuses, coverage and
    items, so it can pass, with a `note` that an added entry isn't noticed. A project's export
    has no digest at all and never passes; the `note` says why.
 
@@ -618,7 +619,7 @@ package back.
   "unconfirmed": false,
   "coverage": { "total": 6, "covered": 6, "gaps": [], "proposed": 0, "needs_reconfirm": 0 },
   "digest": "sha256 over session, unconfirmed, coverage and items; also in README.md",
-  "package_digest": "sha256 over all of this but itself and README.md's entry; also in README.md",
+  "package_digest": "sha256 over all of this but itself, with the hash README.md has without its last line; also on that line",
   "items": [
     { "ref": "D-1", "kind": "decision", "title": "…", "status": "confirmed",
       "content_hash": "…", "answers": ["R-2@1", "R-6@2"], "file": "decisions/D-1.md" }

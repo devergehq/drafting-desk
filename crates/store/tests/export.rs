@@ -822,6 +822,7 @@ fn as_before_0_18(dir: &std::path::Path) {
     fs::write(dir.join("README.md"), &readme).unwrap();
     let mut m = manifest_of(dir);
     m.as_object_mut().unwrap().remove("package_digest").unwrap();
+    m["tool"] = "drafting-desk 0.17.0".into();
     for f in m["files"].as_array_mut().unwrap() {
         if f["path"] == "README.md" {
             f["sha256"] = sha256_hex(readme.as_bytes()).into();
@@ -921,8 +922,13 @@ fn a_new_digest_in_package_json_alone_does_not_help() {
     m["project"]["title"] = "Another".into();
     let mut covered = m.clone();
     covered.as_object_mut().unwrap().remove("package_digest");
-    let files = covered["files"].as_array_mut().unwrap();
-    files.retain(|f| f["path"] != "README.md");
+    let readme = fs::read_to_string(dir.join("README.md")).unwrap();
+    let body = &readme[..readme.rfind("<!-- drafting-desk package-digest").unwrap()];
+    for f in covered["files"].as_array_mut().unwrap() {
+        if f["path"] == "README.md" {
+            f["sha256"] = sha256_hex(body.as_bytes()).into();
+        }
+    }
     m["package_digest"] = sha256_hex(covered.to_string().as_bytes()).into();
     write_manifest(&dir, &m);
     let v = verify(&dir).unwrap();
@@ -985,11 +991,112 @@ fn an_older_package_still_passes_and_says_what_is_not_covered() {
     assert!(!v.ok && v.manifest_modified);
 }
 
+/// One new export of each kind.
+fn both_kinds(repo: &std::path::Path) -> [std::path::PathBuf; 2] {
+    let (s, slug) = filled_store();
+    let package = export(&s.package(&slug).unwrap(), repo).unwrap().dir;
+    [package, project_export(repo)]
+}
+
+/// Write another README and enter its hash in package.json by hand.
+fn write_readme_and_enter(dir: &std::path::Path, readme: &str) {
+    fs::write(dir.join("README.md"), readme).unwrap();
+    let mut m = manifest_of(dir);
+    for f in m["files"].as_array_mut().unwrap() {
+        if f["path"] == "README.md" {
+            f["sha256"] = sha256_hex(readme.as_bytes()).into();
+        }
+    }
+    write_manifest(dir, &m);
+}
+
+#[test]
+fn verify_catches_an_edited_readme_whose_hash_was_also_entered() {
+    let repo = tempfile::tempdir().unwrap();
+    for dir in both_kinds(repo.path()) {
+        let good = fs::read_to_string(dir.join("README.md")).unwrap();
+        for edited in [
+            good.replacen("Drafting Desk", "Somebody", 1),
+            format!("One more sentence.\n{good}"),
+            format!("{good}One more sentence.\n"),
+            good.replacen(
+                "<!-- drafting-desk package-digest",
+                "Here.\n<!-- drafting-desk package-digest",
+                1,
+            ),
+        ] {
+            assert_ne!(edited, good);
+            write_readme_and_enter(&dir, &edited);
+            let v = verify(&dir).unwrap();
+            assert!(!v.ok && v.manifest_modified, "{:?}: {edited}", v.kind);
+        }
+        write_readme_and_enter(&dir, &good);
+        assert!(verify(&dir).unwrap().ok);
+        // The entry itself can carry nothing more.
+        let mut m = manifest_of(&dir);
+        for f in m["files"].as_array_mut().unwrap() {
+            if f["path"] == "README.md" {
+                f["checked_by"] = "somebody".into();
+            }
+        }
+        write_manifest(&dir, &m);
+        assert!(!verify(&dir).unwrap().ok);
+    }
+}
+
+#[test]
+fn an_export_without_a_digest_is_older_only_if_its_tool_is() {
+    let repo = tempfile::tempdir().unwrap();
+    for dir in both_kinds(repo.path()) {
+        as_before_0_18(&dir);
+        for (tool, older) in [
+            ("drafting-desk 0.1.0", true),
+            ("drafting-desk 0.17.0", true),
+            ("drafting-desk 0.18.0", false),
+            ("drafting-desk 0.18.1", false),
+            ("drafting-desk 1.0.0", false),
+            ("drafting-desk", false),
+            ("", false),
+        ] {
+            let mut m = manifest_of(&dir);
+            m["tool"] = tool.into();
+            write_manifest(&dir, &m);
+            let v = verify(&dir).unwrap();
+            assert_eq!(v.manifest_modified, !older, "{:?} {tool}", v.kind);
+            assert_eq!(v.note.is_some(), older, "{:?} {tool}", v.kind);
+            assert_eq!(v.ok, older && v.kind == ExportKind::Package, "{tool}");
+        }
+    }
+}
+
+#[test]
+fn verify_refuses_a_package_json_that_says_something_twice() {
+    let repo = tempfile::tempdir().unwrap();
+    for dir in both_kinds(repo.path()) {
+        let good = fs::read_to_string(dir.join("package.json")).unwrap();
+        for (at, twice) in [
+            ("{", r#"{"tool": "another","#),
+            ("{", r#"{"files": [],"#),
+            // Deeper down, and written another way.
+            (
+                r#""files": ["#,
+                r#""files": [{"path": "a", "p\u0061th": "b", "sha256": ""},"#,
+            ),
+        ] {
+            let edited = good.replacen(at, twice, 1);
+            assert_ne!(edited, good);
+            fs::write(dir.join("package.json"), edited).unwrap();
+            let no = verify(&dir).unwrap_err().to_string();
+            assert!(no.contains("twice"), "{no}");
+        }
+    }
+}
+
 /// Exports lie in repositories for years. If this digest changes, all of them fail.
 #[test]
 fn a_package_json_from_0_18_0_keeps_its_digest() {
     let dir = tempfile::tempdir().unwrap();
-    let digest = "f8fa1aa60864797fa5df57ef56810a260b8f4dd81b395f40327a151b7494daf7";
+    let digest = "c75e2d89c244418a5e0cad16d5e3c3d54ef9451845c4c4746bbfdfd8f5d30bfe";
     let readme = format!("# Trams\n<!-- drafting-desk package-digest: {digest} -->\n");
     fs::write(dir.path().join("README.md"), &readme).unwrap();
     // The keys are deliberately not in alphabetical order.

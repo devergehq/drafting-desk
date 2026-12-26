@@ -25,7 +25,7 @@ use crate::error::{Result, StoreError};
 use crate::findings::{self, Finding};
 use crate::model::*;
 use crate::render;
-use crate::util::{is_valid_slug, now, sha256_hex};
+use crate::util::{is_valid_slug, json_said_once, now, sha256_hex};
 
 pub const MANIFEST_SCHEMA: &str = "drafting-desk/package@1";
 pub const SOLUTION_SCHEMA: &str = "drafting-desk/solution@1";
@@ -215,17 +215,40 @@ fn manifest_digest(
 const DIGEST_MARKER: &str = "<!-- drafting-desk manifest-digest: ";
 const PACKAGE_DIGEST_MARKER: &str = "<!-- drafting-desk package-digest: ";
 
-/// sha256 over all of package.json, the list of files included. Left out are the digest itself
-/// and the entry for README.md, because the README carries the digest.
-fn package_digest(package: &serde_json::Value) -> String {
+/// sha256 over all of package.json, the list of files included, but not over the digest itself.
+/// The README carries the digest, so its entry counts with the hash of `readme`: the README as it
+/// is without its last line.
+fn package_digest(package: &serde_json::Value, readme: &str) -> String {
     let mut covered = package.clone();
     if let Some(all) = covered.as_object_mut() {
         all.remove("package_digest");
     }
     if let Some(files) = covered["files"].as_array_mut() {
-        files.retain(|f| f["path"] != "README.md");
+        for entry in files.iter_mut().filter(|f| f["path"] == "README.md") {
+            entry["sha256"] = sha256_hex(readme.as_bytes()).into();
+        }
     }
     sha256_hex(covered.to_string().as_bytes())
+}
+
+/// A README without its last line, and the digest on that line.
+fn sealed(readme: &str) -> Option<(&str, &str)> {
+    let (text, last) = readme.split_at(readme.rfind(PACKAGE_DIGEST_MARKER)?);
+    let digest = last
+        .strip_prefix(PACKAGE_DIGEST_MARKER)?
+        .strip_suffix(" -->\n")?;
+    Some((text, digest))
+}
+
+/// Whether the version that wrote an export writes the digest: 0.18.0 and later. An export that
+/// does not name its version is not taken for an older one.
+fn writes_package_digest(tool: Option<&str>) -> bool {
+    let version = || {
+        let mut parts = tool?.strip_prefix("drafting-desk ")?.split('.');
+        let mut next = || parts.next()?.parse::<u64>().ok();
+        Some((next()?, next()?))
+    };
+    version().is_none_or(|v| v >= (0, 18))
 }
 
 pub(crate) fn listing(files: &Files) -> Vec<ManifestFile> {
@@ -244,7 +267,6 @@ pub(crate) fn seal(
     package: &serde_json::Value,
     files: &mut Files,
 ) -> Result<(String, Vec<ManifestFile>)> {
-    let digest = package_digest(package);
     let (_, readme) = files
         .iter_mut()
         .find(|(path, _)| path == "README.md")
@@ -252,6 +274,7 @@ pub(crate) fn seal(
     if !readme.ends_with('\n') {
         readme.push('\n');
     }
+    let digest = package_digest(package, readme);
     readme.push_str(&format!("{PACKAGE_DIGEST_MARKER}{digest} -->\n"));
     Ok((digest, listing(files)))
 }
@@ -539,7 +562,7 @@ pub fn verify(dir: &Path) -> Result<VerifyReport> {
         )));
     }
     let raw = fs::read_to_string(&listing).map_err(unreadable)?;
-    let package: serde_json::Value = serde_json::from_str(&raw)?;
+    let package = json_said_once(&raw)?;
     let (kind, manifest) = match package["schema"].as_str() {
         Some(MANIFEST_SCHEMA) => (
             ExportKind::Package,
@@ -603,20 +626,22 @@ pub fn verify(dir: &Path) -> Result<VerifyReport> {
         let now = manifest_digest(&m.session, m.unconfirmed, &m.coverage, &m.items)?;
         manifest_modified = now != m.digest || in_readme(DIGEST_MARKER) != Some(now);
     }
-    // Only an export with the digest in neither place is an older one: where it is gone from
-    // one of the two, somebody took it out.
+    // Only an export with the digest in neither place, from a version that wrote none, is an
+    // older one. Otherwise somebody took it out.
     let said = package.get("package_digest");
-    let carried = in_readme(PACKAGE_DIGEST_MARKER);
-    let (manifest_checked, note) = if said.is_some() || carried.is_some() {
-        let now = package_digest(&package);
-        manifest_modified |= said.and_then(|d| d.as_str()) != Some(now.as_str())
-            || carried.as_deref() != Some(now.as_str());
-        (ManifestChecked::Full, None)
-    } else if kind == ExportKind::Package {
-        (ManifestChecked::Part, Some(OLDER_PACKAGE))
-    } else {
-        (ManifestChecked::None, Some(OLDER_PROJECT))
-    };
+    let written = writes_package_digest(package["tool"].as_str());
+    let (manifest_checked, note) =
+        if said.is_some() || in_readme(PACKAGE_DIGEST_MARKER).is_some() || written {
+            manifest_modified |= !sealed(&readme).is_some_and(|(text, carried)| {
+                let now = package_digest(&package, text);
+                carried == now && said.and_then(|d| d.as_str()) == Some(now.as_str())
+            });
+            (ManifestChecked::Full, None)
+        } else if kind == ExportKind::Package {
+            (ManifestChecked::Part, Some(OLDER_PACKAGE))
+        } else {
+            (ManifestChecked::None, Some(OLDER_PROJECT))
+        };
     Ok(VerifyReport {
         ok: modified.is_empty()
             && missing.is_empty()
