@@ -1830,7 +1830,14 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
                 }));
                 return Ok(());
             }
-            print(json!({ "withdrawn": target }));
+            let mut done = json!({ "withdrawn": target });
+            if target.trim().starts_with(['D', 'd']) {
+                let open = store.questions_opened_by(&session, &target)?;
+                if !open.is_empty() {
+                    done["open_again"] = open.into();
+                }
+            }
+            print(done);
         }
         Cmd::Coverage { session, strict } => {
             let c = store.coverage(&session)?;

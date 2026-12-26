@@ -258,3 +258,23 @@ test('a yes waits for the requirements that the new one answers, and says which'
   await expect(d2.getByTestId('change-yes')).toBeDisabled()
   await page.context().close()
 })
+
+test('a question opens again when the decision that settled it is withdrawn, and says which one and why', async ({ browser }) => {
+  const page = await developerPage(browser)
+  const slug = await agreed(page, 'reopened')
+  agent('point', 'add', '--session', slug, '--section', 'backend', '--label', '1', '--title', 'The roof', '--question', 'Which roof?', '--option', 'A: Glass', '--option', 'B: Steel', '--req', 'R-1')
+  const { content_hash: hash } = (JSON.parse(agent('session', 'desk', slug)) as { points: { content_hash: string }[] }).points[0]!
+  expect((await page.request.post(`/api/sessions/${slug}/points/Q-1/choose`, { data: { option: 'B', hash }, headers: { origin: desk.url } })).status()).toBe(200)
+  decide(slug, 'Steel', '--resolves', 'Q-1')
+  await page.goto(`/sessions/${slug}?view=conversation&point=Q-1`)
+  const thread = page.locator('[data-thread="Q-1"]')
+  await expect(thread.getByTestId('open-again')).toHaveCount(0)
+  agent('withdraw', '--session', slug, '--reason', 'It **rusts**.', 'D-2')
+  const said = 'D-2 settled this and was withdrawn: It rusts.'
+  await expect(thread.getByTestId('open-again')).toHaveText(said, SOON)
+  // The choice stays, and the agent writes the next decision.
+  await expect(thread.getByTestId('answered')).toHaveText('You chose B.')
+  await page.goto(`/sessions/${slug}?view=workbook&section=backend`)
+  await expect(page.locator('[data-option-table="Q-1"]').getByTestId('open-again')).toHaveText(said)
+  await page.context().close()
+})

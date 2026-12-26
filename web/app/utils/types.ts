@@ -273,6 +273,8 @@ export interface Point {
   state: PointState
   answer: { option: string, note: string, at: string } | null
   resolved_by: string | null
+  /** Decisions that settled it and were withdrawn, oldest first. */
+  settled_before: { decision: string, reason: string }[]
   withdrawn_reason: string | null
   content_hash: string
   created_at: string

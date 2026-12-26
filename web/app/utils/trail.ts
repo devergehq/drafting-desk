@@ -66,7 +66,7 @@ export function trails(d: Desk, p: Package, now = new Date()): Trail[] {
     const stage: Stage = !decision
       ? 'writing'
       : sentBack ? 'rewriting'
-        : decision.status === 'confirmed' || decision.status === 'withdrawn' ? 'done'
+        : decision.status === 'confirmed' ? 'done'
           : 'waiting'
     const writing = stage === 'writing' ? `D-${next++}` : null
     const opt = q.options.find(o => o.label === q.answer!.option)

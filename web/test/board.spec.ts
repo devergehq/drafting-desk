@@ -14,7 +14,7 @@ function point(ref: string, section: Point['section'], state: Point['state'] = '
   return {
     ref, label: ref.slice(2), kind, section, title: `Title ${ref}`, question: `Question ${ref}?`, context: '',
     options: [{ label: 'A', title: 'a', summary: '', cost: '', undo: '' }, { label: 'B', title: 'b', summary: '', cost: '', undo: '' }],
-    requirements: [], state, answer: null, resolved_by: state === 'resolved' ? 'D-1' : null, withdrawn_reason: null, content_hash: 'h', created_at: '',
+    requirements: [], state, answer: null, resolved_by: state === 'resolved' ? 'D-1' : null, settled_before: [], withdrawn_reason: null, content_hash: 'h', created_at: '',
   }
 }
 

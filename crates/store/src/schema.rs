@@ -22,7 +22,7 @@ use crate::error::{Result, StoreError};
 /// Any change to what is stored raises this, even when no table changes: a new value in an
 /// old column, or a new meaning for one. The number is all an older version, and the
 /// Millryte app, have to go by.
-pub const SCHEMA_VERSION: i64 = 13;
+pub const SCHEMA_VERSION: i64 = 14;
 
 /// How long to wait for another program's write.
 pub const BUSY: Duration = Duration::from_secs(5);
@@ -482,6 +482,21 @@ CREATE TRIGGER IF NOT EXISTS edits_no_delete BEFORE DELETE ON edits
 BEGIN SELECT RAISE(ABORT, 'edits are append-only'); END;
 "#;
 
+/// Version 14: a question opens again when the decision that settled it is withdrawn. Once a new
+/// decision settles it, `settled_before` keeps the one that no longer does.
+pub const SCHEMA_V14: &str = r#"
+CREATE TABLE IF NOT EXISTS settled_before (
+    id          INTEGER PRIMARY KEY,
+    point_id    INTEGER NOT NULL REFERENCES points(id),
+    decision_id INTEGER NOT NULL REFERENCES decisions(id),
+    until       TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS settled_before_no_update BEFORE UPDATE ON settled_before
+BEGIN SELECT RAISE(ABORT, 'what settled a question before is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS settled_before_no_delete BEFORE DELETE ON settled_before
+BEGIN SELECT RAISE(ABORT, 'what settled a question before is append-only'); END;
+"#;
+
 /// The version number the store holds, read through this connection.
 pub fn version(conn: &Connection) -> rusqlite::Result<i64> {
     conn.query_row("PRAGMA user_version", [], |r| r.get(0))
@@ -563,7 +578,7 @@ fn keep_as_it_was(conn: &Connection) -> Result<Option<PathBuf>> {
     // A new store has nothing to keep. One that has the newest table was upgraded before, and
     // a version before 0.10.0 only set its number back, which every command of it does.
     let path = conn.path().unwrap_or_default().to_string();
-    if path.is_empty() || !has("sessions")? || has("edits")? {
+    if path.is_empty() || !has("sessions")? || has("settled_before")? {
         return Ok(None);
     }
     remove_parts(Path::new(&path));
@@ -658,6 +673,7 @@ fn upgrade(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(SCHEMA_V11)?;
     conn.execute_batch(SCHEMA_V12)?;
     conn.execute_batch(SCHEMA_V13)?;
+    conn.execute_batch(SCHEMA_V14)?;
     let has_section: bool = conn
         .prepare("SELECT 1 FROM pragma_table_info('sheets') WHERE name = 'section'")?
         .exists([])?;

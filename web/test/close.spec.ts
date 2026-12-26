@@ -11,7 +11,7 @@ const msg = (over: Partial<Message>): Message => ({
 
 const point = (ref: string, state: Point['state']): Point => ({
   ref, label: ref === 'Q-1' ? '1a' : '2', kind: 'question', section: 'backend', title: `Point ${ref}`, question: '?', context: '',
-  options: [], requirements: [], state, answer: null, resolved_by: null, withdrawn_reason: null, content_hash: 'h', created_at: '',
+  options: [], requirements: [], state, answer: null, resolved_by: null, settled_before: [], withdrawn_reason: null, content_hash: 'h', created_at: '',
 })
 
 function desk(over: Partial<Desk> = {}): Desk {

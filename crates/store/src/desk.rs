@@ -140,7 +140,7 @@ pub enum PointState {
     Open,
     /// The developer answered; waiting for the agent to record the decision.
     Answered,
-    /// A decision resolves it.
+    /// A decision that is not withdrawn settles it.
     Resolved,
     Withdrawn,
 }
@@ -178,11 +178,21 @@ pub struct Point {
     pub requirements: Vec<String>,
     pub state: PointState,
     pub answer: Option<Answer>,
+    /// The decision recorded for it. None while the question is open, also when it is open again.
     pub resolved_by: Option<String>,
+    /// Decisions that settled it and were withdrawn, oldest first.
+    pub settled_before: Vec<SettledBefore>,
     pub withdrawn_reason: Option<String>,
     /// What a developer's answer is bound to.
     pub content_hash: String,
     pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct SettledBefore {
+    /// The one that was withdrawn, which may have replaced the one first recorded.
+    pub decision: String,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone)]
@@ -651,9 +661,71 @@ pub(crate) fn check_message_ref(store: &Store, slug: &str, reference: &str) -> R
     }
 }
 
+/// The decision that stands now for `id`: itself, or the last that replaced it. A question is
+/// settled as long as this one is not withdrawn, and this is the one place that decides it.
+struct Stands {
+    id: i64,
+    reference: String,
+    withdrawn: Option<String>,
+}
+
+fn stands(c: &Connection, mut id: i64) -> Result<Stands> {
+    loop {
+        let (num, by, withdrawn): (i64, Option<i64>, Option<String>) = c.query_row(
+            "SELECT num, superseded_by, withdrawn_reason FROM decisions WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        match by {
+            // What replaces a decision is always newer, so this ends.
+            Some(next) if next > id => id = next,
+            _ => {
+                return Ok(Stands {
+                    id,
+                    reference: format!("D-{num}"),
+                    withdrawn,
+                })
+            }
+        }
+    }
+}
+
+/// The questions that are open again because decision `id` was withdrawn.
+pub(crate) fn opened_by(c: &Connection, sid: i64, id: i64) -> Result<Vec<String>> {
+    let points: Vec<(i64, i64)> = c
+        .prepare(
+            "SELECT num, resolved_by FROM points
+             WHERE session_id = ?1 AND resolved_by IS NOT NULL AND withdrawn_reason IS NULL ORDER BY num",
+        )?
+        .query_map([sid], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut open = Vec::new();
+    for (num, by) in points {
+        let now = stands(c, by)?;
+        if now.id == id && now.withdrawn.is_some() {
+            open.push(format!("Q-{num}"));
+        }
+    }
+    Ok(open)
+}
+
 // ------------------------------------------------------------------------------ store
 
 impl Store {
+    /// The questions that are open again because this decision was withdrawn.
+    pub fn questions_opened_by(&self, slug: &str, decision: &str) -> Result<Vec<String>> {
+        let ItemRef::Decision(num) = ItemRef::parse(decision)? else {
+            return Ok(vec![]);
+        };
+        let sid = session_id(&self.conn, slug)?;
+        let id = self.conn.query_row(
+            "SELECT id FROM decisions WHERE session_id = ?1 AND num = ?2",
+            params![sid, num],
+            |r| r.get(0),
+        )?;
+        opened_by(&self.conn, sid, id)
+    }
+
     /// Change a section: hide or show it, pick its template, set its heading or intro.
     pub fn set_section(&mut self, slug: &str, key: &str, up: SectionUpdate) -> Result<SectionView> {
         check_section(key)?;
@@ -808,8 +880,10 @@ impl Store {
             [pid],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        if resolved.is_some() {
-            return Err(StoreError::NotLive(point.to_string(), "already resolved"));
+        if let Some(by) = resolved {
+            if stands(&tx, by)?.withdrawn.is_none() {
+                return Err(StoreError::NotLive(point.to_string(), "already resolved"));
+            }
         }
         if withdrawn.is_some() {
             return Err(StoreError::NotLive(point.to_string(), "withdrawn"));
@@ -822,6 +896,12 @@ impl Store {
             )
             .optional()?
             .ok_or_else(|| StoreError::NotFound(format!("live decision {decision}")))?;
+        if let Some(by) = resolved {
+            tx.execute(
+                "INSERT INTO settled_before (point_id, decision_id, until) VALUES (?1, ?2, ?3)",
+                params![pid, by, now()],
+            )?;
+        }
         tx.execute(
             "UPDATE points SET resolved_by = ?2 WHERE id = ?1",
             params![pid, did],
@@ -1092,13 +1172,23 @@ impl Store {
         };
         let tx = begin(&mut self.conn)?;
         let sid = session_id(&tx, slug)?;
-        let extra = if table == "points" {
-            " AND resolved_by IS NULL"
-        } else {
-            ""
-        };
+        if table == "points" {
+            let by: Option<i64> = tx
+                .query_row(
+                    "SELECT resolved_by FROM points WHERE session_id = ?1 AND num = ?2",
+                    params![sid, num],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .flatten();
+            if let Some(by) = by {
+                if stands(&tx, by)?.withdrawn.is_none() {
+                    return Err(StoreError::NotFound(format!("live item {reference}")));
+                }
+            }
+        }
         let changed = tx.execute(
-            &format!("UPDATE {table} SET withdrawn_reason = ?3 WHERE session_id = ?1 AND num = ?2 AND withdrawn_reason IS NULL{extra}"),
+            &format!("UPDATE {table} SET withdrawn_reason = ?3 WHERE session_id = ?1 AND num = ?2 AND withdrawn_reason IS NULL"),
             params![sid, num, reason],
         )?;
         if changed == 0 {
@@ -1581,6 +1671,18 @@ impl Store {
                 point_reqs.entry(pid).or_default().push(format!("R-{n}"));
             }
         }
+        let mut settled_before: HashMap<i64, Vec<i64>> = HashMap::new();
+        {
+            let mut stmt = c.prepare(
+                "SELECT b.point_id, b.decision_id FROM settled_before b
+                 JOIN points p ON p.id = b.point_id WHERE p.session_id = ?1 ORDER BY b.id",
+            )?;
+            let it = stmt.query_map([sid], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
+            for row in it {
+                let (pid, did) = row?;
+                settled_before.entry(pid).or_default().push(did);
+            }
+        }
         let mut points = Vec::new();
         let mut point_ref_by_id: HashMap<i64, String> = HashMap::new();
         {
@@ -1635,7 +1737,22 @@ impl Store {
                         note: m.body.clone(),
                         at: m.created_at.clone(),
                     });
-                let resolved_by = resolved_by.and_then(|d| decision_ref.get(&d).cloned());
+                let mut before = settled_before.remove(&id).unwrap_or_default();
+                before.extend(resolved_by);
+                let mut settled_before = Vec::new();
+                for d in before {
+                    let d = stands(c, d)?;
+                    if let Some(reason) = d.withdrawn {
+                        settled_before.push(SettledBefore {
+                            decision: d.reference,
+                            reason,
+                        });
+                    }
+                }
+                let resolved_by = match resolved_by {
+                    Some(d) if stands(c, d)?.withdrawn.is_none() => decision_ref.get(&d).cloned(),
+                    _ => None,
+                };
                 let state = if withdrawn_reason.is_some() {
                     PointState::Withdrawn
                 } else if resolved_by.is_some() {
@@ -1662,6 +1779,7 @@ impl Store {
                     state,
                     answer,
                     resolved_by,
+                    settled_before,
                     withdrawn_reason,
                     content_hash,
                     created_at,

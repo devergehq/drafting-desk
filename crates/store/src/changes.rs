@@ -748,7 +748,10 @@ impl Store {
                         new,
                         &with(&format!("The developer keeps {old}."), note),
                     )?;
-                    Some(format!("Keep {old}. {by_ref} is withdrawn."))
+                    Some(opened(
+                        &format!("Keep {old}. {by_ref} is withdrawn."),
+                        &opens(c, sid, &kind, new)?,
+                    ))
                 }
                 (_, _, true) if edits => None,
                 (_, _, false) if edits => {
@@ -756,7 +759,9 @@ impl Store {
                 }
                 (_, _, true) => {
                     take_out(c, &kind, target, &w.reason)?;
-                    None
+                    // The agent asked for it. What it may not expect is a question that opens.
+                    let open = opens(c, sid, &kind, target)?;
+                    (!open.is_empty()).then(|| opened(&format!("{old} is withdrawn."), &open))
                 }
                 (_, _, false) => Some(format!("Keep {old}. It is not withdrawn.")),
             };
@@ -825,6 +830,20 @@ impl Store {
             Ok(done)
         })
     }
+}
+
+/// The questions that are open again now that this item is withdrawn.
+fn opens(c: &Connection, sid: i64, kind: &str, id: i64) -> Result<Vec<String>> {
+    match kind {
+        "decision" => crate::desk::opened_by(c, sid, id),
+        _ => Ok(vec![]),
+    }
+}
+
+fn opened(says: &str, questions: &[String]) -> String {
+    questions
+        .iter()
+        .fold(says.to_string(), |s, q| format!("{s} {q} is open again."))
 }
 
 fn with(says: &str, note: &str) -> String {
