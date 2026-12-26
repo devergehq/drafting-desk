@@ -71,8 +71,9 @@ async function sendBack() {
       <h4><span class="mono ref">{{ t.decision.ref }}</span> {{ plainText(t.decision.title) }}</h4>
       <div class="opt chosen"><span class="eyebrow okc">Chosen · {{ t.decision.chosen.label }}</span><BlockText data-field="decision-reason" :text="t.decision.chosen.summary || t.decision.chosen.label" /></div>
       <div v-for="o in t.decision.rejected" :key="o.label" class="opt"><span class="eyebrow">Rejected · {{ o.label }}</span><i data-field="rejected-reason">Lost because: <InlineText :text="o.rejected_reason ?? ''" /></i></div>
-      <p class="mono faint small">Answers {{ t.decision.links.map(l => l.requirement).join(', ') }} · settles open point {{ t.point.label }} · written from your choice at {{ clock(t.chosenAt) }}</p>
+      <p class="mono faint small">Answers {{ t.decision.links.map(l => l.requirement).join(', ') }} · settles open point {{ t.point.label }}<template v-if="!t.decision.other_choice?.length"> · written from your choice at {{ clock(t.chosenAt) }}</template></p>
       <ChangedNote v-if="s.developer.value && plan" :items="readOf(s.slug.value, plan.items)" />
+      <OtherChoice :of="t.decision.other_choice" />
       <ItemChange :item="t.decision.ref" />
       <div v-if="s.developer.value" class="acts">
         <button v-if="plan" class="btn accept small" :data-busy="s.busy.value || null" :data-trail-confirm="t.decision.ref" v-signs:trail-confirm="{ items: readOf(s.slug.value, plan.items) }" @click="s.confirm(plan.items)">✓ {{ plan.label }}</button>

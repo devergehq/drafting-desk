@@ -346,6 +346,11 @@ with `409`. A decision settles a point only with the developer's answer, and onl
 same option. A point with a note that waits can't be withdrawn.
 Points settled without an answer before version 15 stay settled.
 
+A decision that **replaces** the one that settles a point may choose another option: before a pull
+request, decisions are brought in line with what was built. That is not refused, but marked. While
+such a decision waits on the developer, it carries `other_choice` (the point, the option they chose
+last, and the option it chooses, if any), and the page says so wherever they confirm it.
+
 ### Withdrawing a point that the developer has answered (schema v16)
 
 `withdraw` on an answered point records a request, and the point stays as it is, with its answer.

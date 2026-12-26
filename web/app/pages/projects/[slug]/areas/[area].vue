@@ -609,6 +609,7 @@ const nextArea = computed(() => strip.value.find(a => a.area !== areaKey.value &
 
         <aside v-if="current" class="panel call" data-test="your-call">
           <h2>Your call</h2>
+          <OtherChoice v-if="current.kind === 'decision'" :of="current.item.other_choice" />
           <ItemChange :key="current.ref" :item="current.ref" />
           <button v-if="!current.change" class="btn accept wide" data-test="confirm" v-signs:confirm="{ items: readOf(area.slug, [current]) }" :disabled="!confirmable" :data-busy="busy || null" @click="confirmCurrent">Confirm {{ current.label }} <kbd>C</kbd></button>
           <ChangedNote v-if="developer && !current.change" :items="readOf(area.slug, [current])" />

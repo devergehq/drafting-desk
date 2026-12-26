@@ -30,6 +30,7 @@ const s = useSession()
         >✓ Confirm</button>
       </template>
     </div>
+    <OtherChoice v-if="!done" :of="item.other" />
     <ItemChange v-if="item.change && !done" class="wide" :item="item.ref" :shown="item.change" :around="around" />
     <ChangedNote v-else-if="!done" :items="readOf(s.slug.value, [item])" />
     <div v-if="$slots.default" class="why" data-test="review-why">

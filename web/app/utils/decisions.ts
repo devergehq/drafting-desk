@@ -70,6 +70,11 @@ function row(l: Listed, sub: string, tone: DecisionRow['tone']): DecisionRow {
   return { ref: l.item.ref, title, sub, tone, waiting: needsYou(l.item), listed: l }
 }
 
+/** The question whose answer a decision was written from. One that chooses another option was not. */
+function writtenFrom(l: Listed, d: Desk | null, p?: Package): Point | undefined {
+  return l.kind === 'decision' && !l.item.other_choice?.length ? settles(d, l.item.ref, p) : undefined
+}
+
 /** What a row says under its title when nothing waits on it. */
 function standing(l: Listed): string {
   const x = l.item
@@ -101,7 +106,7 @@ export function decisionGroups(p: Package, d: Desk | null, tab: Tab, now = new D
   const chosen = new Map<string, DecisionRow[]>()
   const agent: DecisionRow[] = []
   for (const l of proposed) {
-    const q = l.kind === 'decision' ? settles(d, l.item.ref, p) : undefined
+    const q = writtenFrom(l, d, p)
     if (q?.answer) {
       const k = day(q.answer.at, now)
       chosen.set(k, [...(chosen.get(k) ?? []), needsRow(l, d, now, p)])
@@ -119,7 +124,7 @@ function needsRow(l: Listed, d: Desk | null, now: Date, p?: Package): DecisionRo
   if (asksEdit(l.item)) return row(l, 'confirmed, and the agent wants to change it', 'open')
   if (l.item.replaces) return row(l, `would replace ${l.item.replaces.ref}, which you confirmed`, 'open')
   if (l.item.status === 'needs_reconfirm') return row(l, shortCause(l.item.changed), 'open')
-  const q = l.kind === 'decision' ? settles(d, l.item.ref, p) : undefined
+  const q = writtenFrom(l, d, p)
   if (q?.answer) return row(l, `your choice on ${q.label} · ${day(q.answer.at, now)}`, 'muted')
   const at = l.kind === 'decision' ? l.item.created_at : null
   return row(l, at ? `agent wrote it up · ${day(at, now)}` : 'the agent proposed it', 'muted')

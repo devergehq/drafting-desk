@@ -1688,9 +1688,11 @@ impl Store {
                 refs,
                 waiting: open.on.remove(&("decision".to_string(), id)),
                 replaces: open.by.remove(&("decision".to_string(), id)),
+                other_choice: vec![],
             });
         }
 
+        desk::mark_other_choices(c, sid, &mut decisions)?;
         let coverage = coverage_of(&requirements, &sheets, &decisions, &incoming);
         Ok(Package {
             session,

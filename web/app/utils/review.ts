@@ -4,7 +4,7 @@
 import { changeOn } from './changes'
 import type { Change } from './changes'
 import { needsYou } from './desk'
-import type { AmendedCause, Link, Package, ReconfirmCause, SectionKey, Status } from './types'
+import type { AmendedCause, Link, OtherChoice, Package, ReconfirmCause, SectionKey, Status } from './types'
 
 export type ReviewKind = 'Requirement' | 'Sheet' | 'Decision'
 
@@ -19,6 +19,8 @@ export interface ReviewItem {
   links: Link[]
   changed: ReconfirmCause[]
   last_confirmed_at: string | null
+  /** On a decision: questions that it settles with another option than they chose. */
+  other?: OtherChoice[]
   /** It would replace or withdraw something confirmed: answered by itself, never with others. */
   change?: Change
 }
@@ -41,7 +43,7 @@ export function reviewItems(p: Package): ReviewItem[] {
     })),
     ...p.decisions.filter(needsYou).map(d => ({
       ref: d.ref, hash: d.content_hash, kind: 'Decision' as const, text: `${d.title}: ${d.chosen.label}`, section: 'decisions' as const,
-      status: d.status, links: d.links, changed: d.changed ?? [], last_confirmed_at: d.last_confirmed_at ?? null,
+      status: d.status, links: d.links, changed: d.changed ?? [], last_confirmed_at: d.last_confirmed_at ?? null, other: d.other_choice,
     })),
   ].map((i) => {
     const change = changeOn(p, i.ref)

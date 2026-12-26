@@ -196,6 +196,32 @@ pub struct Point {
     pub created_at: String,
 }
 
+/// The option with this label. One written in the other case is found too, but only if none has
+/// the label exactly: a question can have both `a` and `A`.
+pub(crate) fn labelled<'a>(options: &'a [PointOption], label: &str) -> Option<&'a PointOption> {
+    let label = label.trim();
+    let exact = options.iter().find(|o| o.label.trim() == label);
+    exact.or_else(|| {
+        options
+            .iter()
+            .find(|o| o.label.trim().eq_ignore_ascii_case(label))
+    })
+}
+
+/// The option a decision chooses, which it names by its label or by its title.
+fn picked<'a>(options: &'a [PointOption], chosen: &str) -> Option<&'a PointOption> {
+    let titled = |o: &&PointOption| o.title.trim().eq_ignore_ascii_case(chosen.trim());
+    labelled(options, chosen).or_else(|| options.iter().find(titled))
+}
+
+/// What a question is called: its label, or its number.
+fn point_label(label: &str, num: i64) -> String {
+    match label {
+        "" => num.to_string(),
+        label => label.to_string(),
+    }
+}
+
 impl Point {
     /// Whether it waits for the developer: for an answer, or for their yes or no to withdrawing it.
     pub fn needs_you(&self) -> bool {
@@ -723,6 +749,86 @@ impl std::fmt::Display for OpenAgain {
     }
 }
 
+/// The option the developer chose last on a question.
+fn last_choice(c: &Connection, sid: i64, question: &str) -> Result<Option<String>> {
+    Ok(c.query_row(
+        "SELECT option FROM messages
+         WHERE session_id = ?1 AND kind = 'choice' AND ref = ?2 ORDER BY id DESC LIMIT 1",
+        params![sid, question],
+        |r| r.get(0),
+    )
+    .optional()?)
+}
+
+/// A question that a decision settles, or would settle, with another option than the developer
+/// chose. Only a replacement can: see [`Store::resolve_point`].
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct OtherChoice {
+    /// The question's label, e.g. `1a`.
+    pub point: String,
+    /// The option they chose.
+    pub chose: String,
+    /// The option the decision chooses. None if it names none of the question's.
+    pub decides: Option<String>,
+}
+
+/// Mark each decision that waits for the developer and settles a question with another option than
+/// the one they chose last, itself or once it replaces the one that settles it now.
+pub(crate) fn mark_other_choices(
+    c: &Connection,
+    sid: i64,
+    decisions: &mut [Decision],
+) -> Result<()> {
+    let points: Vec<(i64, i64, String, i64)> = c
+        .prepare(
+            "SELECT id, num, label, resolved_by FROM points
+             WHERE session_id = ?1 AND resolved_by IS NOT NULL AND withdrawn_reason IS NULL ORDER BY num",
+        )?
+        .query_map([sid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, num, label, by) in points {
+        let now = stands(c, by)?;
+        let Some(chose) = last_choice(c, sid, &format!("Q-{num}"))? else {
+            continue;
+        };
+        if now.withdrawn.is_some() {
+            continue;
+        }
+        let options: Vec<PointOption> = c
+            .prepare(
+                "SELECT label, title FROM point_options WHERE point_id = ?1 ORDER BY position",
+            )?
+            .query_map([id], |r| {
+                Ok(PointOption {
+                    label: r.get(0)?,
+                    title: r.get(1)?,
+                    summary: String::new(),
+                    cost: String::new(),
+                    undo: String::new(),
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        for d in decisions.iter_mut() {
+            let settles = d.reference == now.reference
+                || d.replaces
+                    .as_ref()
+                    .is_some_and(|r| r.reference == now.reference);
+            if !settles || !matches!(d.status, Status::Proposed | Status::NeedsReconfirm) {
+                continue;
+            }
+            let decides = picked(&options, &d.chosen.label).map(|o| o.label.clone());
+            if decides.as_ref() != Some(&chose) {
+                d.other_choice.push(OtherChoice {
+                    point: point_label(&label, num),
+                    chose: chose.clone(),
+                    decides,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The questions that are open again because decision `id` was withdrawn.
 pub(crate) fn opened_by(c: &Connection, sid: i64, id: i64) -> Result<Vec<OpenAgain>> {
     let points: Vec<(i64, i64)> = c
@@ -737,14 +843,7 @@ pub(crate) fn opened_by(c: &Connection, sid: i64, id: i64) -> Result<Vec<OpenAga
         let now = stands(c, by)?;
         if now.id == id && now.withdrawn.is_some() {
             let question = format!("Q-{num}");
-            let choice = c
-                .query_row(
-                    "SELECT option FROM messages
-                     WHERE session_id = ?1 AND kind = 'choice' AND ref = ?2 ORDER BY id DESC LIMIT 1",
-                    params![sid, question],
-                    |r| r.get(0),
-                )
-                .optional()?;
+            let choice = last_choice(c, sid, &question)?;
             open.push(OpenAgain { question, choice });
         }
     }
@@ -983,13 +1082,7 @@ impl Store {
                 None => format!("{q} has no answer from the developer yet. Ask on the desk, or record what they said in the conversation with `point heard`. A decision can settle it once they have answered."),
             }));
         };
-        let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
-        let picks = p
-            .options
-            .iter()
-            .find(|o| same(&o.label, chosen))
-            .or_else(|| p.options.iter().find(|o| same(&o.title, chosen)));
-        match picks {
+        match picked(&p.options, chosen) {
             Some(o) if o.label == answer.option => Ok(()),
             Some(o) => Err(StoreError::Invalid(format!(
                 "The developer chose {} on {q}, and this decision chooses {}. Record the option they chose, or ask again.",
@@ -1873,11 +1966,7 @@ impl Store {
                 };
                 points.push(Point {
                     reference,
-                    label: if label.is_empty() {
-                        num.to_string()
-                    } else {
-                        label
-                    },
+                    label: point_label(&label, num),
                     kind,
                     section,
                     title,

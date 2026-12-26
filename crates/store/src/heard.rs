@@ -7,7 +7,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
-use crate::desk::{DeveloperMessage, PointState};
+use crate::desk::{labelled, DeveloperMessage, PointState};
 use crate::error::{Result, StoreError};
 use crate::util::now;
 use crate::{begin, session_id, touch, Store};
@@ -78,7 +78,7 @@ impl Store {
                 PointState::Withdrawn => return Err(StoreError::NotLive(q.clone(), "withdrawn")),
             }
             let option = option.trim();
-            let Some(o) = p.options.iter().find(|o| o.label.eq_ignore_ascii_case(option)) else {
+            let Some(o) = labelled(&p.options, option) else {
                 return Err(StoreError::Invalid(format!("{q} has no option `{option}`")));
             };
             // Said again, it is the same note, and what is on the developer's screen stays as it is.

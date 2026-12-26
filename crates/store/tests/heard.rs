@@ -108,6 +108,44 @@ fn a_decision_can_name_the_option_by_its_title() {
 }
 
 #[test]
+fn labels_that_differ_only_in_case_are_two_options() {
+    let (mut s, slug) = setup();
+    let option = |label: &str, title: &str| PointOption {
+        label: label.into(),
+        title: title.into(),
+        summary: String::new(),
+        cost: String::new(),
+        undo: String::new(),
+    };
+    let point = NewPoint {
+        label: String::new(),
+        kind: PointKind::Question,
+        section: "backend".into(),
+        title: "The bench".into(),
+        question: "Which bench?".into(),
+        context: String::new(),
+        options: vec![option("a", "Oak"), option("A", "Steel")],
+        requirements: vec![],
+    };
+    let q = s.add_point(&slug, point).unwrap();
+    assert_eq!(s.hear(&slug, &q, "A", "Steel.").unwrap().option, "A");
+    let note = s.hear(&slug, &q, "a", "Oak, please.").unwrap();
+    assert_eq!(note.option, "a");
+    s.answer_heard(&slug, &q, note.id, true).unwrap();
+
+    let items = r#"{"decisions":[{"title":"Steel","chosen":{"label":"A"},"req":["R-1"]},
+        {"title":"Oak","chosen":{"label":"a"},"req":["R-1"]}]}"#;
+    s.import(&slug, serde_json::from_str(items).unwrap())
+        .unwrap();
+    let e = s.resolve_point(&slug, &q, "D-1").unwrap_err().to_string();
+    assert!(
+        e.contains("The developer chose a on Q-2, and this decision chooses A."),
+        "{e}"
+    );
+    s.resolve_point(&slug, &q, "D-2").unwrap();
+}
+
+#[test]
 fn settling_it_with_a_decision_that_is_there_has_the_same_rule() {
     let (mut s, slug) = setup();
     let items = r#"{"decisions":[{"title":"Steel","chosen":{"label":"B"},"req":["R-1"]}]}"#;

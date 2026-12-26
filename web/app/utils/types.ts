@@ -201,6 +201,8 @@ export interface Decision {
   waiting?: Waiting | null
   /** The confirmed item that this one replaces once you agree (0.15.0). */
   replaces?: { id: number, ref: string } | null
+  /** Questions that it settles with another option than you chose, while it waits for you (0.21.0). */
+  other_choice?: OtherChoice[]
   withdrawn_reason: string | null
   links: Link[]
   status: Status
@@ -219,6 +221,9 @@ export interface Decision {
   repo?: string | null
   refs?: ItemRef[]
 }
+
+/** `decides`: null if the decision names none of the question's options. */
+export interface OtherChoice { point: string, chose: string, decides: string | null }
 
 export type DecisionKind = 'design' | 'rule' | 'pattern'
 
