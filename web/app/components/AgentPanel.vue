@@ -162,7 +162,8 @@ const folded = computed(() => !focus.value && writing.value && !unfolded.value &
 .ah { grid-area: h; margin: 0 calc(-1 * var(--inset)); padding: 12px 14px; background: linear-gradient(180deg, var(--agent-soft), transparent); border-bottom: 1px solid var(--line); display: grid; gap: 6px }
 .scroll { grid-area: t; overflow-y: auto; display: grid; gap: 14px; align-content: start; padding: 4px 2px }
 .asks, .fold { grid-area: a }
-.flightbox { grid-area: f; position: relative; min-height: 0 }
+/* In a low window the box gets less than its list wants. The list then scrolls inside it, and never lies over the questions. */
+.flightbox { grid-area: f; position: relative; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) }
 /* Capped: the last visible card fades into the edge, and a pill says how many are below. */
 .flightbox.capped::after { content: ''; position: absolute; left: 0; right: 0; bottom: 1px; height: 48px; background: linear-gradient(transparent, var(--panel)); pointer-events: none }
 .more { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 1; font-size: 11px; color: var(--agent); background: var(--panel); border: 1px solid var(--agent-line); border-radius: 999px; padding: 3px 10px; cursor: pointer; box-shadow: 0 1px 3px rgb(0 0 0 / .08) }
