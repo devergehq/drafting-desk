@@ -6,18 +6,18 @@ import type { Package } from '../app/utils/types'
 
 function pkg(): Package {
   return {
-    session: { slug: 'dev-1290', title: 'Snooze', source_kind: 'ticket', source_ref: 'DEV-1290', source_text: '', tier: 'full', state: 'open', created_at: '', updated_at: '' },
+    session: { slug: 'dev-1290', title: 'Snooze', source_kind: 'ticket', source_ref: 'DEV-1290', source_text: '', tier: 'full', state: 'open', created_at: '', updated_at: '', closed: null, pr_url: null },
     requirements: [
-      { ref: 'R-1', kind: 'story', origin: 'ticket', source_quote: null, text: 'Only the reviewer can snooze', revision: 2, withdrawn_reason: null, status: 'confirmed', original_text: 'The author or reviewer can snooze', amendments: [{ revision: 2, previous_text: 'The author or reviewer can snooze', new_text: 'Only the reviewer can snooze', reason: 'Authors hide findings', at: '' }] },
-      { ref: 'R-2', kind: 'criterion', origin: 'agent', source_quote: null, text: 'Snooze is in history', revision: 1, withdrawn_reason: null, status: 'proposed', original_text: null, amendments: [] },
-      { ref: 'R-3', kind: 'criterion', origin: 'ticket', source_quote: null, text: 'Gone', revision: 1, withdrawn_reason: 'out of scope', status: 'withdrawn', original_text: null, amendments: [] },
+      { ref: 'R-1', kind: 'story', origin: 'ticket', source_quote: null, text: 'Only the reviewer can snooze', revision: 2, withdrawn_reason: null, status: 'confirmed', original_text: 'The author or reviewer can snooze', amendments: [{ revision: 2, previous_text: 'The author or reviewer can snooze', new_text: 'Only the reviewer can snooze', reason: 'Authors hide findings', at: '' }], content_hash: 'r1', last_confirmed_at: null, changed: [] },
+      { ref: 'R-2', kind: 'criterion', origin: 'agent', source_quote: null, text: 'Snooze is in history', revision: 1, withdrawn_reason: null, status: 'proposed', original_text: null, amendments: [], content_hash: 'r2', last_confirmed_at: null, changed: [] },
+      { ref: 'R-3', kind: 'criterion', origin: 'ticket', source_quote: null, text: 'Gone', revision: 1, withdrawn_reason: 'out of scope', status: 'withdrawn', original_text: null, amendments: [], content_hash: 'r3', last_confirmed_at: null, changed: [] },
     ],
     sheets: [
-      { ref: 'S-1', kind: 'state', title: 'Lifecycle', body: '', mermaid: '', revision: 1, author: 'agent', supersedes: null, superseded_by: null, withdrawn_reason: null, status: 'proposed', content_hash: 'h', confirmed_at: null, links: [{ requirement: 'R-1', role: 'satisfies', rationale: '', requirement_revision: 2 }, { requirement: 'R-2', role: 'illustrates', rationale: '', requirement_revision: 1 }] },
-      { ref: 'S-2', kind: 'erd', title: 'Old', body: '', mermaid: '', revision: 1, author: 'agent', supersedes: null, superseded_by: 'S-1', withdrawn_reason: null, status: 'superseded', content_hash: 'h', confirmed_at: null, links: [{ requirement: 'R-1', role: 'satisfies', rationale: '', requirement_revision: 2 }] },
+      { ref: 'S-1', kind: 'state', title: 'Lifecycle', body: '', mermaid: '', revision: 1, author: 'agent', supersedes: null, superseded_by: null, withdrawn_reason: null, status: 'proposed', content_hash: 'h', confirmed_at: null, last_confirmed_at: null, changed: [], links: [{ requirement: 'R-1', role: 'satisfies', rationale: '', requirement_revision: 2 }, { requirement: 'R-2', role: 'illustrates', rationale: '', requirement_revision: 1 }] },
+      { ref: 'S-2', kind: 'erd', title: 'Old', body: '', mermaid: '', revision: 1, author: 'agent', supersedes: null, superseded_by: 'S-1', withdrawn_reason: null, status: 'superseded', content_hash: 'h', confirmed_at: null, last_confirmed_at: null, changed: [], links: [{ requirement: 'R-1', role: 'satisfies', rationale: '', requirement_revision: 2 }] },
     ],
     decisions: [
-      { ref: 'D-1', title: 'Storage', context: '', chosen: { label: 'Column', summary: '', rejected_reason: null }, rejected: [], supersedes: null, superseded_by: null, withdrawn_reason: null, status: 'proposed', content_hash: 'h', confirmed_at: null, links: [{ requirement: 'R-2', role: 'satisfies', rationale: '', requirement_revision: 1 }] },
+      { ref: 'D-1', title: 'Storage', context: '', chosen: { label: 'Column', summary: '', rejected_reason: null }, rejected: [], created_at: '', supersedes: null, superseded_by: null, withdrawn_reason: null, status: 'proposed', content_hash: 'h', confirmed_at: null, last_confirmed_at: null, changed: [], links: [{ requirement: 'R-2', role: 'satisfies', rationale: '', requirement_revision: 1 }] },
     ],
     coverage: { total: 2, covered: 2, gaps: [], proposed: 3, needs_reconfirm: 0 },
   }

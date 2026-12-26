@@ -19,7 +19,7 @@ function point(ref: string, section: Point['section'], state: Point['state'] = '
 }
 
 function msg(id: number, over: Partial<Message>): Message {
-  return { id, author: 'agent', kind: 'say', section: 'board', ref: null, title: '', body: '', touches: [], option: null, reply_to: null, verdict: null, read: false, answered: null, created_at: '', ...over }
+  return { id, author: 'agent', kind: 'say', section: 'board', ref: null, title: '', body: '', touches: [], option: null, reply_to: null, verdict: null, read: false, answered: null, label: '', intent: '', created_at: '', ...over }
 }
 
 function desk(): Desk {
@@ -44,22 +44,23 @@ function desk(): Desk {
       { ref: 'R-2', state: 'open', where: [{ ref: 'Q-1', title: 'Title Q-1' }] },
       { ref: 'R-3', state: 'gap', where: [] },
     ],
-    counts: { decisions: 1, open_points: 2, scope_questions: 1, gaps: 1, covered: 1, total: 3, to_confirm: 0 },
+    counts: { decisions: 1, open_points: 2, scope_questions: 1, gaps: 1, covered: 1, total: 3, to_confirm: 0, needs_you: 2 },
     agent: 'waiting_for_you',
     activity: { state: 'idle', on: null, queue: [], listening_at: null, listening: true },
+    closes: [],
   }
 }
 
 function pkg(): Package {
   return {
-    session: { slug: 'dev-4272', title: 'Kitchen orders as a list of cards', source_kind: 'ticket', source_ref: 'DEV-4272', source_text: '', tier: 'full', state: 'open', created_at: '', updated_at: '' },
+    session: { slug: 'dev-4272', title: 'Kitchen orders as a list of cards', source_kind: 'ticket', source_ref: 'DEV-4272', source_text: '', tier: 'full', state: 'open', created_at: '', updated_at: '', closed: null, pr_url: null },
     requirements: [
-      { ref: 'R-1', kind: 'criterion', origin: 'ticket', source_quote: null, text: 'Fits a narrow tablet', revision: 1, withdrawn_reason: null, amendments: [], status: 'proposed', original_text: null, content_hash: 'h' },
-      { ref: 'R-2', kind: 'criterion', origin: 'ticket', source_quote: null, text: 'Order within 2 s', revision: 1, withdrawn_reason: null, amendments: [], status: 'proposed', original_text: null, content_hash: 'h' },
-      { ref: 'R-3', kind: 'criterion', origin: 'ticket', source_quote: null, text: 'A note sent from here arrives once', revision: 1, withdrawn_reason: null, amendments: [], status: 'proposed', original_text: null, content_hash: 'h' },
+      { ref: 'R-1', kind: 'criterion', origin: 'ticket', source_quote: null, text: 'Fits a narrow tablet', revision: 1, withdrawn_reason: null, amendments: [], status: 'proposed', original_text: null, content_hash: 'h', last_confirmed_at: null, changed: [] },
+      { ref: 'R-2', kind: 'criterion', origin: 'ticket', source_quote: null, text: 'Order within 2 s', revision: 1, withdrawn_reason: null, amendments: [], status: 'proposed', original_text: null, content_hash: 'h', last_confirmed_at: null, changed: [] },
+      { ref: 'R-3', kind: 'criterion', origin: 'ticket', source_quote: null, text: 'A note sent from here arrives once', revision: 1, withdrawn_reason: null, amendments: [], status: 'proposed', original_text: null, content_hash: 'h', last_confirmed_at: null, changed: [] },
     ],
     sheets: [],
-    decisions: [{ ref: 'D-1', title: 'Answer at the counter', context: '', chosen: { label: 'One place to answer', summary: '', rejected_reason: null }, rejected: [], supersedes: null, superseded_by: null, withdrawn_reason: null, links: [], status: 'proposed', content_hash: 'h', confirmed_at: null }],
+    decisions: [{ ref: 'D-1', title: 'Answer at the counter', context: '', chosen: { label: 'One place to answer', summary: '', rejected_reason: null }, rejected: [], supersedes: null, superseded_by: null, withdrawn_reason: null, links: [], status: 'proposed', content_hash: 'h', confirmed_at: null, last_confirmed_at: null, changed: [], created_at: '' }],
     coverage: { total: 3, covered: 1, gaps: ['R-2', 'R-3'], proposed: 4, needs_reconfirm: 0 },
   }
 }

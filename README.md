@@ -53,6 +53,7 @@ cargo clippy --all-targets -- -D warnings
 
 cd web
 pnpm install
+pnpm run typecheck                            # types, in the dashboard and its tests
 pnpm test                                     # dashboard unit tests
 pnpm run generate && cargo build              # embed the dashboard in the binary
 pnpm run e2e                                  # real browser, real binary, CLI-seeded store

@@ -22,7 +22,7 @@ function point(n: number, answeredAt: string | null, resolvedBy: string | null, 
 }
 
 function msg(id: number, over: Partial<Message>): Message {
-  return { id, author: 'agent', kind: 'say', section: 'backend', ref: null, title: '', body: '', touches: [], option: null, reply_to: null, verdict: null, read: true, answered: null, label: '', created_at: '2026-11-29T10:00:00Z', ...over }
+  return { id, author: 'agent', kind: 'say', section: 'backend', ref: null, title: '', body: '', touches: [], option: null, reply_to: null, verdict: null, read: true, answered: null, label: '', intent: '', created_at: '2026-11-29T10:00:00Z', ...over }
 }
 
 function desk(): Desk {
@@ -33,6 +33,7 @@ function desk(): Desk {
     counts: { decisions: 0, open_points: 1, scope_questions: 0, gaps: 0, covered: 0, total: 0, to_confirm: 0, needs_you: 0 },
     agent: 'waiting_for_you',
     activity: { state: 'idle', on: null, queue: [], listening_at: null, listening: true },
+    closes: [],
   }
 }
 
@@ -60,7 +61,7 @@ const twice = {
 
 function pkg(): Package {
   return {
-    session: { slug: 's', title: 'Kitchen orders', source_kind: 'ticket', source_ref: 'DEV-4272', source_text: 'Two counters.', tier: 'full', state: 'open', created_at: '', updated_at: '' },
+    session: { slug: 's', title: 'Kitchen orders', source_kind: 'ticket', source_ref: 'DEV-4272', source_text: 'Two counters.', tier: 'full', state: 'open', created_at: '', updated_at: '', closed: null, pr_url: null },
     requirements: [req(1, 'confirmed'), { ...req(11, 'needs_reconfirm'), changed: [twice] }],
     sheets: [],
     decisions: [

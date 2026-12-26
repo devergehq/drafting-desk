@@ -5,15 +5,16 @@ import type { Desk, QueueItem } from '../app/utils/types'
 
 function desk(): Desk {
   const sections = [['frontend', 'Front end'], ['backend', 'Back end'], ['workflows', 'Workflows']].map(([key, label]) => ({
-    key: key as Desk['sections'][number]['key'], label: label!, group: 'shape' as const, hidden: key === 'workflows', template: 'notes', template_picked: false, heading: '', intro: '',
+    key: key as Desk['sections'][number]['key'], label: label!, group: 'shape' as const, hidden: key === 'workflows', template: 'notes' as const, template_picked: false, heading: '', intro: '', summary: '',
   }))
   return {
     sections,
     points: [{ ref: 'Q-3', label: '3', kind: 'question', section: 'backend', title: 't', question: 'q?', context: '', options: [], requirements: [], state: 'answered', answer: null, resolved_by: null, heard: null, withdrawal: null, settled_before: [], withdrawn_reason: null, content_hash: 'h', created_at: '' }],
     entries: [], figures: [], messages: [], criteria: [],
-    counts: { decisions: 0, open_points: 1, scope_questions: 0, gaps: 0, covered: 0, total: 0, to_confirm: 0 },
+    counts: { decisions: 0, open_points: 1, scope_questions: 0, gaps: 0, covered: 0, total: 0, to_confirm: 0, needs_you: 1 },
     agent: 'working',
     activity: { state: 'working', on: null, queue: [], listening_at: null, listening: false },
+    closes: [],
   }
 }
 

@@ -20,6 +20,7 @@ function desk(): Desk {
     counts: { decisions: 0, open_points: 0, scope_questions: 0, gaps: 0, covered: 0, total: 0, to_confirm: 0, needs_you: 0 },
     agent: 'waiting_for_you',
     activity: { state: 'idle', on: null, queue: [], listening_at: null, listening: true },
+    closes: [],
   }
 }
 
@@ -27,7 +28,7 @@ function decision(n: number, status: Decision['status'], over: Partial<Decision>
   return {
     ref: `D-${n}`, title: `Decision ${n}`, context: '', chosen: { label: 'B', summary: '', rejected_reason: null }, rejected: [],
     supersedes: null, superseded_by: null, withdrawn_reason: null, links: [{ requirement: 'R-1', role: 'satisfies', rationale: '', requirement_revision: 1 }],
-    status, content_hash: `h${n}`, confirmed_at: null, last_confirmed_at: null, changed: [], ...over,
+    status, content_hash: `h${n}`, confirmed_at: null, last_confirmed_at: null, changed: [], created_at: '', ...over,
   }
 }
 
@@ -41,7 +42,7 @@ function pkg(): Package {
       : {}))
   }
   return {
-    session: { slug: 's', title: 'Offline field notes', source_kind: 'idea', source_ref: null, source_text: '', tier: 'full', state: 'open', created_at: '', updated_at: '' },
+    session: { slug: 's', title: 'Offline field notes', source_kind: 'idea', source_ref: null, source_text: '', tier: 'full', state: 'open', created_at: '', updated_at: '', closed: null, pr_url: null },
     requirements: [
       { ref: 'R-1', kind: 'criterion', origin: 'ticket', source_quote: null, text: 'Syncs every 15 minutes', revision: 2, withdrawn_reason: null, amendments: [], status: 'confirmed', original_text: 'Syncs hourly', content_hash: 'r1', last_confirmed_at: null, changed: [] },
     ],
