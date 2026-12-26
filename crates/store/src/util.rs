@@ -175,6 +175,28 @@ impl<'de> serde::de::Visitor<'de> for OnceVisitor {
     }
 }
 
+/// One row, by a query that SQLite works out once and keeps, as `prepare_cached` does.
+/// `query_row` works it out each time, which takes longer than the answer.
+pub(crate) trait Ask {
+    fn ask<T, P: rusqlite::Params>(
+        &self,
+        sql: &str,
+        params: P,
+        read: impl FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T>;
+}
+
+impl Ask for rusqlite::Connection {
+    fn ask<T, P: rusqlite::Params>(
+        &self,
+        sql: &str,
+        params: P,
+        read: impl FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        self.prepare_cached(sql)?.query_row(params, read)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

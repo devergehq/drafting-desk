@@ -4,6 +4,7 @@
 //! owners, refs between items in different areas, a project view, a check and an export.
 //! The contract is docs/project-mode.md.
 
+use crate::util::Ask as _;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -416,7 +417,7 @@ pub fn split_req(s: &str) -> (String, String) {
 // ---------------------------------------------------------------- helpers for lib.rs
 
 fn session_project(c: &Connection, sid: i64) -> Result<Option<i64>> {
-    Ok(c.query_row(
+    Ok(c.ask(
         "SELECT project_id FROM sessions WHERE id = ?1",
         [sid],
         |r| r.get(0),
@@ -424,7 +425,7 @@ fn session_project(c: &Connection, sid: i64) -> Result<Option<i64>> {
 }
 
 pub(crate) fn project_id(c: &Connection, slug: &str) -> Result<i64> {
-    c.query_row("SELECT id FROM projects WHERE slug = ?1", [slug], |r| {
+    c.ask("SELECT id FROM projects WHERE slug = ?1", [slug], |r| {
         r.get(0)
     })
     .optional()?
@@ -435,7 +436,7 @@ pub(crate) fn project_id(c: &Connection, slug: &str) -> Result<i64> {
 fn scope_sessions(c: &Connection, sid: i64) -> Result<Vec<i64>> {
     match session_project(c, sid)? {
         Some(p) => Ok(c
-            .prepare("SELECT id FROM sessions WHERE project_id = ?1")?
+            .prepare_cached("SELECT id FROM sessions WHERE project_id = ?1")?
             .query_map([p], |r| r.get(0))?
             .collect::<std::result::Result<_, _>>()?),
         None => Ok(vec![sid]),
@@ -462,7 +463,7 @@ pub(crate) fn attach_area(c: &Connection, slug: &str, a: &NewArea) -> Result<()>
     }
     let pid = project_id(c, a.project.trim())?;
     let taken: Option<String> = c
-        .query_row(
+        .ask(
             "SELECT slug FROM sessions WHERE project_id = ?1 AND area = ?2",
             params![pid, area],
             |r| r.get(0),
@@ -531,7 +532,7 @@ pub(crate) fn requirement_num(c: &Connection, sid: i64, reference: &str) -> Resu
     if let Ok(ItemRef::Requirement(n)) = ItemRef::parse(reference) {
         return Ok(n);
     }
-    c.query_row(
+    c.ask(
         "SELECT num FROM requirements WHERE session_id = ?1 AND key = ?2",
         params![sid, reference.trim()],
         |r| r.get(0),
@@ -621,7 +622,7 @@ pub(crate) fn check_amend_cause(
                 StoreError::Invalid("a ruling needs the session to be part of a project".into())
             })?;
             let exists = c
-                .query_row(
+                .ask(
                     "SELECT 1 FROM rulings WHERE project_id = ?1 AND ref = ?2",
                     params![pid, r],
                     |_| Ok(()),
@@ -698,7 +699,7 @@ pub(crate) fn check_alias(c: &Connection, sid: i64, alias: &str, except: &[i64])
     }
     let ids = in_list(&scope_sessions(c, sid)?);
     let holders = |table: &str| -> Result<Vec<i64>> {
-        let mut stmt = c.prepare(&format!("SELECT id FROM {table} WHERE alias = ?1 AND superseded_by IS NULL AND withdrawn_reason IS NULL AND session_id IN ({ids})"))?;
+        let mut stmt = c.prepare_cached(&format!("SELECT id FROM {table} WHERE alias = ?1 AND superseded_by IS NULL AND withdrawn_reason IS NULL AND session_id IN ({ids})"))?;
         let found = stmt.query_map([alias], |r| r.get(0))?;
         Ok(found.collect::<std::result::Result<_, _>>()?)
     };
@@ -836,7 +837,7 @@ pub(crate) fn open_question_keys(c: &Connection, sid: i64) -> Result<HashSet<Str
         return Ok(HashSet::new());
     };
     let rows: Vec<String> = c
-        .prepare(
+        .prepare_cached(
             "SELECT keys FROM questions WHERE project_id = ?1 AND state IN ('draft', 'raised')",
         )?
         .query_map([pid], |r| r.get(0))?
@@ -883,7 +884,7 @@ pub(crate) fn extend_hash(base: String, fields: &[&str], refs: &[ItemLink]) -> S
 
 /// Refs out of this session's sheets and decisions, keyed by (kind, id).
 pub(crate) fn item_refs(c: &Connection, sid: i64) -> Result<HashMap<(String, i64), Vec<ItemLink>>> {
-    let mut stmt = c.prepare(
+    let mut stmt = c.prepare_cached(
         "SELECT r.from_kind, r.from_id, r.role, r.to_kind,
                 coalesce(s.area, s.slug), x.num, x.alias, x.title, x.superseded_by, x.withdrawn_reason, r.to_id
          FROM refs r
@@ -1043,7 +1044,7 @@ impl Store {
 
     pub fn project(&self, slug: &str) -> Result<Project> {
         self.conn
-            .query_row(
+            .ask(
                 "SELECT slug, title, spec_ref, scope, created_at FROM projects WHERE slug = ?1",
                 [slug],
                 |r| {
@@ -1063,7 +1064,7 @@ impl Store {
     pub fn list_projects(&self) -> Result<Vec<ProjectSummary>> {
         let slugs: Vec<String> = self
             .conn
-            .prepare("SELECT slug FROM projects ORDER BY id")?
+            .prepare_cached("SELECT slug FROM projects ORDER BY id")?
             .query_map([], |r| r.get(0))?
             .collect::<std::result::Result<_, _>>()?;
         slugs
@@ -1085,7 +1086,7 @@ impl Store {
         let pid = project_id(&self.conn, project)?;
         Ok(self
             .conn
-            .prepare("SELECT slug FROM sessions WHERE project_id = ?1 ORDER BY id")?
+            .prepare_cached("SELECT slug FROM sessions WHERE project_id = ?1 ORDER BY id")?
             .query_map([pid], |r| r.get(0))?
             .collect::<std::result::Result<_, _>>()?)
     }
@@ -1127,7 +1128,7 @@ impl Store {
 
     pub fn rulings(&self, project: &str) -> Result<Vec<Ruling>> {
         let pid = project_id(&self.conn, project)?;
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare_cached(
             "SELECT ref, who, decided_on, quote, url, keys, source FROM rulings WHERE project_id = ?1 ORDER BY id",
         )?;
         let rows = stmt.query_map([pid], |r| {
@@ -1354,7 +1355,7 @@ impl Store {
 
     pub fn questions(&self, project: &str) -> Result<Vec<Question>> {
         let pid = project_id(&self.conn, project)?;
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare_cached(
             "SELECT ref, question, owner, state, answer, answered_by, answered_on, ruling, url, keys
              FROM questions WHERE project_id = ?1 ORDER BY id",
         )?;
@@ -1400,7 +1401,7 @@ impl Store {
         let sid = crate::session_id(&tx, slug)?;
         let num = requirement_num(&tx, sid, reference)?;
         let (id, revision, was): (i64, i64, Option<String>) = tx
-            .query_row(
+            .ask(
                 "SELECT id, revision, intent FROM requirements WHERE session_id = ?1 AND num = ?2 AND withdrawn_reason IS NULL",
                 params![sid, num],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
@@ -1694,7 +1695,7 @@ impl Store {
         let mut packages = Vec::new();
         for s in self.area_slugs(slug)? {
             let p = self.package(&s)?;
-            let d = self.desk(&s)?;
+            let d = self.desk_of(&p)?;
             packages.push((p, d));
         }
 

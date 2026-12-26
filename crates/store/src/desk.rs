@@ -16,6 +16,7 @@
 //! * **The agent reads what is new through [`Store::inbox`]**, which marks the developer's
 //!   messages read so the dashboard can show whether the agent has seen them.
 
+use crate::util::Ask as _;
 use std::collections::{HashMap, HashSet};
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -654,7 +655,7 @@ fn next_num(tx: &Connection, table: &str, sid: i64) -> Result<i64> {
 
 fn point_id(tx: &Connection, sid: i64, reference: &str) -> Result<i64> {
     let num = parse_desk_ref(reference, 'Q')?;
-    tx.query_row(
+    tx.ask(
         "SELECT id FROM points WHERE session_id = ?1 AND num = ?2",
         params![sid, num],
         |r| r.get(0),
@@ -708,7 +709,7 @@ struct Stands {
 
 fn stands(c: &Connection, mut id: i64) -> Result<Stands> {
     loop {
-        let (num, by, withdrawn): (i64, Option<i64>, Option<String>) = c.query_row(
+        let (num, by, withdrawn): (i64, Option<i64>, Option<String>) = c.ask(
             "SELECT num, superseded_by, withdrawn_reason FROM decisions WHERE id = ?1",
             [id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
@@ -751,7 +752,7 @@ impl std::fmt::Display for OpenAgain {
 
 /// The option the developer chose last on a question.
 fn last_choice(c: &Connection, sid: i64, question: &str) -> Result<Option<String>> {
-    Ok(c.query_row(
+    Ok(c.ask(
         "SELECT option FROM messages
          WHERE session_id = ?1 AND kind = 'choice' AND ref = ?2 ORDER BY id DESC LIMIT 1",
         params![sid, question],
@@ -780,7 +781,7 @@ pub(crate) fn mark_other_choices(
     decisions: &mut [Decision],
 ) -> Result<()> {
     let points: Vec<(i64, i64, String, i64)> = c
-        .prepare(
+        .prepare_cached(
             "SELECT id, num, label, resolved_by FROM points
              WHERE session_id = ?1 AND resolved_by IS NOT NULL AND withdrawn_reason IS NULL ORDER BY num",
         )?
@@ -795,7 +796,7 @@ pub(crate) fn mark_other_choices(
             continue;
         }
         let options: Vec<PointOption> = c
-            .prepare(
+            .prepare_cached(
                 "SELECT label, title FROM point_options WHERE point_id = ?1 ORDER BY position",
             )?
             .query_map([id], |r| {
@@ -832,7 +833,7 @@ pub(crate) fn mark_other_choices(
 /// The questions that are open again because decision `id` was withdrawn.
 pub(crate) fn opened_by(c: &Connection, sid: i64, id: i64) -> Result<Vec<OpenAgain>> {
     let points: Vec<(i64, i64)> = c
-        .prepare(
+        .prepare_cached(
             "SELECT num, resolved_by FROM points
              WHERE session_id = ?1 AND resolved_by IS NOT NULL AND withdrawn_reason IS NULL ORDER BY num",
         )?
@@ -859,7 +860,7 @@ impl Store {
             return Ok(vec![]);
         };
         let sid = session_id(&self.conn, slug)?;
-        let id = self.conn.query_row(
+        let id = self.conn.ask(
             "SELECT id FROM decisions WHERE session_id = ?1 AND num = ?2",
             params![sid, num],
             |r| r.get(0),
@@ -949,7 +950,7 @@ impl Store {
                 return Err(StoreError::UnknownRequirement(r.clone()));
             };
             let (id, withdrawn): (i64, Option<String>) = tx
-                .query_row(
+                .ask(
                     "SELECT id, withdrawn_reason FROM requirements WHERE session_id = ?1 AND num = ?2",
                     params![sid, n],
                     |row| Ok((row.get(0)?, row.get(1)?)),
@@ -1321,7 +1322,7 @@ impl Store {
         let num = parse_desk_ref(reference, 'F')?;
         let sid = session_id(&self.conn, slug)?;
         self.conn
-            .query_row(
+            .ask(
                 "SELECT png FROM figures WHERE session_id = ?1 AND num = ?2",
                 params![sid, num],
                 |r| r.get(0),
@@ -1597,7 +1598,7 @@ impl Store {
                 let sid = session_id(&self.conn, slug)?;
                 let (section, kind): (String, String) = self
                     .conn
-                    .query_row(
+                    .ask(
                         "SELECT section, kind FROM messages WHERE id = ?1 AND session_id = ?2",
                         params![to, sid],
                         |r| Ok((r.get(0)?, r.get(1)?)),
@@ -1686,15 +1687,23 @@ impl Store {
     /// goes stale.
     #[doc(hidden)]
     pub fn desk_at(&self, slug: &str, now: i64) -> Result<Desk> {
-        let pkg = self.package(slug)?;
+        let mut desk = self.desk_of(&self.package(slug)?)?;
+        desk.closes = self.session_events(slug)?;
+        desk.activity = self.activity_at(session_id(&self.conn, slug)?, &desk, now)?;
+        Ok(desk)
+    }
+
+    /// The desk of a package that is already loaded, for the lists. It leaves out what they do
+    /// not show: `activity`, and `closes`, the times it was closed or reopened.
+    pub(crate) fn desk_of(&self, pkg: &Package) -> Result<Desk> {
         let c = &self.conn;
-        let sid = session_id(c, slug)?;
+        let sid = session_id(c, &pkg.session.slug)?;
 
         // sections
         type SectionRow = (bool, Option<String>, String, String, String);
         let mut rows: HashMap<String, SectionRow> = HashMap::new();
         {
-            let mut stmt = c.prepare(
+            let mut stmt = c.prepare_cached(
                 "SELECT key, hidden, template, heading, intro, summary FROM sections WHERE session_id = ?1",
             )?;
             let it = stmt.query_map([sid], |r| {
@@ -1738,7 +1747,7 @@ impl Store {
         // messages
         let mut messages: Vec<Message> = Vec::new();
         {
-            let mut stmt = c.prepare(
+            let mut stmt = c.prepare_cached(
                 "SELECT m.id, m.author, m.kind, m.section, m.ref, m.title, m.body, m.touches, m.option,
                         m.reply_to, m.verdict, m.created_at, r.message_id IS NOT NULL, m.label, m.intent
                  FROM messages m LEFT JOIN message_reads r ON r.message_id = m.id
@@ -1818,14 +1827,15 @@ impl Store {
 
         // open points
         let decision_ref: HashMap<i64, String> = {
-            let mut stmt = c.prepare("SELECT id, num FROM decisions WHERE session_id = ?1")?;
+            let mut stmt =
+                c.prepare_cached("SELECT id, num FROM decisions WHERE session_id = ?1")?;
             let it = stmt.query_map([sid], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
             it.map(|r| r.map(|(id, n)| (id, format!("D-{n}"))))
                 .collect::<std::result::Result<_, _>>()?
         };
         let mut options: HashMap<i64, Vec<PointOption>> = HashMap::new();
         {
-            let mut stmt = c.prepare(
+            let mut stmt = c.prepare_cached(
                 "SELECT o.point_id, o.label, o.title, o.summary, o.cost, o.undo
                  FROM point_options o JOIN points p ON p.id = o.point_id
                  WHERE p.session_id = ?1 ORDER BY o.point_id, o.position",
@@ -1849,7 +1859,7 @@ impl Store {
         }
         let mut point_reqs: HashMap<i64, Vec<String>> = HashMap::new();
         {
-            let mut stmt = c.prepare(
+            let mut stmt = c.prepare_cached(
                 "SELECT pr.point_id, q.num FROM point_reqs pr
                  JOIN requirements q ON q.id = pr.requirement_id
                  JOIN points p ON p.id = pr.point_id
@@ -1863,7 +1873,7 @@ impl Store {
         }
         let mut settled_before: HashMap<i64, Vec<i64>> = HashMap::new();
         {
-            let mut stmt = c.prepare(
+            let mut stmt = c.prepare_cached(
                 "SELECT b.point_id, b.decision_id FROM settled_before b
                  JOIN points p ON p.id = b.point_id WHERE p.session_id = ?1 ORDER BY b.id",
             )?;
@@ -1876,7 +1886,7 @@ impl Store {
         let mut points = Vec::new();
         let mut point_ref_by_id: HashMap<i64, String> = HashMap::new();
         {
-            let mut stmt = c.prepare(
+            let mut stmt = c.prepare_cached(
                 "SELECT id, num, label, kind, section, title, question, context, resolved_by, withdrawn_reason, created_at
                  FROM points WHERE session_id = ?1 ORDER BY num",
             )?;
@@ -1990,7 +2000,7 @@ impl Store {
         // entries
         let mut entries = Vec::new();
         {
-            let mut stmt = c.prepare(
+            let mut stmt = c.prepare_cached(
                 "SELECT num, section, kind, text, detail, tag, point_id, withdrawn_reason, created_at
                  FROM entries WHERE session_id = ?1 ORDER BY num",
             )?;
@@ -2027,7 +2037,7 @@ impl Store {
         // figures (without their bytes)
         let mut figures = Vec::new();
         {
-            let mut stmt = c.prepare(
+            let mut stmt = c.prepare_cached(
                 "SELECT num, section, title, caption, tag, sha256, length(png), withdrawn_reason, point_id
                  FROM figures WHERE session_id = ?1 ORDER BY num",
             )?;
@@ -2124,7 +2134,7 @@ impl Store {
             covered: coverage.covered,
             total: coverage.total,
             to_confirm: pkg.to_confirm(),
-            needs_you: needs_you(&points, &pkg),
+            needs_you: needs_you(&points, pkg),
         };
 
         let agent = match messages.iter().rposition(|m| m.author == Author::Agent) {
@@ -2145,7 +2155,7 @@ impl Store {
             _ => AgentState::WaitingForYou,
         };
 
-        let mut desk = Desk {
+        Ok(Desk {
             sections,
             points,
             entries,
@@ -2155,9 +2165,7 @@ impl Store {
             counts,
             agent,
             activity: Activity::default(),
-            closes: self.session_events(slug)?,
-        };
-        desk.activity = self.activity_at(sid, &desk, now)?;
-        Ok(desk)
+            closes: Vec::new(),
+        })
     }
 }

@@ -93,6 +93,9 @@ struct AppState {
     started_at: String,
     developer: String,
     store: Mutex<Store>,
+    /// The front page's two lists, on a connection of their own: they read every session, and
+    /// nothing else has to wait for that. See [`aside`].
+    lists: Mutex<Lists>,
     /// Sign-in tokens nobody has used yet.
     tokens: Mutex<Vec<Token>>,
     /// Cookie values handed out this run.
@@ -101,6 +104,34 @@ struct AppState {
     changes: AtomicBool,
     /// When a person last typed or clicked on a page, and whether text was left unsent.
     page_use: Mutex<(Option<String>, bool)>,
+}
+
+/// The front page asks for its lists every few seconds. Each is made again only after a write.
+struct Lists {
+    /// Only read from. Its own writes would go unnoticed, see [`Store::others_wrote`].
+    store: Store,
+    sessions: Option<(i64, Value)>,
+    projects: Option<(i64, Value)>,
+}
+
+/// The list as it was last made, or made anew if the store was written to since.
+fn list(
+    store: &Store,
+    kept: &mut Option<(i64, Value)>,
+    make: impl FnOnce(&Store) -> Result<Value, StoreError>,
+) -> Result<Value, StoreError> {
+    store.at_once(|s| {
+        s.unchanged()?;
+        let now = s.others_wrote()?;
+        match kept {
+            Some((then, v)) if *then == now => Ok(v.clone()),
+            _ => {
+                let v = make(s)?;
+                *kept = Some((now, v.clone()));
+                Ok(v)
+            }
+        }
+    })
 }
 
 /// Time that goes on while the Mac sleeps, which `Instant` does not. Setting the clock does
@@ -121,6 +152,11 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl AppState {
     fn new(cfg: Config, own: Option<String>, tokens: Vec<Token>) -> Result<AppState, StoreError> {
         let store = Store::open(&cfg.db)?;
+        let lists = Lists {
+            store: Store::open(&cfg.db)?,
+            sessions: None,
+            projects: None,
+        };
         Ok(AppState {
             port: cfg.port,
             own,
@@ -129,6 +165,7 @@ impl AppState {
             started_at: drafting_desk_store::util::now(),
             developer: cfg.developer,
             store: Mutex::new(store),
+            lists: Mutex::new(lists),
             tokens: Mutex::new(tokens),
             sessions: Mutex::new(HashSet::new()),
             changes: AtomicBool::new(true),
@@ -604,18 +641,38 @@ async fn page_used(State(state): State<Arc<AppState>>, body: Bytes) -> Response<
 
 // -------------------------------------------------------------------------- handlers
 
-async fn list_sessions(State(state): State<Arc<AppState>>) -> Response<Body> {
-    match with_store(&state, |s| s.list_sessions()) {
-        Ok(list) => json_response(StatusCode::OK, json!({ "sessions": list })),
-        Err(e) => store_error(&state, e),
+/// Make a list away from the server's one thread, so that nothing else waits for it.
+async fn aside(
+    state: Arc<AppState>,
+    read: impl FnOnce(&mut Lists) -> Result<Value, StoreError> + Send + 'static,
+) -> Response<Body> {
+    let at = state.clone();
+    match tokio::task::spawn_blocking(move || read(&mut lock(&at.lists))).await {
+        Ok(Ok(v)) => json_response(StatusCode::OK, v),
+        Ok(Err(e)) => store_error(&state, e),
+        Err(_) => problem(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The list could not be read.",
+        ),
     }
 }
 
+async fn list_sessions(State(state): State<Arc<AppState>>) -> Response<Body> {
+    aside(state, |l| {
+        list(&l.store, &mut l.sessions, |s| {
+            Ok(json!({ "sessions": s.list_sessions()? }))
+        })
+    })
+    .await
+}
+
 async fn list_projects(State(state): State<Arc<AppState>>) -> Response<Body> {
-    match with_store(&state, |s| s.list_projects()) {
-        Ok(list) => json_response(StatusCode::OK, json!({ "projects": list })),
-        Err(e) => store_error(&state, e),
-    }
+    aside(state, |l| {
+        list(&l.store, &mut l.projects, |s| {
+            Ok(json!({ "projects": s.list_projects()? }))
+        })
+    })
+    .await
 }
 
 async fn get_project(
@@ -1300,5 +1357,95 @@ async fn static_file(req: Request<Body>) -> Response<Body> {
                  The API is at /api/sessions.\n",
             ))
             .unwrap(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    fn state(dir: &tempfile::TempDir) -> Arc<AppState> {
+        let cfg = Config {
+            db: dir.path().join("desk.db"),
+            port: 0,
+            hostname: None,
+            token: String::new(),
+            developer: "Nora Fields".into(),
+        };
+        Arc::new(AppState::new(cfg, None, Vec::new()).unwrap())
+    }
+
+    fn session(s: &mut Store, title: &str) {
+        let new = drafting_desk_store::NewSession {
+            title: title.into(),
+            source_kind: drafting_desk_store::SourceKind::Idea,
+            source_ref: None,
+            source_text: String::new(),
+            tier: drafting_desk_store::Tier::Full,
+            area: None,
+        };
+        s.create_session(new).unwrap();
+    }
+
+    #[test]
+    fn a_list_is_made_again_after_a_write_and_only_then() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = state(&dir);
+        let (made, l) = (Cell::new(0), &mut *lock(&state.lists));
+        let mut ask = || {
+            let v = list(&l.store, &mut l.sessions, |s| {
+                made.set(made.get() + 1);
+                Ok(json!(s.list_sessions()?.len()))
+            });
+            (v.unwrap(), made.get())
+        };
+        assert_eq!(ask(), (json!(0), 1));
+        assert_eq!(ask(), (json!(0), 1));
+        // By this server, as from the page.
+        session(&mut lock(&state.store), "Stops");
+        assert_eq!(ask(), (json!(1), 2));
+        // By another program, as an agent does it.
+        session(&mut Store::open(&state.db).unwrap(), "Depots");
+        assert_eq!(ask(), (json!(2), 3));
+        assert_eq!(ask(), (json!(2), 3));
+    }
+
+    /// Take `m` for two seconds on another thread. Returns once it is taken.
+    fn hold<T: Send>(m: &'static Mutex<T>) {
+        let (taken, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _held = lock(m);
+            taken.send(()).unwrap();
+            std::thread::sleep(Duration::from_secs(2));
+        });
+        wait.recv().unwrap();
+    }
+
+    #[test]
+    fn a_slow_list_and_the_rest_do_not_wait_for_each_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let state: &'static Arc<AppState> = Box::leak(Box::new(state(&dir)));
+        hold(&state.lists);
+        rt.block_on(async {
+            let slow = tokio::spawn(list_sessions(State(state.clone())));
+            tokio::task::yield_now().await;
+            let other = health(State(state.clone())).await;
+            assert_eq!(other.status(), StatusCode::OK);
+            assert!(!slow.is_finished(), "the other request waited for it");
+            assert_eq!(slow.await.unwrap().status(), StatusCode::OK);
+        });
+        hold(&state.store);
+        rt.block_on(async {
+            let start = std::time::Instant::now();
+            let r = list_projects(State(state.clone())).await;
+            assert_eq!(r.status(), StatusCode::OK);
+            assert!(start.elapsed() < Duration::from_secs(1), "it waited");
+        });
     }
 }

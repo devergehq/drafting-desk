@@ -526,8 +526,15 @@ every Drafting Desk, move `desk.db`, `desk.db-wal` and `desk.db-shm` away, and c
 running when a newer version upgrades the store** stops using it from 0.12.0 on: the server reads the
 number at each request, and each write reads it again under its lock. Before that they
 went on, which does no harm with version 11: it only adds a table. **Version 12** adds the tables
-`changes` and `earlier`, **version 13** the table `edits`, **version 14** the table `settled_before`, **version 15** the tables `heard` and `heard_answers`, and **version 16** the tables `withdrawals` and `withdrawal_answers`; none changes a row. **Any change to what is stored raises `SCHEMA_VERSION`**, even when no
+`changes` and `earlier`, **version 13** the table `edits`, **version 14** the table `settled_before`, **version 15** the tables `heard` and `heard_answers`, **version 16** the tables `withdrawals` and `withdrawal_answers`, and **version 17** five indexes; none changes a row. **Any change to what is stored raises `SCHEMA_VERSION`**, even when no
 table changes.
+
+**The front page's two lists** read every session, and the page asks for them every 4 seconds. So the
+server makes them on a thread and a connection of their own, where nothing else waits for them, and
+makes them again only after something was written to the store, by any program (`PRAGMA data_version`).
+What a list counts comes from the same code as the pages, not from SQL: whether an item is confirmed
+depends on its content hash. A query in `Store::package` or `Store::desk` runs once for each session,
+so it must read that session's rows only, through an index.
 
 Run by hand, `serve` works as it always did: `127.0.0.1` only, its own port, no redirect.
 

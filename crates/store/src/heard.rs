@@ -4,6 +4,7 @@
 //! their answer: the question stays open until they say yes or no to it on the desk. A yes records
 //! their choice like any other. After a no the question is open as before, and the agent is told.
 
+use crate::util::Ask as _;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
@@ -26,7 +27,7 @@ pub struct Heard {
 /// The latest note on a question, unless the developer has answered it. A new note takes the place
 /// of the one before.
 pub(crate) fn waiting(c: &Connection, point: i64) -> Result<Option<Heard>> {
-    Ok(c.query_row(
+    Ok(c.ask(
         "SELECT h.id, h.option, h.words, h.heard_at FROM heard h
          WHERE h.id = (SELECT max(id) FROM heard WHERE point_id = ?1)
            AND NOT EXISTS (SELECT 1 FROM heard_answers a WHERE a.heard_id = h.id)",
@@ -45,7 +46,7 @@ pub(crate) fn waiting(c: &Connection, point: i64) -> Result<Option<Heard>> {
 
 /// The words behind a choice that began as a note.
 pub(crate) fn words_behind(c: &Connection, message: i64) -> Result<Option<String>> {
-    Ok(c.query_row(
+    Ok(c.ask(
         "SELECT h.words FROM heard h JOIN heard_answers a ON a.heard_id = h.id
          WHERE a.message_id = ?1 AND a.agreed = 1",
         [message],
