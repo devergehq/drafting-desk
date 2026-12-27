@@ -58,22 +58,13 @@ test('a write-up for another question leaves the open one, its picked option and
   await page.context().close()
 })
 
-test('another page closes the question, and one that was answered does not open by itself when it is asked again', async ({ browser }) => {
+test('another page closes the question', async ({ browser }) => {
   const page = await developerPage(browser)
-  const slug = await picking(page, 'another-page')
+  await picking(page, 'another-page')
   const go = (name: string) => page.getByTestId('sections').getByText(name, { exact: true }).click()
   await go('Front end')
   await expect(page.getByTestId('tied-to')).toHaveText('Front end')
   await go('Back end')
-  await expect(row(page, 'Q-1')).toBeVisible()
-  await expect(card(page, 'Q-1')).toHaveCount(0)
-
-  await row(page, 'Q-1').click()
-  await option(page, 'Q-1', 'B').check()
-  await card(page, 'Q-1').getByTestId('choose-confirm').click()
-  await expect(row(page, 'Q-1')).toHaveCount(0)
-  // The agent asks whether it may withdraw it: that waits for the developer again.
-  agent('withdraw', '--session', slug, 'Q-1', '--reason', 'No roof is needed')
   await expect(row(page, 'Q-1')).toBeVisible()
   await expect(card(page, 'Q-1')).toHaveCount(0)
   await page.context().close()

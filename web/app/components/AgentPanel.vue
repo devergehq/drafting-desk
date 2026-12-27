@@ -29,8 +29,6 @@ const page = computed(() => `${s.slug.value}:${section.value}`)
 // Follows new messages only at the bottom or after your own; never moved by a quiet poll.
 const { unseen, jump, atBottom } = useStickyScroll(list, () => thread.value, { scope: () => page.value })
 watch(page, () => { if (!focus.value) expanded.value = null })
-// One that was answered does not open by itself when it waits for the developer again.
-watch(() => !!s.desk.value?.points.some(p => p.ref === expanded.value && asksYou(p)), (asks) => { if (!asks) expanded.value = null })
 // What you have read, for next visit's marker.
 watch([atBottom, () => thread.value.length], () => {
   if (atBottom.value && thread.value.length) s.seen(Math.max(...thread.value.map(m => m.id)))
