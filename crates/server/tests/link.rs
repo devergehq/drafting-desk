@@ -32,6 +32,7 @@ fn main() {
 mod mac {
     use std::ffi::{c_char, c_void, CStr, CString};
     use std::io::{BufRead, BufReader, Read, Write};
+    use std::os::fd::AsFd;
     use std::os::unix::fs::DirBuilderExt;
     use std::os::unix::process::CommandExt;
     use std::path::{Path, PathBuf};
@@ -134,12 +135,6 @@ mod mac {
         }
     }
 
-    fn run(program: &str, args: &[&str]) {
-        let o = Command::new(program).args(args).output().unwrap();
-        let said = String::from_utf8_lossy(&o.stderr).into_owned();
-        assert!(o.status.success(), "{program} {args:?}: {said}");
-    }
-
     fn domain() -> String {
         format!("gui/{}", unsafe { libc::getuid() })
     }
@@ -174,7 +169,10 @@ mod mac {
     /// a link to a folder.
     fn made_by(folder: &Path) -> Option<i32> {
         let pid = folder.file_name()?.to_str()?.strip_prefix(FOLDER)?;
-        let pid = pid.parse().ok().filter(|p: &i32| *p > 0)?;
+        let pid = pid
+            .parse()
+            .ok()
+            .filter(|p: &i32| *p > 0 && p.to_string() == pid)?;
         let real = std::fs::symlink_metadata(folder).ok()?.is_dir();
         real.then_some(pid)
     }
@@ -188,24 +186,16 @@ mod mac {
             .filter_map(|f| Some(f.ok()?.file_name().to_str()?.strip_suffix(".plist")?.into()))
             .collect();
         for label in &labels {
-            // More than once: a killed test's `launchctl bootstrap` may still be at work.
-            let gone = wait_for(|| {
-                end(label);
-                !is_loaded(label)
-            });
-            if !gone {
+            end(label);
+            if !wait_for(|| !is_loaded(label)) {
                 return Err(format!("the job {label} does not end"));
             }
         }
-        std::fs::remove_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-        for label in &labels {
-            end(label);
-        }
-        Ok(())
+        std::fs::remove_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))
     }
 
-    /// Make the folder, say so, and remove it once the test has ended: its end of the pipe
-    /// closes then, however it ended.
+    /// Make the folder, say so, and remove it once the test has ended: the other end of the
+    /// pipe closes then, however it ended. The programs of [`Folder::run`] hold it open, too.
     pub fn keep(folder: &Path) {
         // What killed tests have left, if this process was killed with them. A process id may
         // be another program's by now; then the folder waits for a later run.
@@ -259,6 +249,20 @@ mod mac {
             Folder { path, keeper }
         }
 
+        /// Run a program that works in the folder. It holds the helper's pipe as well: were
+        /// the test killed now, `launchctl bootstrap` could still load a job, and the helper
+        /// must not look for jobs before that.
+        fn run(&self, program: &str, args: &[&str]) {
+            let pipe = self.keeper.stdin.as_ref().unwrap().as_fd();
+            let o = Command::new(program)
+                .args(args)
+                .stdin(pipe.try_clone_to_owned().unwrap())
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&o.stderr).into_owned();
+            assert!(o.status.success(), "{program} {args:?}: {said}");
+        }
+
         /// As at every end, and it has to have worked.
         fn close(mut self) {
             assert!(self.end(), "not removed: {}", self.path.display());
@@ -283,7 +287,8 @@ mod mac {
     }
 
     impl Job {
-        fn new(dir: &Path, name: &str, program: &Path, want: &str) -> Job {
+        fn new(folder: &Folder, name: &str, program: &Path, want: &str) -> Job {
+            let dir = &folder.path;
             let label = format!("drafting-desk.test.{}.{name}", std::process::id());
             let (log, plist) = (
                 dir.join(format!("{name}.log")),
@@ -313,7 +318,7 @@ mod mac {
                 ),
             )
             .unwrap();
-            run(
+            folder.run(
                 "/bin/launchctl",
                 &["bootstrap", &domain(), plist.to_str().unwrap()],
             );
@@ -339,10 +344,10 @@ mod mac {
     }
 
     /// The program that the jobs run.
-    fn make_app(dir: &Path) -> PathBuf {
-        let app = dir.join("app");
+    fn make_app(folder: &Folder) -> PathBuf {
+        let app = folder.path.join("app");
         std::fs::copy(std::env::current_exe().unwrap(), &app).unwrap();
-        run(
+        folder.run(
             "/usr/bin/codesign",
             &[
                 "--force",
@@ -359,8 +364,8 @@ mod mac {
     /// A test with a folder and a job, for `a_killed_test_leaves_nothing`.
     pub fn wait_to_be_killed() {
         let folder = Folder::new();
-        let app = make_app(&folder.path);
-        let job = Job::new(&folder.path, "killed", &app, "T1");
+        let app = make_app(&folder);
+        let job = Job::new(&folder, "killed", &app, "T1");
         println!("{}", job.label);
         // Also ends if the one that should kill it has ended.
         let _ = std::io::stdin().read_to_end(&mut Vec::new());
@@ -390,8 +395,7 @@ mod mac {
 
     pub fn checks() {
         let folder = Folder::new();
-        let dir = folder.path.clone();
-        let app = make_app(&dir);
+        let app = make_app(&folder);
         let ours = format!("identifier \"{APP}\"");
         let send = |job: &Job, requirement: &str, seconds: u64| {
             let r = send_to(
@@ -407,7 +411,7 @@ mod mac {
             r
         };
 
-        let job = Job::new(&dir, "app", &app, "T1");
+        let job = Job::new(&folder, "app", &app, "T1");
         assert_eq!(send(&job, &ours, 3), Ok(()));
         let heard = job.heard();
         let (hello, rest) = heard.split_once('\n').unwrap();
@@ -435,14 +439,14 @@ mod mac {
         assert!(closed > 1000, "closed after {closed} ms of 3000");
         println!("ok  the connection stays open after the reply");
 
-        let job = Job::new(&dir, "other-ticket", &app, "T2");
+        let job = Job::new(&folder, "other-ticket", &app, "T2");
         let why = send(&job, &ours, 2).unwrap_err();
         assert!(why.contains("did not answer"), "{why}");
         assert!(!job.heard().contains("SECRET"));
         drop(job);
         println!("ok  asking with another ticket gets nothing");
 
-        let job = Job::new(&dir, "impostor", &app, "T1");
+        let job = Job::new(&folder, "impostor", &app, "T1");
         let why = send(&job, REQUIREMENT, 5).unwrap_err();
         assert!(why.contains("not the Millryte app"), "{why}");
         let heard = job.heard();
