@@ -248,3 +248,97 @@ test('in one column the panel of the agent scrolls with the page', async ({ brow
   expect(await top(page, 'agent-panel')).toBe(before - 300)
   await page.context().close()
 })
+
+test('what was open under a choice in flight is open again after a question (DEV-1924)', async ({ browser }) => {
+  const page = await developerPage(browser)
+  const slug = await flying(page, 'open-again')
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto(`/sessions/${slug}?view=workbook&section=backend`)
+  const cards = page.locator('[data-trail]')
+  const question = page.getByTestId('agent-panel').locator('[data-open-point="Q-1"]')
+  const writeup = page.getByTestId('trail-writeup')
+  const why = page.getByTestId('not-why-note')
+  const away = async () => {
+    await question.click()
+    // Still out of the page meanwhile, and not only hidden.
+    await expect(cards).toHaveCount(0)
+    await question.click()
+    await expect(cards).toHaveCount(3)
+  }
+  await expect(cards).toHaveCount(3)
+  await away()
+  await expect(writeup, 'nothing opens by itself').toHaveCount(0)
+  await page.locator('[data-read="D-1"]').click()
+  await away()
+  await expect(writeup).toBeVisible()
+  await expect(why).toHaveCount(0)
+  // The form of "That's not why", with no words in it.
+  await page.locator('[data-not-why="D-1"]').click()
+  await away()
+  await expect(why).toBeVisible()
+  // Closed again, it stays closed. The line does the same as the question.
+  await page.locator('[data-not-why="D-1"]').click()
+  await question.click()
+  await expect(cards).toHaveCount(0)
+  await page.getByTestId('in-flight-fold').click()
+  await expect(writeup).toBeVisible()
+  await expect(why).toHaveCount(0)
+  // It goes with the card. The agent asks to withdraw the question, and the developer keeps it: back
+  // in flight and written up again, the choice starts closed.
+  agent('withdraw', '--session', slug, '--reason', 'Not needed.', 'D-1')
+  agent('withdraw', '--session', slug, '--reason', 'Not needed.', 'Q-2')
+  await expect(cards).toHaveCount(2, { timeout: 15_000 })
+  const q2 = (JSON.parse(agent('session', 'desk', slug)) as { points: { ref: string, withdrawal: { id: number } }[] }).points.find(p => p.ref === 'Q-2')!
+  expect((await page.request.post(`/api/sessions/${slug}/points/Q-2/withdrawal/${q2.withdrawal.id}`, { data: { agreed: false, option: 'B' }, headers: { origin: desk.url } })).status()).toBe(200)
+  agent('decision', 'add', '--session', slug, '--title', 'Steel roofs again', '--resolves', 'Q-2', '--chosen', 'B: Steel', '--rejected', 'A: Glass :: breaks', '--req', 'R-1')
+  await expect(page.locator('[data-read="D-2"]')).toBeVisible({ timeout: 15_000 })
+  await expect(writeup).toHaveCount(0)
+  await page.context().close()
+})
+
+for (const mode of ['docked', 'focus'] as const) {
+  test(`a long message fits in a very low window, ${mode} (DEV-1924)`, async ({ browser }) => {
+    const page = await developerPage(browser)
+    const slug = await flying(page, `long-message-${mode}`)
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await page.goto(`/sessions/${slug}?view=workbook&section=backend`)
+    if (mode === 'focus') await page.getByTestId('focus').click()
+    const box = page.getByTestId('composer')
+    const nine = Array.from({ length: 9 }, (_, i) => `Line ${i + 1} about the roof`).join('\n')
+    await box.fill(nine)
+    const cut = () => box.evaluate(e => e.scrollHeight - e.clientHeight)
+    expect(await cut(), 'eight of the nine lines in a window that has the room').toBeLessThan(24)
+    // At 620 the page's top bar has three rows with any system's letters. At 640 that depends on them.
+    for (const [width, high] of [[1280, 600], [1280, 480], [1280, 460], [620, 560]] as const) {
+      await page.setViewportSize({ width, height: high })
+      const at = `${width}x${high}`
+      // In one column the panel stands below the page.
+      await page.getByTestId('agent-panel').evaluate(e => e.scrollIntoView({ block: 'end' }))
+      if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/${mode}-${at}.png` })
+      const fits = async () => ({
+        'the line below the box is inside the panel': await page.getByTestId('composer-hint').evaluate(e => e.getBoundingClientRect().bottom <= e.closest('.agent-panel')!.getBoundingClientRect().bottom),
+        'the top and the bottom of Send can be clicked': await page.getByTestId('send').evaluate((e) => {
+          const r = e.getBoundingClientRect()
+          return [r.top + 3, r.bottom - 3].every(y => e.contains(document.elementFromPoint(r.left + r.width / 2, y)))
+        }),
+        'there is a line to write in': await box.evaluate(e => e.clientHeight >= 28),
+        'the conversation keeps its room': await height(page, 'agent-thread') >= 95,
+      })
+      const all = {
+        'the line below the box is inside the panel': true,
+        'the top and the bottom of Send can be clicked': true,
+        'there is a line to write in': true,
+        'the conversation keeps its room': true,
+      }
+      // The page needs a few frames after the window has its size, and what fits in one of them
+      // may not fit in the next: it has to fit and stay so.
+      await expect.poll(async () => {
+        const first = await fits()
+        await page.waitForTimeout(150)
+        return [first, await fits()]
+      }, { message: at, timeout: 3000 }).toEqual([all, all])
+    }
+    await expect(box).toHaveValue(nine)
+    await page.context().close()
+  })
+}
