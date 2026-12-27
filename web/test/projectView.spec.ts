@@ -137,11 +137,15 @@ describe('area order and the next action', () => {
     expect(say([area('b', { items: all, hold_reason: 'x' })], [], [ask('b')])).toBe('What waits on you is in 1 held area')
     // Yours, and more in a held area: neither hides the other.
     const both = whatRests({ areas: [area('b', { items: all, hold_reason: 'x' })], questions: [q('Q2', 'Nora Fields')], inbox: [ask('b')] }, 'Nora Fields')
-    expect(both).toMatchObject({ title: '1 project question for you', why: 'What else waits on you is in 1 held area: b.' })
+    expect(both).toMatchObject({ title: '1 project question for you', why: 'What else waits on you is in 1 held area: b.', yours: true })
     // Held and closed.
     expect(say([area('b', { items: all, hold_reason: 'x', left_open: 1 })], [])).toBe('1 closed area with something left open')
     expect(say([area('b', { items: all, hold_reason: 'x', left_open: 0, answered_points: 1 })], [])).toBe('1 closed area with something left open')
     expect(say([area('b', { items: all, hold_reason: 'x', answered_points: 1 })], [])).toBe('1 answer for the agent to write up')
+    // Marked as yours only when something in it is.
+    const yours = (areas: ProjectArea[], questions: ProjectQuestion[], inbox: ReturnType<typeof ask>[] = []) => whatRests({ areas, questions, inbox }, 'Nora Fields').yours
+    expect(yours([area('b', { items: all, hold_reason: 'x' })], [], [ask('b')])).toBe(true)
+    expect([yours([done], [theo]), yours([done], []), yours([area('b', { items: all, answered_points: 1 })], []), yours([area('b', { items: all, left_open: 1 })], [])]).toEqual([false, false, false, false])
     // Nobody named.
     expect(say([done], [q('Q5', '')])).toBe('1 project question without an owner')
     expect(say([done], [theo, q('Q5', '')])).toBe('1 project question for Theo Marsh, 1 without an owner')

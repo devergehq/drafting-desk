@@ -89,7 +89,7 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
             <NuxtLink v-if="!next.waiting && next.questions.length" :to="inboxLink(next.questions[0]!)" class="btn accept go" data-test="open-question">Open the question →</NuxtLink>
             <NuxtLink v-else :to="reviewLink(next.area.area, next.pass)" class="btn accept go" data-test="start-review">Review {{ next.area.area }} →</NuxtLink>
           </section>
-          <section v-else-if="rest" class="panel next done" data-test="next-action">
+          <section v-else-if="rest" class="panel next" :class="{ done: !rest.yours }" data-test="next-action">
             <span class="eyebrow">Next</span>
             <h2>{{ plainText(rest.title) }}</h2>
             <p class="why">{{ rest.why }}</p>

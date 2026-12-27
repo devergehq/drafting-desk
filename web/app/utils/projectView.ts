@@ -196,7 +196,7 @@ function questionsFor(others: Blockers['others'], total: number): string {
   return `${plural(total - nobody, 'project question')} for ${who}${nobody ? `, ${nobody} without an owner` : ''}`
 }
 
-export interface Rest { title: string, why: string, to: 'blockers' | 'document' }
+export interface Rest { title: string, why: string, to: 'blockers' | 'document', /** Whether something in it waits on you. */ yours: boolean }
 
 /** What to say when no area has anything for you to do: what is open still, and who it waits for. */
 export function whatRests(v: Pick<ProjectView, 'areas' | 'inbox' | 'questions'>, me: string | null): Rest {
@@ -204,16 +204,16 @@ export function whatRests(v: Pick<ProjectView, 'areas' | 'inbox' | 'questions'>,
   const names = (of: ProjectArea[]) => of.map(a => a.area).join(', ')
   const waiting = waitingByArea(v.inbox)
   const held = v.areas.filter(a => a.hold_reason && waiting.get(a.area))
-  if (mine.length) return { title: `${plural(mine.length, 'project question')} for you`, why: held.length ? `What else waits on you is in ${plural(held.length, 'held area')}: ${names(held)}.` : 'Nothing else waits on you in any area.', to: 'blockers' }
-  if (held.length) return { title: `What waits on you is in ${plural(held.length, 'held area')}`, why: `Held: ${names(held)}. Nothing else waits on you.`, to: 'document' }
+  if (mine.length) return { title: `${plural(mine.length, 'project question')} for you`, why: held.length ? `What else waits on you is in ${plural(held.length, 'held area')}: ${names(held)}.` : 'Nothing else waits on you in any area.', to: 'blockers', yours: true }
+  if (held.length) return { title: `What waits on you is in ${plural(held.length, 'held area')}`, why: `Held: ${names(held)}. Nothing else waits on you.`, to: 'document', yours: true }
   const total = (of: ProjectArea[], n: (a: ProjectArea) => number) => of.reduce((s, a) => s + n(a), 0)
   const agent = v.areas.filter(a => a.left_open == null && a.answered_points)
-  if (agent.length) return { title: `${plural(total(agent, a => a.answered_points!), 'answer')} for the agent to write up`, why: `Nothing waits on you. The agent has your answer in ${names(agent)} and has not recorded the decision yet.`, to: 'document' }
+  if (agent.length) return { title: `${plural(total(agent, a => a.answered_points!), 'answer')} for the agent to write up`, why: `Nothing waits on you. The agent has your answer in ${names(agent)} and has not recorded the decision yet.`, to: 'document', yours: false }
   // Also one that is held as well, which is all its state says.
   const closed = v.areas.filter(leftBehind)
-  if (closed.length) return { title: `${plural(closed.length, 'closed area')} with something left open`, why: `Nothing waits on you while ${names(closed)} ${closed.length === 1 ? 'is' : 'are'} closed. To settle what was left, reopen the session.`, to: 'document' }
-  if (othersTotal) return { title: questionsFor(others, othersTotal), why: 'Nothing waits on you. An open project question does not stop the export.', to: 'blockers' }
-  return { title: 'Nothing waits on you in any area', why: 'Check the document and its gate, then export it from the CLI.', to: 'document' }
+  if (closed.length) return { title: `${plural(closed.length, 'closed area')} with something left open`, why: `Nothing waits on you while ${names(closed)} ${closed.length === 1 ? 'is' : 'are'} closed. To settle what was left, reopen the session.`, to: 'document', yours: false }
+  if (othersTotal) return { title: questionsFor(others, othersTotal), why: 'Nothing waits on you. An open project question does not stop the export.', to: 'blockers', yours: false }
+  return { title: 'Nothing waits on you in any area', why: 'Check the document and its gate, then export it from the CLI.', to: 'document', yours: false }
 }
 
 // ------------------------------------------------------------------ journey
