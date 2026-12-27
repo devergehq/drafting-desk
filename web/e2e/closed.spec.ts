@@ -357,12 +357,14 @@ test('what is open in a held or closed area is named too, and the table of areas
   await page.goto(`/projects/${name}`)
   await expect(next).toContainText('1 closed area with something left open')
   await expect(next).toHaveClass(/done/)
+  await expect(page.getByTestId('blockers-mine')).toHaveText('0 project questions only you can answer')
   // Open again, still held: a question there, and one of the project.
   await post(page, `/api/sessions/${stops}/reopen`, {})
   agent('question', 'add', 'STOPS-Q1', '--project', name, '--question', 'Also at night?', '--owner', 'e2e-developer', '--state', 'raised')
   await page.goto(`/projects/${name}`)
   await expect(next).toContainText('1 project question for you')
   await expect(next).toContainText('What else waits on you is in 1 held area: stops.')
+  await expect(page.getByTestId('blockers-mine')).toHaveText('1 project question only you can answer, the first 1 raised by the area agents')
   await expect(next).not.toHaveClass(/done/)
   await picture(page, 'held')
   // Every kind of tag at once, and a long name.
@@ -375,7 +377,9 @@ test('what is open in a held or closed area is named too, and the table of areas
     const hidden = await page.getByTestId('area-map').locator('.scroll-x').evaluate(e => e.scrollWidth - e.clientWidth)
     expect.soft(hidden, `hidden at ${width}`).toBeLessThanOrEqual(0)
     if (width === 1100) await picture(page, 'narrow-table')
+    if (width === 1280 && process.env.PICTURES) await page.getByTestId('blockers-summary').screenshot({ path: `${process.env.PICTURES}/blockers.png` })
   }
+  await expect(page.getByTestId('blockers-others')).toHaveText(/^2 with 2 other owners, most with .+ \(1\), and 1 without an owner$/)
   // Answered, never written up, closed: no "0 left open".
   const { points } = await (await page.request.get(`/api/sessions/${stops}/desk`)).json()
   await post(page, `/api/sessions/${stops}/points/Q-1/choose`, { option: 'A', hash: points[0].content_hash })

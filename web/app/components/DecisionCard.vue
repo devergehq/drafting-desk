@@ -3,6 +3,7 @@ import { confirmPlan } from '~/utils/decisions'
 import { isLive } from '~/utils/desk'
 import { plainText } from '~/utils/markdown'
 import { isCrossArea, KIND_LABEL } from '~/utils/project'
+import { shownHash } from '~/utils/shown'
 import type { Decision } from '~/utils/types'
 
 const props = defineProps<{ decision: Decision }>()
@@ -17,7 +18,7 @@ const resolves = computed(() => s.desk.value?.points.find(p => p.resolved_by ===
 </script>
 
 <template>
-  <article v-shows="readOf(s.slug.value, [{ ref: decision.ref, hash: decision.content_hash }])" class="decision panel" :data-ref="decision.ref" :class="{ gone: !isLive(decision.status) }">
+  <article v-shows="readOf(s.slug.value, [{ ref: decision.ref, hash: shownHash(decision) }])" class="decision panel" :data-ref="decision.ref" :class="{ gone: !isLive(decision.status) }">
     <header>
       <h3>
         <span class="mono ref">{{ decision.ref }}</span>

@@ -1,6 +1,7 @@
 import { seenIn } from '~/utils/changes'
 import type { Change } from '~/utils/changes'
-import { Shown } from '~/utils/shown'
+import { isWaiting } from '~/utils/desk'
+import { Shown, shownHash } from '~/utils/shown'
 import type { Read, Then } from '~/utils/shown'
 import type { Desk, Package, Point, ProjectQuestion, Requirement } from '~/utils/types'
 
@@ -42,7 +43,7 @@ export function knowNow(slug: string, p: Package, d?: Desk, label = (r: Requirem
   const id = (ref: string) => `${slug}/${ref}`
   shown.know([
     ...p.requirements.map(r => ({ id: id(r.ref), label: label(r), hash: r.content_hash })),
-    ...[...p.sheets, ...p.decisions].map(i => ({ id: id(i.ref), label: i.ref, hash: i.content_hash, rests: i.links.map(l => id(l.requirement)) })),
+    ...[...p.sheets, ...p.decisions].map(i => ({ id: id(i.ref), label: i.ref, hash: shownHash(i), waits: isWaiting(i.status), rests: i.links.map(l => id(l.requirement)) })),
     ...(d?.points ?? []).map(q => ({ id: id(q.ref), label: q.ref, hash: q.content_hash })),
   ])
 }

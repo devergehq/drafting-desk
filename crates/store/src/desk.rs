@@ -827,6 +827,20 @@ pub(crate) fn mark_other_choices(
             }
         }
     }
+    for d in decisions.iter_mut().filter(|d| !d.other_choice.is_empty()) {
+        let mut parts = Vec::new();
+        for o in &d.other_choice {
+            let decides = o.decides.as_deref();
+            let named = if decides.is_some() { "yes" } else { "no" };
+            parts.extend([
+                o.point.as_str(),
+                &o.chose,
+                named,
+                decides.unwrap_or_default(),
+            ]);
+        }
+        d.noted_hash = Some(format!("{}+{}", d.content_hash, hash_fields(&parts)));
+    }
     Ok(())
 }
 
@@ -1496,7 +1510,7 @@ impl Store {
                     .iter()
                     .find(|d| d.reference == wanted)
                     .ok_or_else(|| StoreError::NotFound(format!("decision {wanted}")))?;
-                if d.content_hash != hash {
+                if !d.is_as_shown(&hash) {
                     return Err(StoreError::Changed(wanted));
                 }
                 if !matches!(d.status, Status::Proposed | Status::NeedsReconfirm) {

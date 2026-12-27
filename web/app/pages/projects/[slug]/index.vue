@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { plainText } from '~/utils/markdown'
 import { inboxLink, leftOpen } from '~/utils/project'
-import { areaOrder, areaState, blockers, forYou, openIn, openWords, whatRests, waitingByArea, isAgentConflict, currentStage, duration, itemTotals, journey, nextAction, PASS_LABEL, PASSES, passCounts, readingMinutes } from '~/utils/projectView'
+import { areaOrder, areaState, blockers, forYou, openIn, openWords, mineLine, othersLine, whatRests, waitingByArea, currentStage, duration, itemTotals, journey, nextAction, PASS_LABEL, PASSES, passCounts, readingMinutes } from '~/utils/projectView'
 import type { PassCounts } from '~/utils/projectView'
 import { linearTotals, readAt } from '~/utils/linear'
 import type { LinearMirror, ProjectArea } from '~/utils/types'
@@ -167,8 +167,8 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
           <section class="panel card" data-test="blockers-summary">
             <h2>Blockers</h2>
             <ul class="facts">
-              <li><b>{{ b?.mine.length ?? 0 }}</b> project questions only you can answer<template v-if="b?.mine.length">, the first {{ b.mine.filter(isAgentConflict).length }} raised by the area agents</template></li>
-              <li><b>{{ b?.othersTotal ?? 0 }}</b> with {{ b?.others.length ?? 0 }} other owner{{ b?.others.length === 1 ? '' : 's' }}<template v-if="b?.others[0]">, most with {{ b.others[0].owner }} ({{ b.others[0].questions.length }})</template></li>
+              <li v-if="b" data-test="blockers-mine"><b>{{ b.mine.length }}</b> {{ mineLine(b) }}</li>
+              <li v-if="b" data-test="blockers-others"><b>{{ othersLine(b).count }}</b> {{ plainText(othersLine(b).text) }}</li>
               <li><b>{{ v.check.stale_refs.length }}</b> stale ref{{ v.check.stale_refs.length === 1 ? '' : 's' }} for the agents to repoint</li>
               <li v-if="v.areas.some(a => a.hold_reason)"><b>{{ v.areas.filter(a => a.hold_reason).length }}</b> area held outside the project</li>
             </ul>

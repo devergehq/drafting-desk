@@ -5,6 +5,7 @@ import { asksEdit, asksHere, asksOut, changeOn } from './changes'
 import { canConfirm, isWaiting, needsYou } from './desk'
 import { plainText } from './markdown'
 import { shortDate, sheetSection } from './review'
+import { shownHash } from './shown'
 import { liveSuccessor, NOT_WHY } from './trail'
 import type { Decision, Desk, Package, Point, ReconfirmCause, Sheet } from './types'
 
@@ -177,7 +178,7 @@ export function confirmPlan(p: Package, l: Listed): { label: string, items: { re
   const { waitingOn } = canConfirm(p, l.item)
   const reqs = waitingOn.map(r => p.requirements.find(x => x.ref === r)!).filter(r => isWaiting(r.status))
   if (reqs.length !== waitingOn.length) return null
-  const items = [...reqs.map(r => ({ ref: r.ref, hash: r.content_hash })), { ref: l.item.ref, hash: l.item.content_hash }]
+  const items = [...reqs.map(r => ({ ref: r.ref, hash: r.content_hash })), { ref: l.item.ref, hash: shownHash(l.item) }]
   const label = reqs.length ? `Confirm ${reqs.map(r => r.ref).join(', ')}, then ${l.item.ref}` : `Confirm ${l.item.ref}`
   return { label, items }
 }

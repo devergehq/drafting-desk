@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { anchorHeadings, areaOrder, areaState, blockers, draftLine, fileOpen, docLink, chaseText, currentStage, duration, fileTitle, gate, isAgentConflict, isMine, journey, leadOwner, nextAction, openIn, openWords, passCounts, passOf, readingMinutes, reviewItems, sendBackBody, staleByTarget, whatRests } from '../app/utils/projectView'
+import { anchorHeadings, areaOrder, areaState, blockers, draftLine, fileOpen, docLink, chaseText, currentStage, duration, fileTitle, gate, isAgentConflict, isMine, journey, leadOwner, mineLine, nextAction, openIn, openWords, othersLine, passCounts, passOf, readingMinutes, reviewItems, sendBackBody, staleByTarget, whatRests } from '../app/utils/projectView'
 import type { Package, PreviewFile, ProjectArea, ProjectCheck, ProjectQuestion, ProjectRequirement, ProjectView } from '../app/utils/types'
 
 const cov = { total: 0, covered: 0, gaps: [], proposed: 0, needs_reconfirm: 0 }
@@ -226,6 +226,21 @@ describe('journey', () => {
 })
 
 describe('blockers', () => {
+  it('says what waits for you, and names the area agents only when they raised some', () => {
+    const line = (...refs: string[]) => mineLine(blockers(refs.map(r => q(r, 'Nora Fields')), 'Nora Fields'))
+    expect(line()).toBe('project questions only you can answer')
+    expect(line('Q1')).toBe('project question only you can answer')
+    expect(line('Q1', 'STOPS-Q1')).toBe('project questions only you can answer, the first 1 raised by the area agents')
+  })
+
+  it('says what waits for others, and never takes nobody for an owner', () => {
+    const line = (...owners: string[]) => { const { count, text } = othersLine(blockers(owners.map((o, i) => q(`Q${i}`, o)), 'Nora Fields')); return `${count} ${text}` }
+    expect(line('Theo Marsh')).toBe('1 with 1 other owner, most with Theo Marsh (1)')
+    expect(line('Theo Marsh', 'Theo Marsh', "Ada O'Byrne")).toBe('3 with 2 other owners, most with Theo Marsh (2)')
+    expect(line('', '')).toBe('2 without an owner')
+    expect(line('', '', 'Theo Marsh')).toBe('1 with 1 other owner, most with Theo Marsh (1), and 2 without an owner')
+    expect(line()).toBe('0 with 0 other owners')
+  })
   it('reads the lead owner before any with, via, bracket or list', () => {
     expect(leadOwner('Nora Fields with Legal')).toBe('Nora Fields')
     expect(leadOwner('Nora Fields (Ines Holt\'s call)')).toBe('Nora Fields')

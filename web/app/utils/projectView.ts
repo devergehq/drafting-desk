@@ -9,6 +9,7 @@ import { changeOn } from './changes'
 import type { Change } from './changes'
 import { canConfirm, needsYou } from './desk'
 import { isOpenQuestion, leftOpen } from './project'
+import { shownHash } from './shown'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
@@ -194,6 +195,22 @@ function questionsFor(others: Blockers['others'], total: number): string {
   if (!people.length) return `${plural(total, 'project question')} without an owner`
   const who = people.length === 1 ? people[0]!.owner : `${people.length} people`
   return `${plural(total - nobody, 'project question')} for ${who}${nobody ? `, ${nobody} without an owner` : ''}`
+}
+
+/** The Blockers card on what waits for you, after its number. */
+export function mineLine({ mine }: Pick<Blockers, 'mine'>): string {
+  const agents = mine.filter(isAgentConflict).length
+  return `project question${mine.length === 1 ? '' : 's'} only you can answer${agents ? `, the first ${agents} raised by the area agents` : ''}`
+}
+
+/** The Blockers card on what waits for others, its number apart: "3" and "with 2 other owners,
+ *  most with Theo Marsh (2), and 1 without an owner". Nobody is not an owner. */
+export function othersLine({ others, othersTotal }: Pick<Blockers, 'others' | 'othersTotal'>): { count: number, text: string } {
+  const nobody = others.find(o => o.owner === NO_OWNER)?.questions.length ?? 0
+  const people = others.filter(o => o.owner !== NO_OWNER)
+  if (nobody && !people.length) return { count: nobody, text: 'without an owner' }
+  const most = people[0] ? `, most with ${people[0].owner} (${people[0].questions.length})` : ''
+  return { count: othersTotal - nobody, text: `with ${plural(people.length, 'other owner')}${most}${nobody ? `, and ${nobody} without an owner` : ''}` }
 }
 
 export interface Rest { title: string, why: string, to: 'blockers' | 'document', /** Whether something in it waits on you. */ yours: boolean }
@@ -420,7 +437,7 @@ export function reviewItems(p: Package, v: Pick<ProjectView, 'requirements' | 'q
     out.push({ kind: 'requirement', ref: r.ref, hash: r.content_hash, status: r.status, pass: passOf('requirement', meta, v.questions)!, blocks: blocks.get(r.ref) ?? 0, label: r.key ?? r.ref, title: r.text, item: r, meta })
   }
   for (const d of p.decisions.filter(needsYou)) {
-    out.push({ kind: 'decision', ref: d.ref, hash: d.content_hash, status: d.status, pass: 'rules', blocks: blocks.get(d.ref) ?? 0, label: d.alias ?? d.ref, title: d.title, item: d })
+    out.push({ kind: 'decision', ref: d.ref, hash: shownHash(d), status: d.status, pass: 'rules', blocks: blocks.get(d.ref) ?? 0, label: d.alias ?? d.ref, title: d.title, item: d })
   }
   for (const s of p.sheets.filter(needsYou)) {
     out.push({ kind: 'sheet', ref: s.ref, hash: s.content_hash, status: s.status, pass: 'sheets', blocks: blocks.get(s.ref) ?? 0, label: s.alias ?? s.ref, title: s.title, item: s })

@@ -2,12 +2,14 @@
 import type { Sent } from '~/components/EditsList.vue'
 import { agreedText, answeredText, asksEdit, editChangedText, notByKey, refList, refusedFor, waitingEdits } from '~/utils/changes'
 import type { Change } from '~/utils/changes'
+import { isWaiting } from '~/utils/desk'
 import { plainText } from '~/utils/markdown'
 import { inboxLink, isOpenQuestion, KIND_LABEL, leftOpen, safeUrl } from '~/utils/project'
 import { answeredBy, areaOrder, areaState, openIn, openWords, waitingByArea, checksFor, PASSES, reviewItems, sectionFor, sendBackBody, waitingOn } from '~/utils/projectView'
 import type { Pass, ReviewItem } from '~/utils/projectView'
 import type { LinearSource } from '~/utils/linear'
 import type { Had } from '~/utils/once'
+import { contentOf, sameAsShown } from '~/utils/shown'
 import type { Read } from '~/utils/shown'
 import type { LinearMirror, Package } from '~/utils/types'
 
@@ -266,7 +268,7 @@ watch([unsentForm, () => current.value?.hash], ([form, hash]) => {
   if (form === 'none') { if (readAs.value) readAs.value = '' }
   else if (!readAs.value && hash) readAs.value = hash
 }, { flush: 'sync' })
-const changedSince = computed(() => !!readAs.value && !!current.value && readAs.value !== current.value.hash)
+const changedSince = computed(() => !!readAs.value && !!current.value && !sameAsShown(readAs.value, current.value.hash, isWaiting(current.value.status)))
 const unsentOn = (ref: string) => !!area.value && typed(area.value.slug, ref).length > 0
 useUnsent(() => (mode.value === 'back' && !!note.value.trim()) || (mode.value === 'ask' && ASK.some(w => drafts.has(keyFor(w)))))
 const noteEl = ref<HTMLTextAreaElement | null>(null)
@@ -407,7 +409,7 @@ async function confirmBatch() {
   // The answer can be lost and the desk have them all the same: read again, they are confirmed.
   const p = pkg.value
   const confirmed = new Set([...p?.requirements ?? [], ...p?.sheets ?? [], ...p?.decisions ?? []].filter(x => x.status === 'confirmed').map(x => `${x.ref} ${x.content_hash}`))
-  const has = (i: ReviewItem) => confirmed.has(`${i.ref} ${i.hash}`)
+  const has = (i: ReviewItem) => confirmed.has(`${i.ref} ${contentOf(i.hash)}`)
   if (!ok && pressed.every(has)) status.value = { ok: true, text: pressed.length === 1 ? `Confirmed ${pressed[0]!.label}.` : `All ${pressed.length} are confirmed.` }
   const differs = ok ? [] : these.filter(i => !has(i) && now.get(i.ref)?.hash !== i.hash)
   if (!differs.length) return void (batchOpen.value = false)
