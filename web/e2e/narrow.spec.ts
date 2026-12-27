@@ -204,3 +204,47 @@ test('in one column the list of sections scrolls away with the page', async ({ b
   await expect(list).not.toBeInViewport()
   await page.context().close()
 })
+
+/** A page of the workbook that is much longer than the window. */
+async function long(page: Page, title: string) {
+  const slug = session(title)
+  agent('req', 'add', '--session', slug, '--kind', 'criterion', '--origin', 'ticket', '--text', 'Every stop has a roof')
+  for (const n of [1, 2, 3, 4, 5, 6]) agent('point', 'add', '--session', slug, '--section', 'backend', '--label', `${n}`, '--title', `Roof ${n}`, '--question', 'Which roof?', '--option', 'A: Glass', '--option', 'B: Steel', '--req', 'R-1')
+  await page.goto(`/sessions/${slug}?view=workbook&section=backend`)
+  await expect(page.locator('[data-open-point="Q-6"]')).toBeVisible()
+}
+const top = async (page: Page, id: string) => Math.round((await page.getByTestId(id).boundingBox())!.y)
+
+test('the panel of the agent stays while the page scrolls, and can be made wider there (DEV-1923)', async ({ browser }) => {
+  const page = await developerPage(browser)
+  await page.setViewportSize({ width: 1280, height: 600 })
+  await long(page, 'Long page')
+  const before = await top(page, 'agent-panel')
+  for (const y of [300, 100_000]) {
+    await page.evaluate(y => window.scrollTo(0, y), y)
+    expect(await page.evaluate(() => window.scrollY), 'the page is long enough').toBeGreaterThanOrEqual(300)
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/scrolled-${y}.png` })
+    await expect.poll(() => top(page, 'agent-panel'), `scrolled to ${y}`).toBe(before)
+    await expect(page.getByTestId('composer')).toBeInViewport({ ratio: 1 })
+  }
+  // The handle on its left edge, half way down the window, and the label that goes with it.
+  const box = (await page.getByTestId('agent-panel').boundingBox())!
+  await page.mouse.move(box.x - 7, 300)
+  await page.mouse.down()
+  await page.mouse.move(box.x - 67, 300, { steps: 4 })
+  await expect(page.getByTestId('width-readout')).toBeInViewport({ ratio: 1 })
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/wider.png` })
+  await page.mouse.up()
+  expect((await page.getByTestId('agent-panel').boundingBox())!.width).toBeGreaterThan(box.width + 40)
+  await page.context().close()
+})
+
+test('in one column the panel of the agent scrolls with the page', async ({ browser }) => {
+  const page = await developerPage(browser)
+  await page.setViewportSize({ width: 768, height: 600 })
+  await long(page, 'One column')
+  const before = await top(page, 'agent-panel')
+  await page.evaluate(() => window.scrollTo(0, 300))
+  expect(await top(page, 'agent-panel')).toBe(before - 300)
+  await page.context().close()
+})
