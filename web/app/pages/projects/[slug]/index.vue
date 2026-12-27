@@ -131,6 +131,7 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
                     <td class="num">{{ a.links_in ?? '—' }}</td>
                     <td class="num" data-test="open-questions">{{ a.open_questions ?? 0 }}</td>
                     <td>
+                      <div class="tags">
                       <span v-if="stateOf(a) === 'held'" class="tag held" :title="a.hold_reason ?? ''">held</span>
                       <span v-else-if="stateOf(a) === 'done'" class="tag ok">confirmed</span>
                       <span v-else-if="stateOf(a) === 'quiet' && !allConfirmed(a) && !a.answered_points" class="tag" title="Not finished, but nothing here waits on you: it is empty, or its agent is still writing">with its agent</span>
@@ -138,6 +139,7 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
                       <span v-else-if="stateOf(a) === 'todo' && counts?.byArea.get(a.area)" class="tag">to review</span>
                       <span v-for="o in open.get(a.area)" :key="o.text" class="tag" :class="{ open: o.who === 'you' }" :data-test="`open-${o.who}`">{{ plainText(o.text) }}</span>
                       <span v-if="a.left_open" class="tag" data-test="left-open">{{ leftOpen(a.left_open) }}</span>
+                      </div>
                     </td>
                   </tr>
                 </tbody>
@@ -223,7 +225,9 @@ table { width: 100%; border-collapse: collapse; font-size: 13.5px }
 th, td { text-align: left; padding: 8px 10px; border-top: 1px solid var(--line); vertical-align: middle }
 th { font-weight: 500; color: var(--faint); font-size: 12px }
 .num { text-align: right; font-variant-numeric: tabular-nums }
-td .tag + .tag { margin-left: 5px }
+.tags { display: flex; flex-wrap: wrap; gap: 4px 5px }
+/* A long name breaks inside its tag rather than widening the table past its panel. */
+.tags .tag { white-space: normal; overflow-wrap: anywhere }
 tr.held td { color: var(--muted) }
 tr.done td { opacity: .75 }
 .sub { display: block; font-size: 11.5px }

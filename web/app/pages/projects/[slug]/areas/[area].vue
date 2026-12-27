@@ -472,6 +472,15 @@ const stateOf = (a: Parameters<typeof areaState>[0]) => areaState(a, waiting.val
 const still = computed(() => area.value && v.value ? openIn(area.value, v.value, desk.developerName.value) : null)
 const asked = computed(() => still.value?.asked ?? [])
 const openText = computed(() => still.value ? openWords(still.value).map(o => plainText(o.text)).join(' · ') : '')
+const countLine = computed(() => {
+  const a = area.value!
+  return [
+    a.items && `${a.items.confirmed} of ${a.items.total} confirmed`,
+    closed.value ? a.left_open && leftOpen(a.left_open) : `${items.value.length} ${openText.value ? 'to confirm' : 'wait on you'}`,
+    openText.value,
+    confirmedHere.value && `${confirmedHere.value} confirmed this visit`,
+  ].filter(Boolean).join(' · ')
+})
 /** The next area with something waiting on you, after this one. */
 const nextArea = computed(() => strip.value.find(a => a.area !== areaKey.value && stateOf(a) === 'todo') ?? null)
 </script>
@@ -490,7 +499,7 @@ const nextArea = computed(() => strip.value.find(a => a.area !== areaKey.value &
           <h1>{{ plainText(area.title) }}</h1>
         </div>
         <p class="faint" data-test="review-count">
-          <template v-if="area.items">{{ area.items.confirmed }} of {{ area.items.total }} confirmed · </template><template v-if="closed">{{ leftOpen(area.left_open!) }}</template><template v-else>{{ items.length }} {{ openText ? 'to confirm' : 'wait on you' }}</template><template v-if="openText"> · {{ openText }}</template><template v-if="confirmedHere"> · {{ confirmedHere }} confirmed this visit</template>
+          {{ countLine }}
           · <NuxtLink :to="`/sessions/${area.slug}`" class="alink">open the area's session</NuxtLink>
         </p>
       </section>

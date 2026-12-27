@@ -14,10 +14,10 @@ const post = async (page: Page, path: string, data: object) => {
 const picture = (page: Page, name: string) => process.env.PICTURES ? page.screenshot({ path: `${process.env.PICTURES}/${name}.png` }) : null
 
 /** Two areas. In `stops` all is confirmed but one question, and it is closed. In `timetables` a requirement waits. */
-async function project(page: Page, slug: string, title: string) {
+async function project(page: Page, slug: string, title: string, held: string[] = []) {
   agent('project', 'new', slug, '--title', title, '--spec', 'Sample spec', '--scope', 'The sample only.')
-  const area = (name: string, title: string) => json('session', 'new', '--title', title, '--project', slug, '--area', name, '--source-text', 'x').slug as string
-  const [stops, timetables] = [area('stops', 'Stops and opening hours'), area('timetables', 'Timetables and seasons')]
+  const area = (name: string, title: string, ...more: string[]) => json('session', 'new', '--title', title, '--project', slug, '--area', name, '--source-text', 'x', ...more).slug as string
+  const [stops, timetables] = [area('stops', 'Stops and opening hours', ...held), area('timetables', 'Timetables and seasons')]
   agent('req', 'add', '--session', stops, '--kind', 'criterion', '--origin', 'ticket', '--text', 'Every stop has a roof.')
   agent('req', 'add', '--session', timetables, '--kind', 'criterion', '--origin', 'ticket', '--text', 'Every line has one table.')
   agent('point', 'add', '--session', stops, '--section', 'backend', '--label', '1', '--title', 'Roof', '--question', 'Which roof?', '--option', 'A: Glass', '--option', 'B: Steel', '--req', 'R-1')
@@ -342,5 +342,43 @@ test('the list of files never lies over the export gate or under the top bar (DE
     })
     expect.soft(covered, `${width}x${height}`).toEqual([])
   }
+  await page.context().close()
+})
+
+test('what is open in a held or closed area is named too, and the table of areas stays inside its panel (DEV-1951)', async ({ browser }) => {
+  const page = await developerPage(browser)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const name = 'closed-held'
+  const { stops, timetables } = await project(page, name, 'Ninth Tram Timetable', ['--hold', 'Waits on the depot'])
+  const next = page.getByTestId('next-action')
+  const hash = async (slug: string) => (await (await page.request.get(`/api/sessions/${slug}`)).json()).requirements[0].content_hash
+  await post(page, `/api/sessions/${timetables}/confirm`, { items: [{ ref: 'R-1', hash: await hash(timetables) }] })
+  // Closed with a question left open, and held as well.
+  await page.goto(`/projects/${name}`)
+  await expect(next).toContainText('1 closed area with something left open')
+  // Open again, still held: a question there, and one of the project.
+  await post(page, `/api/sessions/${stops}/reopen`, {})
+  agent('question', 'add', 'STOPS-Q1', '--project', name, '--question', 'Also at night?', '--owner', 'e2e-developer', '--state', 'raised')
+  await page.goto(`/projects/${name}`)
+  await expect(next).toContainText('1 project question for you')
+  await expect(next).toContainText('What else waits on you is in 1 held area: stops.')
+  await picture(page, 'held')
+  // Every kind of tag at once, and a long name.
+  agent('req', 'add', '--session', timetables, '--kind', 'criterion', '--origin', 'ticket', '--text', 'A night line has a letter.', '--key', 'TRM:FR-T01', '--spec-kind', 'fr')
+  for (const [n, owner] of ['Theo Marsh', "Ada O'Byrne-Featherstonehaugh", '', 'e2e-developer'].entries()) agent('question', 'add', `TIMETABLES-Q${n + 1}`, '--project', name, '--question', 'Which one?', '--owner', owner, '--state', 'raised', '--key', 'TRM:FR-T01')
+  for (const width of [1440, 1280, 1100, 900]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto(`/projects/${name}`)
+    await expect(page.getByTestId('area-map').locator('[data-area="timetables"]')).toContainText('without an owner')
+    const hidden = await page.getByTestId('area-map').locator('.scroll-x').evaluate(e => e.scrollWidth - e.clientWidth)
+    expect.soft(hidden, `hidden at ${width}`).toBeLessThanOrEqual(0)
+    if (width === 1100) await picture(page, 'narrow-table')
+  }
+  // Answered, never written up, closed: no "0 left open".
+  const { points } = await (await page.request.get(`/api/sessions/${stops}/desk`)).json()
+  await post(page, `/api/sessions/${stops}/points/Q-1/choose`, { option: 'A', hash: points[0].content_hash })
+  await post(page, `/api/sessions/${stops}/close`, { outcome: 'shipped', note: '' })
+  await page.goto(`/projects/${name}/areas/stops`)
+  await expect(page.getByTestId('review-count')).toContainText('1 of 1 confirmed · 1 answer with its agent · open')
   await page.context().close()
 })

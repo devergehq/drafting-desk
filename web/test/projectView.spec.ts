@@ -135,6 +135,17 @@ describe('area order and the next action', () => {
     const theo = q('Q1', 'Theo Marsh')
     expect(say([done], [q('Q2', 'Nora Fields'), theo])).toBe('1 project question for you')
     expect(say([area('b', { items: all, hold_reason: 'x' })], [], [ask('b')])).toBe('What waits on you is in 1 held area')
+    // Yours, and more in a held area: neither hides the other.
+    const both = whatRests({ areas: [area('b', { items: all, hold_reason: 'x' })], questions: [q('Q2', 'Nora Fields')], inbox: [ask('b')] }, 'Nora Fields')
+    expect(both).toMatchObject({ title: '1 project question for you', why: 'What else waits on you is in 1 held area: b.' })
+    // Held and closed.
+    expect(say([area('b', { items: all, hold_reason: 'x', left_open: 1 })], [])).toBe('1 closed area with something left open')
+    expect(say([area('b', { items: all, hold_reason: 'x', left_open: 0, answered_points: 1 })], [])).toBe('1 closed area with something left open')
+    expect(say([area('b', { items: all, hold_reason: 'x', answered_points: 1 })], [])).toBe('1 answer for the agent to write up')
+    // Nobody named.
+    expect(say([done], [q('Q5', '')])).toBe('1 project question without an owner')
+    expect(say([done], [theo, q('Q5', '')])).toBe('1 project question for Theo Marsh, 1 without an owner')
+    expect(openWords(openIn(area('a', { project_questions: ['Q5'] }), { inbox: [], questions: [q('Q5', '')] }, 'Nora Fields'))).toEqual([{ who: 'other', text: '1 question without an owner' }])
     expect(say([area('b', { items: all, left_open: 1 })], [theo])).toBe('1 closed area with something left open')
     expect(say([done], [theo])).toBe('1 project question for Theo Marsh')
     expect(say([done], [theo, q('Q3', "Ada O'Byrne")])).toBe('2 project questions for 2 people')

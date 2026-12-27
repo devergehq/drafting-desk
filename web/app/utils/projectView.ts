@@ -90,9 +90,12 @@ export function duration(minutes: number): string {
  *  with its agent, or a question of the project is open); left: closed with something open in it, so it is not done, and nobody can answer there. */
 export type AreaState = 'held' | 'done' | 'todo' | 'quiet' | 'left'
 
+/** Closed with something open in it: left for the developer, or answered and never written up. */
+const leftBehind = (a: Pick<ProjectArea, 'left_open' | 'answered_points'>): boolean => !!a.left_open || (a.left_open != null && !!a.answered_points)
+
 export function areaState(a: Pick<ProjectArea, 'area' | 'hold_reason' | 'items' | 'left_open' | 'answered_points' | 'open_questions'>, waiting?: Map<string, number>): AreaState {
   if (a.hold_reason) return 'held'
-  if (a.left_open || (a.left_open != null && a.answered_points)) return 'left'
+  if (leftBehind(a)) return 'left'
   // Before the items: a question can be open where all of them are confirmed.
   if (waiting?.get(a.area)) return 'todo'
   if (a.open_questions) return 'quiet'
@@ -124,7 +127,7 @@ export function openWords(o: OpenIn): { who: 'you' | 'other' | 'agent', text: st
   const yours = o.asked.length + o.mine.length
   return [
     ...yours ? [{ who: 'you' as const, text: forYou(yours) }] : [],
-    ...o.others.map(x => ({ who: 'other' as const, text: `${plural(x.questions.length, 'question')} for ${x.owner}` })),
+    ...o.others.map(x => ({ who: 'other' as const, text: `${plural(x.questions.length, 'question')} ${x.owner === NO_OWNER ? 'without an owner' : `for ${x.owner}`}` })),
     ...o.answered ? [{ who: 'agent' as const, text: `${plural(o.answered, 'answer')} with its agent` }] : [],
   ]
 }
@@ -184,22 +187,32 @@ export function nextAction(v: Pick<ProjectView, 'areas' | 'inbox' | 'requirement
   return { area: first, reason, pass, waiting, questions }
 }
 
+/** "2 project questions for Theo Marsh, 1 without an owner". */
+function questionsFor(others: Blockers['others'], total: number): string {
+  const nobody = others.find(o => o.owner === NO_OWNER)?.questions.length ?? 0
+  const people = others.filter(o => o.owner !== NO_OWNER)
+  if (!people.length) return `${plural(total, 'project question')} without an owner`
+  const who = people.length === 1 ? people[0]!.owner : `${people.length} people`
+  return `${plural(total - nobody, 'project question')} for ${who}${nobody ? `, ${nobody} without an owner` : ''}`
+}
+
 export interface Rest { title: string, why: string, to: 'blockers' | 'document' }
 
 /** What to say when no area has anything for you to do: what is open still, and who it waits for. */
 export function whatRests(v: Pick<ProjectView, 'areas' | 'inbox' | 'questions'>, me: string | null): Rest {
   const { mine, others, othersTotal } = blockers(v.questions, me)
-  if (mine.length) return { title: `${plural(mine.length, 'project question')} for you`, why: 'Nothing else waits on you in any area.', to: 'blockers' }
   const names = (of: ProjectArea[]) => of.map(a => a.area).join(', ')
   const waiting = waitingByArea(v.inbox)
   const held = v.areas.filter(a => a.hold_reason && waiting.get(a.area))
+  if (mine.length) return { title: `${plural(mine.length, 'project question')} for you`, why: held.length ? `What else waits on you is in ${plural(held.length, 'held area')}: ${names(held)}.` : 'Nothing else waits on you in any area.', to: 'blockers' }
   if (held.length) return { title: `What waits on you is in ${plural(held.length, 'held area')}`, why: `Held: ${names(held)}. Nothing else waits on you.`, to: 'document' }
   const total = (of: ProjectArea[], n: (a: ProjectArea) => number) => of.reduce((s, a) => s + n(a), 0)
   const agent = v.areas.filter(a => a.left_open == null && a.answered_points)
   if (agent.length) return { title: `${plural(total(agent, a => a.answered_points!), 'answer')} for the agent to write up`, why: `Nothing waits on you. The agent has your answer in ${names(agent)} and has not recorded the decision yet.`, to: 'document' }
-  const closed = v.areas.filter(a => areaState(a, waiting) === 'left')
+  // Also one that is held as well, which is all its state says.
+  const closed = v.areas.filter(leftBehind)
   if (closed.length) return { title: `${plural(closed.length, 'closed area')} with something left open`, why: `Nothing waits on you while ${names(closed)} ${closed.length === 1 ? 'is' : 'are'} closed. To settle what was left, reopen the session.`, to: 'document' }
-  if (othersTotal) return { title: `${plural(othersTotal, 'project question')} for ${others.length === 1 ? others[0]!.owner : `${others.length} people`}`, why: 'Nothing waits on you. An open project question does not stop the export.', to: 'blockers' }
+  if (othersTotal) return { title: questionsFor(others, othersTotal), why: 'Nothing waits on you. An open project question does not stop the export.', to: 'blockers' }
   return { title: 'Nothing waits on you in any area', why: 'Check the document and its gate, then export it from the CLI.', to: 'document' }
 }
 
@@ -270,10 +283,12 @@ export function currentStage(stages: Stage[]): StageKey | null {
 
 // ------------------------------------------------------------------ questions
 
+const NO_OWNER = 'No owner'
+
 /** The person who acts: the owner's lead name, before any "with", "via", bracket or list. */
 export function leadOwner(owner: string): string {
   const t = owner.trim()
-  if (!t) return 'No owner'
+  if (!t) return NO_OWNER
   return t.split(/\s+(?:with|via|and)\s+|\s*[(,;]/i)[0]!.trim() || t
 }
 
