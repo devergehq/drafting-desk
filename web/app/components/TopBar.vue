@@ -3,7 +3,7 @@
 // who you are, and About. In project mode, "Project › area" leads back up to the project.
 const props = defineProps<{ ticket?: string | null, title?: string, view?: 'board' | 'conversation' | 'workbook' | null, slug?: string | null, crumb?: { slug: string, project: string, area: string | null } | null }>()
 const emit = defineEmits<{ view: ['board' | 'conversation' | 'workbook'] }>()
-const { developer, known, signInHow } = useDesk()
+const { developer, signed, known, signInHow } = useDesk()
 // What stays in place below the bar starts at its height, and a narrow window gives it more rows.
 const bar = ref<HTMLElement | null>(null)
 const width = ref(Infinity)
@@ -55,6 +55,7 @@ const VIEWS = [['board', 'Board'], ['conversation', 'Conversation'], ['workbook'
     </nav>
     <span class="who" data-test="who">
       <span v-if="developer" class="tag ok" title="You can answer, accept and confirm">Signed in</span>
+      <SignOffWhy v-else-if="signed" short />
       <span v-else-if="known" class="tag" :title="`To answer and confirm, ${signInHow}`">Read-only</span>
     </span>
     <AboutPanel :slug="slug ?? null" />

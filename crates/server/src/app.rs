@@ -15,7 +15,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use drafting_desk_store::util::safe_mode;
-use drafting_desk_store::StoreError;
+use drafting_desk_store::{Mac, StoreError};
 use serde_json::Value;
 use tokio::sync::watch;
 
@@ -35,6 +35,8 @@ pub struct Started {
     /// An update is trying this version on a copy of the store, at the tool's own name.
     /// Nothing may ever be changed there.
     trial: bool,
+    /// This Mac, if it has the records of several.
+    mac: Option<Mac>,
     input: BufReader<Stdin>,
 }
 
@@ -114,6 +116,10 @@ pub fn start() -> Result<Option<Started>, String> {
     let changes = v["changes"]
         .as_bool()
         .ok_or("`changes` must be true or false")?;
+    let mac = match &v["mac"] {
+        Value::Null => None,
+        m => Some(Mac::read(m, "id", "name").map_err(|e| format!("`mac`: {e}"))?),
+    };
     let safe = safe_mode();
     may_be_called(name, safe, changes)?;
     if safe && hostname.is_some() {
@@ -140,6 +146,7 @@ pub fn start() -> Result<Option<Started>, String> {
         hostname,
         changes,
         trial: safe && name == TOOL,
+        mac,
         input,
     }))
 }
@@ -209,7 +216,12 @@ pub enum Failed {
 
 /// Serve until standard input ends or SIGTERM comes. Then take no new request, finish the
 /// one being answered for up to [`FINISH`], and close the store.
-pub fn serve(started: Started, db: PathBuf, developer: String) -> Result<(), Failed> {
+pub fn serve(
+    started: Started,
+    db: PathBuf,
+    developer: String,
+    mac_file: Option<PathBuf>,
+) -> Result<(), Failed> {
     let cfg = Config {
         db,
         port: started.port,
@@ -217,10 +229,12 @@ pub fn serve(started: Started, db: PathBuf, developer: String) -> Result<(), Fai
         // Not used: with the app there is no token until it asks for a link.
         token: String::new(),
         developer,
+        mac_file,
     };
     // Only in the build the browser tests use, which have no app to be given a link by.
     let tokens = crate::e2e_token().map(|value| Token { value, until: None });
-    let state = AppState::new(cfg, Some(started.own), tokens.into_iter().collect());
+    let tokens = tokens.into_iter().collect();
+    let state = AppState::new(cfg, Some(started.own), tokens, started.mac);
     let state = Arc::new(state.map_err(Failed::Store)?);
     state.changes.store(started.changes, Ordering::SeqCst);
 
@@ -374,9 +388,10 @@ mod tests {
             hostname: None,
             token: String::new(),
             developer: "developer".into(),
+            mac_file: None,
         };
         let own = format!("{TOOL}.localhost:{port}");
-        Arc::new(AppState::new(cfg, Some(own), Vec::new()).unwrap())
+        Arc::new(AppState::new(cfg, Some(own), Vec::new(), None).unwrap())
     }
 
     #[test]

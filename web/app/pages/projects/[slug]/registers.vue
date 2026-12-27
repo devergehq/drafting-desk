@@ -175,7 +175,7 @@ const rest = computed(() => whatRests(v.value!, developerName.value))
             <thead><tr><th>Ruling</th><th>Who</th><th>Date</th><th>Quote</th><th>Keys</th></tr></thead>
             <tbody>
               <tr v-for="r in v.rulings" :key="r.ref" :data-ruling="r.ref">
-                <td class="mono"><a v-if="safeUrl(r.url)" :href="safeUrl(r.url)!" target="_blank" rel="noopener noreferrer" class="alink">{{ r.ref }}</a><template v-else>{{ r.ref }}</template><span v-if="r.source" class="faint sub">{{ r.source }}</span></td>
+                <td class="mono"><a v-if="safeUrl(r.url)" :href="safeUrl(r.url)!" target="_blank" rel="noopener noreferrer" class="alink">{{ r.ref }}</a><template v-else>{{ r.ref }}</template><span v-if="r.source" class="faint sub">{{ r.source }}</span><WrittenBy :of="v.writers?.[`ruling ${r.ref}`]" /></td>
                 <td>{{ r.who }}</td>
                 <td class="num">{{ r.decided_on }}</td>
                 <td class="txt quote">“<InlineText :text="r.quote" />”</td>
@@ -196,7 +196,7 @@ const rest = computed(() => whatRests(v.value!, developerName.value))
                   <tr v-for="q in o.questions" :key="q.ref" :data-question="q.ref">
                     <td class="mono"><a v-if="safeUrl(q.url)" :href="safeUrl(q.url)!" target="_blank" rel="noopener noreferrer" class="alink">{{ q.ref }}</a><template v-else>{{ q.ref }}</template><span v-if="q.keys.length" class="faint sub">{{ q.keys.join(' ') }}</span></td>
                     <td><span class="tag" :class="isOpenQuestion(q.state) ? 'open' : q.state === 'answered' ? 'ok' : ''">{{ q.state === 'draft' ? 'not raised' : q.state }}</span></td>
-                    <td class="txt"><InlineText :text="q.question" /></td>
+                    <td class="txt"><InlineText :text="q.question" /> <WrittenBy :of="v.writers?.[`question ${q.ref}`]" /></td>
                     <td class="txt">
                       <template v-if="q.answer"><InlineText :text="q.answer" /><span class="faint sub">{{ [q.answered_by, q.answered_on, q.ruling ? `ruling ${q.ruling}` : null].filter(Boolean).join(' · ') }}</span></template>
                       <i v-else class="faint">Designed to the spec meanwhile</i>

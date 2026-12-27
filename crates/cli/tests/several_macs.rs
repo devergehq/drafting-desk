@@ -1,0 +1,655 @@
+//! Commands of agents on several Macs. The test plays Millryte, by the examples of the agreement
+//! between two Macs: a folder of its own for each call, with the files in it as contents, the
+//! caller in `MILLRYTE_CALLER`, and SIGTERM when nobody listens any more. What only the real one
+//! can show is the way there and back over the link.
+
+mod common;
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::Instant;
+
+use common::*;
+use drafting_desk_store::schema::version_at;
+use drafting_desk_store::{DeveloperMessage, Store};
+use serde_json::{json, Value};
+
+const TOWER: &str = "c01dc01dc01dc01dc01dc01dc01dc01dc01dc01dc01dc01dc01dc01dc01dc01d";
+const LAPTOP: &str = "3b6a3b6a3b6a3b6a3b6a3b6a3b6a3b6a3b6a3b6a3b6a3b6a3b6a3b6a3b6a3b6a";
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnot really a picture";
+
+fn mac_json(h: &Home, text: &str) {
+    std::fs::create_dir_all(h.path(".millryte")).unwrap();
+    std::fs::write(h.path(".millryte/mac.json"), text).unwrap();
+}
+
+fn has_the_records(h: &Home, id: &str, name: &str) {
+    let v = json!({"format": 1, "role": "records", "id": id, "name": name, "new_field": 7,
+        "macs": [{"id": LAPTOP, "name": "Laptop", "sign_off": false}]});
+    mac_json(h, &v.to_string());
+}
+
+/// The object for a call of this number from the laptop.
+fn caller(number: u32) -> Value {
+    json!({"format": 1, "mac": LAPTOP, "mac_name": "Laptop", "here": false, "project": "bakery",
+        "workspace": "9f2c1a7b", "session": "5f0e1d2c-0000-4000-8000-000000000001",
+        "agent": {"floor": null, "rulebook": null}, "sign_off": false,
+        "call": format!("{number:032x}"), "lost": []})
+}
+
+/// A call from the laptop, in a folder of its own that holds only what the agent sent.
+struct Call {
+    folder: PathBuf,
+    command: Command,
+}
+
+impl Call {
+    fn new(h: &Home, who: &Value, files: &[(&str, &[u8])], args: &[&str]) -> Call {
+        let folder = h.path(&format!("call-{}", who["call"].as_str().unwrap()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut command = h.desk();
+        for (name, body) in files {
+            std::fs::write(folder.join(name), body).unwrap();
+        }
+        let at = |a: &&str| a.replace("CALL", folder.to_str().unwrap());
+        command
+            .args(args.iter().map(at))
+            .current_dir(&folder)
+            .env("MILLRYTE_CALLER", who.to_string());
+        Call { folder, command }
+    }
+    fn run(mut self) -> (Output, PathBuf) {
+        (self.command.output().unwrap(), self.folder)
+    }
+}
+
+/// Run it for the laptop, and expect it to work.
+fn laptop(h: &Home, number: u32, files: &[(&str, &[u8])], args: &[&str]) -> Value {
+    let (o, folder) = Call::new(h, &caller(number), files, args).run();
+    // Millryte deletes what came in when the tool has ended.
+    std::fs::remove_dir_all(folder).unwrap();
+    said(&o)
+}
+
+fn said(o: &Output) -> Value {
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    serde_json::from_slice(&o.stdout).unwrap()
+}
+
+fn refused(o: &Output, code: i32, why: &str) {
+    let e = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(code), "{e}");
+    assert!(e.contains(why), "{e} does not say {why}");
+    assert!(o.stdout.is_empty());
+}
+
+fn write(h: &Home, body: &str) -> i64 {
+    let m = DeveloperMessage::Say {
+        section: "board".into(),
+        reference: None,
+        body: body.into(),
+    };
+    let mut s = Store::open(&h.db).unwrap();
+    s.developer_says(&h.slug, m).unwrap()
+}
+
+fn ids(v: &Value) -> Vec<i64> {
+    let all = v["messages"].as_array().unwrap();
+    all.iter().map(|m| m["id"].as_i64().unwrap()).collect()
+}
+
+#[test]
+fn a_mac_without_the_records_opens_no_store_and_makes_none() {
+    let h = Home::new();
+    let joined = json!({"format": 1, "role": "joined", "id": LAPTOP, "name": "Laptop",
+        "records": {"id": TOWER, "name": "Tower"}, "macs": []});
+    let mut no_records = joined.clone();
+    no_records.as_object_mut().unwrap().remove("records");
+    let before = std::fs::read(&h.db).unwrap();
+    for (text, why) in [
+        (joined.to_string(), "The records are on Tower"),
+        (no_records.to_string(), "cannot be used"),
+        ("{ half".into(), "cannot be used"),
+        (String::new(), "cannot be used"),
+        (r#"{"format":2,"role":"records"}"#.into(), "its format is 2"),
+        (
+            r#"{"format":1,"role":"new"}"#.into(),
+            "its role is not known",
+        ),
+        (r#"{"format":1,"role":"records"}"#.into(), "cannot be used"),
+    ] {
+        mac_json(&h, &text);
+        refused(
+            &h.desk().args(["session", "list"]).output().unwrap(),
+            78,
+            why,
+        );
+        let o = h
+            .desk()
+            .env_remove("DRAFTING_DESK_DB")
+            .args(["session", "list"])
+            .output();
+        refused(&o.unwrap(), 78, why);
+        assert!(
+            !h.path(".drafting-desk").exists(),
+            "it made a store: {text}"
+        );
+        let o = h
+            .desk()
+            .args(["serve", "--port", "0", "--no-open"])
+            .output();
+        refused(&o.unwrap(), 78, why);
+        // By its caller it is no other Mac's: the role of this one still counts.
+        let (o, _) = Call::new(&h, &caller(1), &[], &["session", "list"]).run();
+        refused(&o, 78, why);
+        let mut s = Served::start(&h, r#","changes":true"#);
+        assert_eq!(ended(&mut s.child, 10 * SEC).code(), Some(78));
+    }
+    assert_eq!(std::fs::read(&h.db).unwrap(), before);
+
+    // Checking an export opens no store, so it runs there. So does a copy in safe mode.
+    mac_json(&h, &joined.to_string());
+    let o = h
+        .desk()
+        .args(["verify", "."])
+        .current_dir(h.dir.path())
+        .output()
+        .unwrap();
+    assert_ne!(o.status.code(), Some(78));
+    said(
+        &h.desk()
+            .args(["session", "list"])
+            .env("MILLRYTE_SAFE_MODE", "1")
+            .output()
+            .unwrap(),
+    );
+}
+
+#[test]
+fn a_mac_json_that_leads_nowhere_is_not_taken_for_none() {
+    let h = Home::new();
+    std::fs::create_dir_all(h.path(".millryte")).unwrap();
+    std::os::unix::fs::symlink("gone", h.path(".millryte/mac.json")).unwrap();
+    refused(
+        &h.desk().args(["session", "list"]).output().unwrap(),
+        78,
+        "cannot be used",
+    );
+}
+
+#[test]
+fn a_caller_that_is_not_understood_is_refused_before_the_store_is_opened() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    let no_store = h.path("none.db");
+    let mut no_mac = caller(1);
+    no_mac.as_object_mut().unwrap().remove("mac");
+    for bad in ["", "{", "[]", r#"{"format":2}"#, &no_mac.to_string()] {
+        for args in [
+            &["session", "list"][..],
+            &["verify", "."],
+            &["serve", "--no-open"],
+        ] {
+            let mut c = h.desk();
+            c.env("MILLRYTE_CALLER", bad)
+                .env("DRAFTING_DESK_DB", &no_store);
+            refused(
+                &c.args(args).output().unwrap(),
+                78,
+                "MILLRYTE_CALLER cannot be used",
+            );
+        }
+    }
+    assert!(!no_store.exists());
+}
+
+#[test]
+fn the_object_says_who_it_is_and_the_folder_only_without_it() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    let folder = h.path(".allele/sessions/pantry/1a2b3c4d/deep");
+    std::fs::create_dir_all(&folder).unwrap();
+    let add = |c: &mut Command| {
+        c.args([
+            "entry",
+            "add",
+            "--session",
+            &h.slug,
+            "--section",
+            "backend",
+            "--text",
+            "x",
+        ])
+        .env("CLAUDE_CODE_SESSION_ID", "from-the-environment")
+        .current_dir(&folder);
+        said(&c.output().unwrap())["ref"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let without = add(&mut h.desk());
+    let with = add(h.desk().env("MILLRYTE_CALLER", caller(1).to_string()));
+    let mut person = caller(2);
+    for k in ["project", "workspace", "session"] {
+        person[k] = Value::Null;
+    }
+    let nobody = add(h.desk().env("MILLRYTE_CALLER", person.to_string()));
+    let v = said(
+        &h.desk()
+            .args(["session", "desk", &h.slug])
+            .output()
+            .unwrap(),
+    );
+    let w = &v["writers"];
+    assert_eq!(
+        w[&without],
+        json!({"mac": TOWER, "mac_name": "Tower", "project": "pantry", "workspace": "1a2b3c4d", "session": "from-the-environment"})
+    );
+    assert_eq!(
+        w[&with],
+        json!({"mac": LAPTOP, "mac_name": "Laptop", "project": "bakery", "workspace": "9f2c1a7b", "session": "5f0e1d2c-0000-4000-8000-000000000001"})
+    );
+    assert_eq!(w[&nobody], json!({"mac": LAPTOP, "mac_name": "Laptop"}));
+    // The session was made before there were several Macs.
+    assert_eq!(w["session"], json!({"mac": TOWER, "mac_name": "Tower"}));
+}
+
+/// Requirements, a question, a proposal, drawings, pictures and an export, all from the laptop.
+#[test]
+fn an_agent_on_another_mac_runs_a_whole_session() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    let new = laptop(
+        &h,
+        1,
+        &[("t.md", b"The ovens.")],
+        &[
+            "session",
+            "new",
+            "--title=Oven times",
+            "--source-file=CALL/t.md",
+        ],
+    );
+    let slug = new["slug"].as_str().unwrap().to_string();
+    let on = format!("--session={slug}");
+    let on = on.as_str();
+    laptop(
+        &h,
+        2,
+        &[],
+        &[
+            "req",
+            "add",
+            on,
+            "--kind=story",
+            "--origin=agent",
+            "--text=Bread at seven",
+        ],
+    );
+    laptop(
+        &h,
+        3,
+        &[],
+        &[
+            "point",
+            "add",
+            on,
+            "--section=backend",
+            "--title=Clock",
+            "--question=Which clock?",
+            "--option=A: Wall",
+            "--option=B: Oven",
+        ],
+    );
+    laptop(
+        &h,
+        4,
+        &[],
+        &[
+            "say",
+            on,
+            "--proposal=Two ovens",
+            "--",
+            "One is not enough.",
+        ],
+    );
+    laptop(
+        &h,
+        5,
+        &[
+            ("s.mmd", b"flowchart LR\n  a --> b"),
+            ("s.md", b"The way of a loaf."),
+        ],
+        &[
+            "sheet",
+            "add",
+            on,
+            "--kind=workflow",
+            "--title=Loaf",
+            "--mermaid-file=CALL/s.mmd",
+            "--body-file=CALL/s.md",
+            "--req=R-1",
+        ],
+    );
+    laptop(
+        &h,
+        6,
+        &[("f.png", PNG)],
+        &[
+            "figure",
+            "add",
+            on,
+            "--section=frontend",
+            "--title=Screen",
+            "--png=CALL/f.png",
+        ],
+    );
+    laptop(&h, 7, &[], &["activity", on, "--", "Drawing"]);
+
+    // The files are gone, and what was in them is there.
+    let s = Store::open(&h.db).unwrap();
+    assert_eq!(s.figure_png(&slug, "F-1").unwrap(), PNG);
+    let sheet = &s.package(&slug).unwrap().sheets[0];
+    assert_eq!(
+        (sheet.mermaid.as_str(), sheet.body.as_str()),
+        ("flowchart LR\n  a --> b", "The way of a loaf.")
+    );
+    let v = laptop(&h, 8, &[], &["session", "desk", "--", &slug]);
+    for r in ["session", "R-1", "Q-1", "S-1", "F-1", "M-1"] {
+        assert_eq!(v["writers"][r]["mac_name"], "Laptop", "{r}");
+        assert_eq!(v["writers"][r]["workspace"], "9f2c1a7b", "{r}");
+    }
+    assert_eq!(v["activity"]["said_by"]["mac_name"], "Laptop");
+
+    // An export comes out in the folder of the call, and in no other place.
+    for (n, repo) in [(9, &["--repo=CALL"][..]), (10, &[])] {
+        let mut args = vec!["export", on];
+        args.extend(repo);
+        let (o, folder) = Call::new(&h, &caller(n), &[], &args).run();
+        said(&o);
+        assert!(folder
+            .join("docs/desk")
+            .join(&slug)
+            .join("package.json")
+            .is_file());
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+    }
+}
+
+#[test]
+fn a_path_outside_the_folder_of_the_call_is_neither_read_nor_written() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    let secret = h.path("secret.md");
+    std::fs::write(&secret, PNG).unwrap();
+    std::fs::create_dir_all(h.path("elsewhere/area")).unwrap();
+    std::fs::write(h.path("elsewhere/area/linear-links.jsonl"), "{}").unwrap();
+    let at = |name: &str| h.path(name).display().to_string();
+    let s = format!("--session={}", h.slug);
+    let mut store = Store::open(&h.db).unwrap();
+    store.create_project("p", "P", "", "").unwrap();
+    let before = store.counts().unwrap();
+    let tries: Vec<Vec<String>> = vec![
+        vec![
+            "say".into(),
+            s.clone(),
+            format!("--body-file={}", at("secret.md")),
+        ],
+        vec!["say".into(), s.clone(), "--body-file=../secret.md".into()],
+        vec!["say".into(), s.clone(), "--body-file=link.md".into()],
+        vec![
+            "import".into(),
+            s.clone(),
+            format!("--file={}", at("secret.md")),
+        ],
+        vec![
+            "figure".into(),
+            "add".into(),
+            s.clone(),
+            "--section=frontend".into(),
+            "--title=x".into(),
+            format!("--png={}", at("secret.md")),
+        ],
+        vec![
+            "linear".into(),
+            "import".into(),
+            "--project=p".into(),
+            format!("--dir={}", at("elsewhere")),
+        ],
+        vec![
+            "linear".into(),
+            "refresh".into(),
+            "--project=p".into(),
+            format!("--file={}", at("secret.md")),
+        ],
+        vec![
+            "export".into(),
+            s.clone(),
+            format!("--repo={}", at("elsewhere")),
+        ],
+    ];
+    for (n, args) in tries.iter().enumerate() {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let call = Call::new(&h, &caller(n as u32), &[], &args);
+        std::os::unix::fs::symlink(&secret, call.folder.join("link.md")).unwrap();
+        refused(&call.run().0, 1, "outside the folder of this call");
+    }
+    assert_eq!(Store::open(&h.db).unwrap().counts().unwrap(), before);
+    assert!(!h.path("elsewhere/docs").exists());
+    // On this Mac itself a path is a path.
+    said(
+        &h.desk()
+            .args(["say", &s, "--body-file"])
+            .arg(h.path("elsewhere/area/linear-links.jsonl"))
+            .output()
+            .unwrap(),
+    );
+}
+
+#[test]
+fn what_would_use_the_other_macs_folders_or_screen_is_refused() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    for args in [
+        &["linear", "refresh", "--project=p"][..],
+        &["linear", "refresh", "--project=p", "--out=CALL"],
+        &["serve", "--no-open"],
+    ] {
+        refused(
+            &Call::new(&h, &caller(1), &[], args).run().0,
+            1,
+            "nother Mac",
+        );
+    }
+    assert!(!h.path("linear").exists());
+}
+
+fn wait(h: &Home, who: &Value) -> Child {
+    let mut c = Call::new(
+        h,
+        who,
+        &[],
+        &["inbox", &format!("--session={}", h.slug), "--wait"],
+    )
+    .command;
+    spawn(c.stdout(Stdio::piped()).stderr(Stdio::piped()))
+}
+
+fn listeners(h: &Home) -> Vec<String> {
+    let a = Store::open(&h.db).unwrap().desk(&h.slug).unwrap().activity;
+    assert_eq!(a.listening, !a.listeners.is_empty());
+    a.listeners.into_iter().map(|w| w.mac_name).collect()
+}
+
+#[test]
+fn listening_is_shown_while_the_command_runs_and_no_longer() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    assert!(listeners(&h).is_empty());
+    let mut c = wait(&h, &caller(1));
+    assert!(soon(10 * SEC, || listeners(&h) == ["Laptop"]));
+    // Nobody listens there any more.
+    let start = Instant::now();
+    unsafe { libc::kill(c.id() as i32, libc::SIGTERM) };
+    assert_eq!(ended(&mut c, 5 * SEC).code(), Some(143));
+    assert!(
+        listeners(&h).is_empty(),
+        "still listening after {:?}",
+        start.elapsed()
+    );
+
+    // It ends by itself with a message, and then it does not listen either.
+    let c = wait(&h, &caller(2));
+    assert!(soon(10 * SEC, || listeners(&h) == ["Laptop"]));
+    let m = write(&h, "Good");
+    let o = c.wait_with_output().unwrap();
+    assert_eq!(ids(&said(&o)), [m]);
+    assert!(listeners(&h).is_empty());
+}
+
+#[test]
+fn a_command_that_waits_ends_in_time_also_while_the_store_is_busy() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    let mut c = wait(&h, &caller(1));
+    assert!(soon(10 * SEC, || listeners(&h) == ["Laptop"]));
+    let busy = h.raw();
+    busy.execute_batch("BEGIN IMMEDIATE").unwrap();
+    std::thread::sleep(SEC);
+    unsafe { libc::kill(c.id() as i32, libc::SIGTERM) };
+    ended(&mut c, 5 * SEC);
+}
+
+#[test]
+fn a_message_reaches_a_waiting_agent_once_and_again_only_if_it_was_lost() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    let c = wait(&h, &caller(1));
+    assert!(soon(10 * SEC, || listeners(&h) == ["Laptop"]));
+    let m = write(&h, "Good");
+    assert_eq!(ids(&said(&c.wait_with_output().unwrap())), [m]);
+    let session = format!("--session={}", h.slug);
+    let ask = |number: u32, lost: &[u32], args: &[&str]| {
+        let mut who = caller(number);
+        who["lost"] = lost.iter().map(|n| format!("{n:032x}")).collect();
+        let args = [&["inbox", &session][..], args].concat();
+        said(&Call::new(&h, &who, &[], &args).run().0)
+    };
+    // The first answer arrived.
+    assert!(ids(&ask(2, &[], &[])).is_empty());
+    // It did not: it comes again, also to one that waits, and then not a third time.
+    assert_eq!(ids(&ask(3, &[1], &["--wait"])), [m]);
+    let v = ask(4, &[1], &["--wait", "--timeout=2"]);
+    assert_eq!((ids(&v).len(), &v["timed_out"]), (0, &json!(true)));
+}
+
+#[test]
+fn an_agent_is_told_that_a_message_is_no_approval() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    let mut s = Store::open(&h.db).unwrap();
+    let who = drafting_desk_store::Caller::read(&caller(1).to_string()).unwrap();
+    s.work_for(Some(&who), true).unwrap();
+    let m = DeveloperMessage::Say {
+        section: "board".into(),
+        reference: None,
+        body: "Yes, do it".into(),
+    };
+    s.developer_says(&h.slug, m).unwrap();
+    let v = said(
+        &h.desk()
+            .args(["inbox", "--session", &h.slug])
+            .output()
+            .unwrap(),
+    );
+    let m = &v["messages"][0];
+    assert_eq!(
+        (&m["mac_name"], &m["approval"]),
+        (&json!("Laptop"), &json!(false))
+    );
+    assert!(m["next"].as_str().unwrap().contains("no approval"), "{m}");
+}
+
+#[test]
+fn a_page_server_notes_the_mac_of_the_old_rows_before_anybody_uses_it() {
+    let h = Home::new();
+    let shown = |more: &str| {
+        let mut s = Served::start(&h, &format!(r#","changes":true{more}"#));
+        let v = s.health();
+        s.child.stdin.take();
+        ended(&mut s.child, 10 * SEC);
+        v
+    };
+    let v = shown("");
+    assert!(v.get("old_rows_mac").is_none(), "{v}");
+    for (id, name) in [
+        (TOWER, "Tower"),
+        (LAPTOP, "Laptop"),
+        (&"e".repeat(64), "Third"),
+    ] {
+        has_the_records(&h, id, name);
+        let mac = json!({"id": id, "name": name});
+        assert_eq!(shown(&format!(r#","mac":{mac}"#))["old_rows_mac"], TOWER);
+        // One that is older than the start line's new field has `mac.json`.
+        assert_eq!(shown("")["old_rows_mac"], TOWER);
+    }
+    let v = said(
+        &h.desk()
+            .args(["session", "show", &h.slug])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(v["writers"]["session"]["mac_name"], "Tower");
+}
+
+#[test]
+fn a_start_line_with_a_mac_that_is_not_understood_is_refused() {
+    let h = Home::new();
+    let mut s = Served::start(&h, r#","changes":true,"mac":{"id":"short"}"#);
+    assert_eq!(ended(&mut s.child, 10 * SEC).code(), Some(64));
+}
+
+/// On a Mac that never joined another one, a command answers as it always did and notes nothing.
+#[test]
+fn without_a_mac_json_nothing_is_noted_whatever_the_folder_says() {
+    let h = Home::new();
+    let folder = h.path(".allele/sessions/pantry/1a2b3c4d");
+    std::fs::create_dir_all(&folder).unwrap();
+    let desk = |args: &[&str]| {
+        let mut c = h.desk();
+        c.args(args)
+            .current_dir(&folder)
+            .env("ALLELE_SESSION_ID", "x");
+        said(&c.output().unwrap())
+    };
+    desk(&["say", "--session", &h.slug, "Hello"]);
+    write(&h, "Good");
+    let v = desk(&["inbox", "--session", &h.slug, "--wait"]);
+    let keys: Vec<&String> = v["messages"][0].as_object().unwrap().keys().collect();
+    assert!(
+        !keys.iter().any(|k| *k == "mac_name" || *k == "approval"),
+        "{keys:?}"
+    );
+    for show in ["show", "desk"] {
+        assert!(desk(&["session", show, &h.slug]).get("writers").is_none());
+    }
+    for t in [
+        "macs",
+        "old_rows_mac",
+        "agents",
+        "written",
+        "reads_by_call",
+        "listeners",
+    ] {
+        let sql = format!("SELECT count(*) FROM {t}");
+        let n: i64 = h.raw().query_row(&sql, [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0, "{t}");
+    }
+    assert!(!Path::new(&h.path(".millryte")).exists());
+    assert_eq!(
+        version_at(&h.db).unwrap(),
+        Some(drafting_desk_store::schema::SCHEMA_VERSION)
+    );
+}

@@ -20,7 +20,7 @@ const slug = computed(() => String(route.params.slug))
 const areaKey = computed(() => String(route.params.area))
 const { view: v, error, load } = useProject(slug)
 const desk = useDesk()
-const { developer, signInHow } = desk
+const { developer, signed, noSignOff, signInHow } = desk
 
 const area = computed(() => v.value?.areas.find(a => a.area === areaKey.value) ?? null)
 const pkg = ref<Package | null>(null)
@@ -445,7 +445,7 @@ const shortcutNote = useShortcuts({
   k: none(() => step(-1)),
   c: confirmByKey,
   b: none(() => { if (developer.value && current.value) open('back') }),
-  q: none(() => { if (developer.value) open('ask') }),
+  q: none(() => { if (signed.value) open('ask') }),
 })
 function onEscape(e: KeyboardEvent) {
   if (e.key !== 'Escape') return
@@ -460,7 +460,7 @@ onUnmounted(() => window.removeEventListener('keydown', onEscape))
 /** Whether it is the reader's to confirm. While the page is busy the button stays on, and says so when pressed. */
 const confirmable = computed(() => !!current.value && items.value.some(i => i.ref === current.value!.ref) && !current.value.change && developer.value && !wait.value.length)
 const confirmReason = computed(() => {
-  if (!developer.value) return `Only you can confirm: ${signInHow.value}.`
+  if (!developer.value) return noSignOff.value ?? `Only you can confirm: ${signInHow.value}.`
   if (wait.value.length) return `Confirm ${wait.value.join(', ')} first: this satisfies ${wait.value.length === 1 ? 'it' : 'them'}.`
   return ''
 })
@@ -625,6 +625,7 @@ const nextArea = computed(() => strip.value.find(a => a.area !== areaKey.value &
             <div class="block"><h3>Satisfies and leans on</h3><ItemChips :links="current.item.links" :refs="current.item.refs" /></div>
           </template>
 
+          <WrittenBy :of="pkg?.writers?.[current.ref]" />
           <LinearCard v-if="mirror" class="linear" :mirror="mirror" :area="areaKey" :sources="linearSources" :rollup="current.kind === 'requirement'" />
         </article>
         <article v-else class="panel detail empty-detail">
@@ -652,7 +653,7 @@ const nextArea = computed(() => strip.value.find(a => a.area !== areaKey.value &
             <textarea id="sb-note" ref="noteEl" v-model="note" rows="4" data-test="send-back-note" />
             <button class="btn" :disabled="!note.trim()" :data-busy="busy || null" data-test="send-back-go" v-signs:send-back="current.ref" @click="sendBack">Send {{ current.label }} back</button>
           </div>
-          <button class="btn wide" data-test="raise" :disabled="!developer" @click="open('ask')">Raise a question <kbd>Q</kbd></button>
+          <button class="btn wide" data-test="raise" :disabled="!signed" @click="open('ask')">Raise a question <kbd>Q</kbd></button>
           <div v-if="mode === 'ask'" class="form">
             <label class="small" for="q-text">Question</label>
             <AskAgain v-if="asking" :busy="busy" @again="answer(true)" @once="answer(false)" />

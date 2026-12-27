@@ -30,6 +30,7 @@ async function write<T>(path: string, body: object): Promise<T> {
     return await call<T>(path, { method: 'POST', body: JSON.stringify(body) })
   }
   catch (e) {
+    if (!(e instanceof NoAnswer)) useSignIn().askAgain()
     if (e instanceof NoAnswer && e.kind === 'unreachable') throw new NoAnswer(`${e.message}. It may or may not be saved: check before you press again.`, e.kind)
     throw e
   }

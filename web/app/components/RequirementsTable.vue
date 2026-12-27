@@ -43,6 +43,7 @@ const review = ref<{ show: (at?: string) => void } | null>(null)
                 <InlineText :text="r.spec_text" />
               </details>
               <span v-if="r.intent" class="meta">Read by intent: <InlineText :text="r.intent" /></span>
+              <WrittenBy :of="s.pkg.value?.writers?.[r.ref]" />
             </td>
             <td class="muted where">
               <template v-for="(w, i) in c?.where ?? []" :key="w.ref">
@@ -58,6 +59,7 @@ const review = ref<{ show: (at?: string) => void } | null>(null)
                 <span class="tag" :class="criterionTone(c?.state ?? 'gap')">{{ CRITERION_LABEL[c?.state ?? 'gap'] }}</span>
                 <StatusPill :status="r.status" />
                 <button v-if="s.developer.value && needsYou(r)" class="linkish go" :data-review-at="r.ref" @click="review?.show(r.ref)">{{ asksOut(r) ? 'The agent asks to withdraw it: answer' : asksEdit(r) ? 'The agent wants to change it: answer' : 'Confirm' }} in Review and confirm →</button>
+                <SignOffWhy v-else-if="s.canWrite.value && needsYou(r)" short />
               </div>
             </td>
           </tr>

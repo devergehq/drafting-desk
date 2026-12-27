@@ -116,11 +116,12 @@ const more = (o: string) => { const s = new Set(expanded.value); s.add(o); expan
                   <td class="txt">
                     <span class="mono qref"><a v-if="safeUrl(q.url)" :href="safeUrl(q.url)!" target="_blank" rel="noopener noreferrer" class="alink">{{ q.ref }}</a><template v-else>{{ q.ref }}</template></span>
                     <InlineText :text="q.question" />
+                    <WrittenBy :of="v?.writers?.[`question ${q.ref}`]" />
                   </td>
                   <td><span class="tag" :class="isAgentConflict(q) ? 'agent' : ''">{{ isAgentConflict(q) ? 'area agent' : q.state === 'draft' ? 'not raised' : 'raised' }}</span></td>
                   <td class="num">{{ holds(q) }}</td>
                   <td class="mono small">{{ areasOf(q).join(' ') || '—' }}</td>
-                  <td><button v-if="developer" class="btn" :data-answer="q.ref" @click="toggled[keyOf(q)] = !isOpen(q)">Answer</button><span v-if="drafts.has(keyOf(q))" class="tag open" data-test="unsent">Not sent</span></td>
+                  <td><button v-if="developer" class="btn" :data-answer="q.ref" @click="toggled[keyOf(q)] = !isOpen(q)">Answer</button><SignOffWhy v-else short /><span v-if="drafts.has(keyOf(q))" class="tag open" data-test="unsent">Not sent</span></td>
                 </tr>
                 <tr v-if="isOpen(q)" class="answer-row">
                   <td colspan="5">

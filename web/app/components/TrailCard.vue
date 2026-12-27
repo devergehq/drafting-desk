@@ -82,6 +82,7 @@ async function sendBack() {
         <button class="btn small" :data-not-why="t.decision.ref" @click="toggled = !writing">That's not why</button>
         <span v-if="note.trim()" class="tag open" data-test="unsent">Not sent</span>
       </div>
+      <SignOffWhy v-else-if="s.canWrite.value" />
       <form v-if="writing" class="why" @submit.prevent="sendBack">
         <input :value="note" placeholder="What was the reason? (optional)" aria-label="Why you chose it" data-test="not-why-note" @input="write(($event.target as HTMLInputElement).value)">
         <button class="btn small" :disabled="!s.developer.value" :data-busy="s.busy.value || null" data-test="not-why-send" v-signs:not-why="{ items: readOf(s.slug.value, [{ ref: t.decision.ref, hash: shownHash(t.decision) }]) }">Send back</button>

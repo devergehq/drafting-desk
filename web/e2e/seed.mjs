@@ -10,13 +10,14 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { deflateSync } from 'node:zlib'
 
+import { env } from './env.mjs'
 import { seedProject } from './project.mjs'
 import { seedScale } from './scale.mjs'
 
 const bin = resolve(import.meta.dirname, '../../target/debug/drafting-desk')
 const dir = mkdtempSync(join(tmpdir(), 'drafting-desk-e2e-'))
 const db = join(dir, 'desk.db')
-const desk = (...args) => JSON.parse(execFileSync(bin, ['--db', db, ...args], { encoding: 'utf8' }))
+const desk = (...args) => JSON.parse(execFileSync(bin, ['--db', db, ...args], { encoding: 'utf8', env: env(dir) }))
 const file = (name, body) => { const p = join(dir, name); writeFileSync(p, body); return p }
 
 // ------------------------------------------------------------------ DEV-1290, as before

@@ -59,6 +59,7 @@ impl Home {
             "MILLRYTE_SWAPS",
             "MILLRYTE_SAFE_MODE",
             "MILLRYTE_HOME",
+            "MILLRYTE_CALLER",
         ] {
             c.env_remove(v);
         }

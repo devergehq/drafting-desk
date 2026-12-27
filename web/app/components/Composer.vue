@@ -83,20 +83,21 @@ function answer(again: boolean) {
 
 <template>
   <div ref="all" class="composer">
-    <AskAgain v-if="had && had.words === text && s.developer.value" :busy="s.busy.value" @again="answer(true)" @once="answer(false)" />
+    <AskAgain v-if="had && had.words === text && s.canWrite.value" :busy="s.busy.value" @again="answer(true)" @once="answer(false)" />
     <form class="box" @submit.prevent="send">
       <textarea
-        ref="box" v-model="text" rows="1" :placeholder="s.developer.value ? placeholder : s.closed.value ? 'Closed: reopen the session to write to the agent.' : `Read-only: ${signInHow} to write.`"
-        :disabled="!s.developer.value" data-test="composer" :aria-label="placeholder"
+        ref="box" v-model="text" rows="1" :placeholder="s.canWrite.value ? placeholder : s.closed.value ? 'Closed: reopen the session to write to the agent.' : `Read-only: ${signInHow} to write.`"
+        :disabled="!s.canWrite.value" data-test="composer" :aria-label="placeholder"
         :style="{ '--rows': COMPOSER_ROWS, '--room': textRoom === null ? undefined : `${textRoom}px` }"
         @keydown.enter.exact.prevent="go?.click()"
       />
       <button v-if="props.withNotYet === true" type="button" class="btn quiet" :disabled="!s.developer.value" :data-busy="s.busy.value || null" data-test="not-yet" v-signs:not-yet="`${section} ${refId}`" @click="s.notYet(section, refId ?? null)">Not yet</button>
-      <button ref="go" v-signs:send="`${section} ${refId}`" type="submit" class="send" :disabled="!s.developer.value || !text.trim()" :data-busy="s.busy.value || null" data-test="send" aria-label="Send to the agent">
+      <button ref="go" v-signs:send="`${section} ${refId}`" type="submit" class="send" :disabled="!s.canWrite.value || !text.trim()" :data-busy="s.busy.value || null" data-test="send" aria-label="Send to the agent">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
       </button>
     </form>
     <p v-if="text" class="foot mono" data-test="composer-hint"><span>Shift-Enter new line · Enter sends</span><span>{{ lines }} line{{ lines === 1 ? '' : 's' }}</span></p>
+    <p v-else-if="s.canWrite.value && !s.developer.value" class="foot mono" data-test="no-approval">What you write from here is no approval.</p>
     <p v-else class="foot mono">The agent makes every change. You decide.</p>
   </div>
 </template>

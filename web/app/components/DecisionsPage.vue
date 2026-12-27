@@ -15,6 +15,7 @@ import type { AmendedCause, ReconfirmCause } from '~/utils/types'
 // needs you; on the right, the selected one: why it is back first, then its options, then
 // Confirm, then what happened to it. J and K move through the list and C confirms.
 const s = useSession()
+const { noSignOff } = useSignIn()
 const tab = ref<Tab>('needs')
 const counts = computed(() => s.pkg.value ? tabCounts(s.pkg.value) : { needs: 0, confirmed: 0, superseded: 0, all: 0 })
 const list = computed(() => s.pkg.value ? decisionGroups(s.pkg.value, s.desk.value, tab.value) : [])
@@ -87,7 +88,7 @@ function revisit() {
 function confirmByKey(e: KeyboardEvent): string | null {
   const ref = current.value?.item.ref
   if (!ref) return null
-  if (!s.developer.value) return `${ref} is not confirmed: only you can confirm, once you are signed in.`
+  if (!s.developer.value) return `${ref} is not confirmed: ${noSignOff.value ?? 'only you can confirm, once you are signed in.'}`
   const change = s.pkg.value && changeOn(s.pkg.value, ref)
   if (change) return notByKey(change)
   if (!plan.value) return `${ref} has nothing to confirm.`
@@ -191,10 +192,12 @@ const shortcutNote = useShortcuts({ j: move(1), k: move(-1), c: confirmByKey })
         <span class="keys mono faint">J / K next</span>
         <ShortcutNote :text="shortcutNote" />
       </div>
+      <SignOffWhy v-else-if="s.canWrite.value && plan" />
       <ItemChips :refs="current.item.refs" :links="current.item.links" />
       <p class="mono faint small">
         Answers {{ localLinks.map(l => l.role === 'satisfies' ? l.requirement : `(${l.requirement})`).join(', ') || 'nothing yet' }}<template v-if="point"> · settles open point {{ point.label }}</template>
       </p>
+      <WrittenBy v-if="current.kind === 'decision'" :of="s.pkg.value?.writers?.[current.item.ref]" />
 
       <div class="hist" data-test="history">
         <p class="eyebrow">History</p>

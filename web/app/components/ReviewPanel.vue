@@ -104,6 +104,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   <div v-if="!bare && s.developer.value && waiting.length" class="review">
     <button class="btn" data-test="review-all" :disabled="s.busy.value" @click="show">Review and confirm {{ waiting.length }}</button>
   </div>
+  <SignOffWhy v-else-if="!bare && s.canWrite.value && waiting.length" />
   <Teleport to="body">
     <div v-if="open" class="scrim" data-test="review-scrim" @click.self="close">
       <section class="sheet panel" role="dialog" aria-modal="true" aria-labelledby="review-title" data-test="review-panel">

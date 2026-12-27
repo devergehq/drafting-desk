@@ -229,7 +229,24 @@ export interface OtherChoice { point: string, chose: string, decides: string | n
 
 export type DecisionKind = 'design' | 'rule' | 'pattern'
 
+/** An agent, or you on a page, and the Mac. Only where Macs are joined. */
+export interface Writer {
+  mac: string
+  mac_name: string
+  project?: string
+  workspace?: string
+  session?: string
+  page?: boolean
+}
+
+export interface Written extends Writer {
+  /** Who changed it last, if that was another one. */
+  changed_by?: Writer
+}
+
 export interface Package {
+  /** By ref; a message is `M-<id>`, a change `change <id>`, the session `session`. */
+  writers?: Record<string, Written>
   session: Session
   requirements: Requirement[]
   sheets: Sheet[]
@@ -338,6 +355,10 @@ export interface Message {
   /** A developer message's purpose beyond its kind: `not_why` sends a write-up back. */
   intent: string
   created_at: string
+  /** The Mac whose page it was written on, where Macs are joined. */
+  mac_name?: string
+  /** False: that Mac had no right to sign off, so it is no approval. */
+  approval?: boolean
 }
 
 export type CriterionState = 'covered' | 'open' | 'gap'
@@ -401,6 +422,8 @@ export interface Activity {
   queue: QueueItem[]
   listening_at: string | null
   listening: boolean
+  listeners?: Writer[]
+  said_by?: Writer
 }
 
 export interface About {
@@ -512,6 +535,8 @@ export interface ProjectCheck {
 }
 
 export interface ProjectView {
+  /** `ruling <ref>` and `question <ref>`. */
+  writers?: Record<string, Written>
   project: { slug: string, title: string, spec_ref: string, scope: string }
   keys: ProjectKeys & { confirmed: number }
   areas: ProjectArea[]

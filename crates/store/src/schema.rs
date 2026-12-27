@@ -22,7 +22,7 @@ use crate::error::{Result, StoreError};
 /// Any change to what is stored raises this, even when no table changes: a new value in an
 /// old column, or a new meaning for one. The number is all an older version, and the
 /// Millryte app, have to go by.
-pub const SCHEMA_VERSION: i64 = 17;
+pub const SCHEMA_VERSION: i64 = 18;
 
 /// How long to wait for another program's write.
 pub const BUSY: Duration = Duration::from_secs(5);
@@ -557,6 +557,67 @@ CREATE INDEX IF NOT EXISTS messages_by_session ON messages (session_id);
 CREATE INDEX IF NOT EXISTS links_by_target ON links (target_kind, target_id);
 "#;
 
+/// Version 18: several Macs (see [`crate::caller`]). Who wrote a row, which call read a message, and
+/// who is listening. Only new tables, and without Millryte's `mac.json` nothing is ever put in them.
+pub const SCHEMA_V18: &str = r#"
+CREATE TABLE IF NOT EXISTS macs (
+    id   TEXT PRIMARY KEY,
+    -- The newest name seen.
+    name TEXT
+);
+-- The Mac that rows without a Mac belong to. Noted once, so it stays when the records move.
+CREATE TABLE IF NOT EXISTS old_rows_mac (
+    one      INTEGER PRIMARY KEY CHECK (one = 1),
+    mac      TEXT NOT NULL REFERENCES macs(id),
+    noted_at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS old_rows_mac_no_update BEFORE UPDATE ON old_rows_mac
+BEGIN SELECT RAISE(ABORT, 'the Mac of the old rows is noted once'); END;
+CREATE TRIGGER IF NOT EXISTS old_rows_mac_no_delete BEFORE DELETE ON old_rows_mac
+BEGIN SELECT RAISE(ABORT, 'the Mac of the old rows is noted once'); END;
+CREATE TABLE IF NOT EXISTS agents (
+    id        INTEGER PRIMARY KEY,
+    mac       TEXT NOT NULL REFERENCES macs(id),
+    -- `workspace <id>` in Allele, `session <id>` outside it, `page` for the user on a page.
+    known_by  TEXT NOT NULL,
+    project   TEXT,
+    workspace TEXT,
+    session   TEXT,
+    UNIQUE (mac, known_by)
+);
+CREATE TABLE IF NOT EXISTS written (
+    id       INTEGER PRIMARY KEY,
+    -- The table and the id of the row.
+    kind     TEXT NOT NULL,
+    item     INTEGER NOT NULL,
+    agent    INTEGER NOT NULL REFERENCES agents(id),
+    -- From a page: whether its Mac had the right to sign off then.
+    sign_off INTEGER,
+    act      TEXT NOT NULL CHECK (act IN ('made', 'changed')),
+    at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS written_item ON written (kind, item);
+CREATE TRIGGER IF NOT EXISTS written_no_update BEFORE UPDATE ON written
+BEGIN SELECT RAISE(ABORT, 'who wrote something is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS written_no_delete BEFORE DELETE ON written
+BEGIN SELECT RAISE(ABORT, 'who wrote something is append-only'); END;
+-- Which call from another Mac marked a message as read, so that a lost answer can be given again.
+CREATE TABLE IF NOT EXISTS reads_by_call (
+    message_id INTEGER PRIMARY KEY REFERENCES messages(id),
+    mac        TEXT NOT NULL,
+    call       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reads_call ON reads_by_call (mac, call);
+-- Each `inbox --wait` that runs now. Its row goes when it ends.
+CREATE TABLE IF NOT EXISTS listeners (
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    run        TEXT NOT NULL,
+    agent      INTEGER NOT NULL REFERENCES agents(id),
+    heard_at   TEXT NOT NULL,
+    PRIMARY KEY (session_id, run)
+);
+"#;
+
 /// The version number the store holds, read through this connection.
 pub fn version(conn: &Connection) -> rusqlite::Result<i64> {
     conn.query_row("PRAGMA user_version", [], |r| r.get(0))
@@ -635,10 +696,10 @@ fn keep_as_it_was(conn: &Connection) -> Result<Option<PathBuf>> {
         conn.prepare("SELECT 1 FROM sqlite_master WHERE name = ?1")?
             .exists([name])
     };
-    // A new store has nothing to keep. One that has the newest index was upgraded before, and
+    // A new store has nothing to keep. One that has the newest indexes was upgraded before, and
     // a version before 0.10.0 only set its number back, which every command of it does.
     let path = conn.path().unwrap_or_default().to_string();
-    if path.is_empty() || !has("sessions")? || has("links_by_target")? {
+    if path.is_empty() || !has("sessions")? || (has("links_by_target")? && has("written_item")?) {
         return Ok(None);
     }
     remove_parts(Path::new(&path));
@@ -737,6 +798,7 @@ fn upgrade(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(SCHEMA_V15)?;
     conn.execute_batch(SCHEMA_V16)?;
     conn.execute_batch(SCHEMA_V17)?;
+    conn.execute_batch(SCHEMA_V18)?;
     let has_section: bool = conn
         .prepare("SELECT 1 FROM pragma_table_info('sheets') WHERE name = 'section'")?
         .exists([])?;

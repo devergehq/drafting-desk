@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 
 import type { Page } from '@playwright/test'
 
-import { bin, desk, developerPage, expect, sayYes, test } from './desk'
+import { bin, desk, developerPage, env, expect, sayYes, test } from './desk'
 import { TOKEN, READ } from './playwright.config'
 import { afterConfirm } from './scale.mjs'
 
@@ -24,11 +24,11 @@ test.use({ store: 'desk' })
 const seededDb = () => desk.db
 /** The agent's side: the CLI, on the same store the server reads. */
 function agent(...args: string[]): unknown {
-  return JSON.parse(execFileSync(bin, ['--db', seededDb(), ...args], { encoding: 'utf8' }))
+  return JSON.parse(execFileSync(bin, ['--db', seededDb(), ...args], { encoding: 'utf8', env: env() }))
 }
 /** The agent's side, for a command that must be refused: its stderr. */
 function agentRefused(...args: string[]): string {
-  const r = spawnSync(bin, ['--db', seededDb(), ...args], { encoding: 'utf8' })
+  const r = spawnSync(bin, ['--db', seededDb(), ...args], { encoding: 'utf8', env: env() })
   expect(r.status, `${args.join(' ')} should have been refused`).not.toBe(0)
   return r.stderr
 }
@@ -344,7 +344,7 @@ test.describe.serial('Drafting Desk, end to end', () => {
 
   /** An agent listening on a session's inbox, the way a real one waits. */
   function listen(slug: string, seconds = 30): ChildProcess {
-    return spawn(bin, ['--db', seededDb(), 'inbox', '--session', slug, '--wait', '--timeout', String(seconds)], { stdio: 'ignore' })
+    return spawn(bin, ['--db', seededDb(), 'inbox', '--session', slug, '--wait', '--timeout', String(seconds)], { stdio: 'ignore', env: env() })
   }
 
   test('the strip reads Not listening on every view when nothing waits on the inbox', async ({ page }) => {

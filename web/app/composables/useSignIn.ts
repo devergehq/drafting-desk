@@ -2,7 +2,12 @@ import { takeAuthToken } from '~/utils/desk'
 import { NoAnswer, call } from '~/utils/call'
 import { signInFrom } from '~/utils/use'
 
-const developer = ref(false)
+/** Whether this browser has the sign-in. */
+const signed = ref(false)
+/** Why nothing can be decided from this Mac although it is signed in, in the desk's words. */
+const noSignOff = ref<string | null>(null)
+/** Whether you can decide here: answer, accept, confirm, close. */
+const developer = computed(() => signed.value && !noSignOff.value)
 /** Whether the desk has said who is signed in. Until then the page says neither. */
 const known = ref(false)
 /** The name confirms are recorded under; null from a binary before 0.7.1. */
@@ -51,12 +56,13 @@ let again: ReturnType<typeof setTimeout> | undefined
 async function ask(): Promise<boolean> {
   const mine = ++asked
   try {
-    const who = await call<{ developer: boolean, name?: string, app?: boolean }>('/api/whoami', {}, SOON_MS)
-    if (mine < heard) return developer.value
+    const who = await call<{ developer: boolean, name?: string, app?: boolean, no_sign_off?: string }>('/api/whoami', {}, SOON_MS)
+    if (mine < heard) return signed.value
     heard = mine
     // Whatever was wrong with a link does not matter any more.
-    if (who.developer && !developer.value) linkNotice.value = null
-    developer.value = who.developer
+    if (who.developer && !signed.value) linkNotice.value = null
+    signed.value = who.developer
+    noSignOff.value = who.no_sign_off ?? null
     developerName.value = who.name ?? null
     byApp.value = who.app ?? false
     known.value = true
@@ -98,21 +104,25 @@ async function trade(token: string, open: boolean) {
   }
   // The desk said yes. That is an answer too, and newer than any question asked before it.
   heard = ++asked
-  developer.value = known.value = true
+  signed.value = known.value = true
   await ask()
-  if (open && developer.value) say('You are signed in.')
+  if (open && signed.value) say('You are signed in.')
 }
 
 export function useSignIn() {
   return {
-    developer: readonly(developer),
+    developer,
+    signed: readonly(signed),
+    noSignOff: readonly(noSignOff),
     known: readonly(known),
     developerName: readonly(developerName),
     linkNotice,
     /** Use the link the page was opened with, if any, and see who is signed in. Once. */
     signIn: () => first ??= opened ? trade(opened, false) : ask().then(() => {}),
-    /** Another tab may have signed in, which signs this one in too. */
+    /** Another tab may have signed in, which signs this one in too. The right to sign off may have been switched. */
     lookAgain: () => { if (!developer.value) void ask() },
+    /** The desk refused something. The right to sign off may have been taken away meanwhile. */
+    askAgain: () => { void ask() },
     /** How to get the sign-in, in words. */
     signInHow: computed(() => signInFrom(byApp.value)),
   }

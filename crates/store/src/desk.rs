@@ -456,6 +456,12 @@ pub struct Message {
     /// decision's write-up back (the ref is the decision). Empty otherwise.
     pub intent: String,
     pub created_at: String,
+    /// The Mac whose page it was written on, when Macs are joined.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mac_name: Option<String>,
+    /// `false`: that Mac had no right to sign off, so this is no approval, whatever it says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approval: Option<bool>,
 }
 
 /// What the agent posts through the CLI.
@@ -1672,24 +1678,45 @@ impl Store {
     /// [`Store::inbox`], reading at a given time. For tests.
     #[doc(hidden)]
     pub fn inbox_at(&mut self, slug: &str, secs: i64) -> Result<Vec<Message>> {
-        let unread: Vec<Message> = self
-            .desk(slug)?
-            .messages
-            .into_iter()
-            .filter(|m| m.author == Author::Developer && !m.read)
-            .collect();
-        if !unread.is_empty() {
-            let tx = begin(&mut self.conn)?;
+        let unread = |s: &Store| -> Result<Vec<Message>> {
+            let all = s.desk(slug)?.messages.into_iter();
+            Ok(all
+                .filter(|m| m.author == Author::Developer && !m.read)
+                .collect())
+        };
+        let lost = self.working.as_ref().is_some_and(|w| !w.lost.is_empty());
+        if !lost && unread(self)?.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Looked at again under the write lock: of two that ask at once, one gets a message.
+        let new = self.whole(|s| {
+            if let Some(w) = &s.working {
+                s.take_back(&w.mac, &w.lost)?;
+            }
+            let new = unread(s)?;
             let at = crate::util::format_utc(secs);
-            for m in &unread {
-                tx.execute(
-                    "INSERT INTO message_reads (message_id, read_at) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
+            for m in &new {
+                s.conn.execute(
+                    "INSERT INTO message_reads (message_id, read_at) VALUES (?1, ?2)",
                     params![m.id, at],
                 )?;
+                if let Some((mac, call)) = s
+                    .working
+                    .as_ref()
+                    .and_then(|w| Some((&w.mac, w.call.as_ref()?)))
+                {
+                    s.conn.execute(
+                        "INSERT INTO reads_by_call (message_id, mac, call) VALUES (?1, ?2, ?3)",
+                        params![m.id, mac, call],
+                    )?;
+                }
             }
-            tx.commit()?;
+            Ok(new)
+        })?;
+        if let Some(w) = &mut self.working {
+            w.lost.clear();
         }
-        Ok(unread)
+        Ok(new)
     }
 
     /// Everything the dashboard shows around the package, worked out now.
@@ -1703,7 +1730,15 @@ impl Store {
     pub fn desk_at(&self, slug: &str, now: i64) -> Result<Desk> {
         let mut desk = self.desk_of(&self.package(slug)?)?;
         desk.closes = self.session_events(slug)?;
-        desk.activity = self.activity_at(session_id(&self.conn, slug)?, &desk, now)?;
+        let sid = session_id(&self.conn, slug)?;
+        let from = self.page_messages(sid)?;
+        for m in &mut desk.messages {
+            if let Some((w, may)) = from.get(&m.id) {
+                m.mac_name = Some(w.mac_name.clone());
+                m.approval = (!may).then_some(false);
+            }
+        }
+        desk.activity = self.activity_at(sid, &desk, now)?;
         Ok(desk)
     }
 
@@ -1825,6 +1860,8 @@ impl Store {
                     label,
                     intent,
                     created_at,
+                    mac_name: None,
+                    approval: None,
                 });
             }
         }

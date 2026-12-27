@@ -20,6 +20,7 @@
 //! is what agent sessions call, never calls it.
 
 pub mod activity;
+pub mod caller;
 mod changes;
 pub mod desk;
 pub mod error;
@@ -43,6 +44,7 @@ use rusqlite::{
 };
 
 pub use activity::*;
+pub use caller::{Caller, Mac, Writer, Written};
 pub use changes::{
     ChangeAnswer, Edited, Replaces, Waiting, WaitingEdit, WaitingLink, WaitingRef, WaitingWhy,
 };
@@ -57,6 +59,10 @@ use util::{hash_fields, now, slugify, Ask as _};
 
 pub struct Store {
     conn: Connection,
+    /// Who it works for, when Macs are joined. See [`Store::work_for`].
+    working: Option<caller::Working>,
+    /// Whether this connection has the triggers that note them.
+    notes: bool,
 }
 
 /// Turn on write-ahead logging, which stays on. SQLite does not wait its busy timeout for
@@ -209,7 +215,11 @@ impl Store {
         }
         // The lists ask the same questions for every session. SQLite works each one out once.
         conn.set_prepared_statement_cache_capacity(128);
-        Ok(Store { conn })
+        Ok(Store {
+            conn,
+            working: None,
+            notes: false,
+        })
     }
 
     /// Whether a newer version upgraded the store since it was opened here.

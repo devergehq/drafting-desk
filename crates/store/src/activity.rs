@@ -26,7 +26,7 @@ use crate::desk::{check_message_ref, check_section, BOARD};
 use crate::error::{Result, StoreError};
 use crate::model::Author;
 use crate::util::{format_utc, now_secs};
-use crate::{session_id, Desk, MessageKind, PointState, Store};
+use crate::{session_id, Desk, MessageKind, PointState, Store, Writer};
 
 /// A heartbeat older than this means nothing is listening. `inbox --wait` polls every
 /// 750 ms, so a live listener is never close to it.
@@ -88,6 +88,11 @@ pub struct Activity {
     pub listening_at: Option<String>,
     /// Whether that heartbeat is fresh.
     pub listening: bool,
+    /// Who is listening, and who said what they are doing, when Macs are joined.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub listeners: Vec<Writer>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub said_by: Option<Writer>,
 }
 
 /// What the agent says it is doing.
@@ -114,6 +119,8 @@ impl Default for Activity {
             queue: Vec::new(),
             listening_at: None,
             listening: false,
+            listeners: Vec::new(),
+            said_by: None,
         }
     }
 }
@@ -129,12 +136,36 @@ impl Store {
     pub fn heard_listening_at(&mut self, slug: &str, secs: i64) -> Result<()> {
         let tx = crate::begin(&mut self.conn)?;
         let sid = session_id(&tx, slug)?;
+        if let Some(w) = &self.working {
+            tx.execute(
+                "DELETE FROM listeners WHERE session_id = ?1 AND heard_at < ?2",
+                params![sid, format_utc(secs - LISTENING_STALE_SECS)],
+            )?;
+            tx.execute(
+                "INSERT INTO listeners (session_id, run, agent, heard_at) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (session_id, run) DO UPDATE SET heard_at = excluded.heard_at",
+                params![sid, run(w), w.agent, format_utc(secs)],
+            )?;
+            return tx.commit();
+        }
         tx.execute(
             "INSERT INTO presence (session_id, listening_at) VALUES (?1, ?2)
              ON CONFLICT (session_id) DO UPDATE SET listening_at = excluded.listening_at",
             params![sid, format_utc(secs)],
         )?;
         tx.commit()
+    }
+
+    /// This program has stopped listening. Only known where each listener has a row of its own:
+    /// otherwise the heartbeat goes stale. Waits a second at most, because it is asked to end.
+    pub fn stop_listening(&mut self) -> Result<()> {
+        let Some(w) = &self.working else {
+            return Ok(());
+        };
+        self.conn.busy_timeout(std::time::Duration::from_secs(1))?;
+        self.conn
+            .execute("DELETE FROM listeners WHERE run = ?1", [run(w)])?;
+        Ok(())
     }
 
     /// The agent says what it is doing. Replaces any earlier line.
@@ -201,9 +232,16 @@ impl Store {
         let (listening_at, line, line_section, line_ref, line_at) =
             presence.unwrap_or((None, None, None, None, None));
         // Timestamps share one fixed format, so they compare as strings.
-        let listening = listening_at
-            .as_deref()
-            .is_some_and(|t| t >= format_utc(now - LISTENING_STALE_SECS).as_str());
+        let fresh = format_utc(now - LISTENING_STALE_SECS);
+        let heard = self.listeners(sid, &fresh)?;
+        let listening_at = listening_at.max(heard.first().map(|(_, at)| at.clone()));
+        let listening = listening_at.as_deref().is_some_and(|t| t >= fresh.as_str());
+        let mut listeners: Vec<Writer> = Vec::new();
+        for (w, _) in heard {
+            if !listeners.contains(&w) {
+                listeners.push(w);
+            }
+        }
         let line_fresh = line.is_some()
             && line_at
                 .as_deref()
@@ -301,7 +339,20 @@ impl Store {
             queue,
             listening_at,
             listening,
+            listeners,
+            said_by: match line_fresh {
+                true => self.activity_by(sid)?,
+                false => None,
+            },
         })
+    }
+}
+
+/// What tells one `inbox --wait` from another: its call, or its process on this Mac.
+fn run(w: &crate::caller::Working) -> String {
+    match &w.call {
+        Some(call) => call.clone(),
+        None => format!("process {}", std::process::id()),
     }
 }
 
