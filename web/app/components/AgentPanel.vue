@@ -65,13 +65,25 @@ watch(flight, (e, was) => {
   for (const c of e.children) flightObserver.observe(c)
   nextTick(measureFlight)
 })
-watch(() => flying.value.map(t => `${t.point.ref}:${t.stage}`).join(','), () => nextTick(() => {
+// While a question is open, the choices in flight fold to one line and give the thread their height.
+// Folded, the cards are out of the page and not only hidden: nothing in them counts as shown, and a
+// Confirm that comes back is a new one. Words that were not sent keep them open, also once the box is
+// emptied: it would go from under the cursor.
+const asking = computed(() => !!expanded.value && (focus.value ? [...rail.value.here, ...rail.value.elsewhere] : points.value).some(p => p.ref === expanded.value))
+const unsent = computed(() => flying.value.some(t => t.decision && useDrafts().has(s.draftKey(`not-why:${t.decision.ref}`))))
+const foldable = computed(() => asking.value && !unsent.value)
+const flightOpen = ref(false)
+watch([asking, unsent], ([a, u]) => { flightOpen.value = a && (u || flightOpen.value) }, { immediate: true })
+const flightFolded = computed(() => foldable.value && !flightOpen.value)
+const waiting = computed(() => flying.value.filter(t => t.stage === 'waiting').length)
+watch(() => [flightFolded.value, ...flying.value.map(t => `${t.point.ref}:${t.stage}`)].join(','), () => nextTick(() => {
   if (flight.value) for (const c of flight.value.children) flightObserver?.observe(c)
   measureFlight()
 }))
 onUnmounted(() => flightObserver?.disconnect())
 watch(() => s.trailAt.value, (ref) => {
   if (!ref) return
+  if (flightFolded.value) flightOpen.value = true
   nextTick(() => {
     const el = flight.value?.querySelector<HTMLElement>(`[data-trail="${CSS.escape(ref)}"]`)
     if (!el) return
@@ -109,8 +121,11 @@ const folded = computed(() => !focus.value && writing.value && !unfolded.value &
     </header>
     <div v-if="flying.length" class="flightbox" :class="{ capped: below > 0 }">
       <section ref="flight" class="flight" data-test="in-flight">
-        <p class="eyebrow agentc">In flight · {{ flying.length }}</p>
-        <TrailCard v-for="t in flying" :key="t.point.ref" :trail="t" :open="flying.length === 1" />
+        <button v-if="foldable" class="eyebrow agentc ffold" data-test="in-flight-fold" :aria-expanded="!flightFolded" @click="flightOpen = !flightOpen">In flight · {{ flying.length }}<template v-if="flightFolded && waiting"> · {{ waiting }} waiting on you</template> · {{ flightFolded ? 'show' : 'fold' }}</button>
+        <p v-else class="eyebrow agentc">In flight · {{ flying.length }}</p>
+        <template v-if="!flightFolded">
+          <TrailCard v-for="t in flying" :key="t.point.ref" :trail="t" :open="flying.length === 1" />
+        </template>
       </section>
       <button v-if="below > 0" class="more mono" data-test="in-flight-more" @click="moreDown">+{{ below }} more ↓</button>
     </div>
@@ -158,7 +173,8 @@ const folded = computed(() => !focus.value && writing.value && !unfolded.value &
 </template>
 
 <style scoped>
-.agent-panel { display: grid; grid-template-areas: "h" "f" "t" "a" "c"; grid-template-rows: auto auto minmax(0, 1fr) auto auto; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0 var(--inset) var(--inset); height: calc(100vh - var(--top) - var(--said, 0px) - 28px); position: sticky; top: calc(var(--top) + 14px); overflow: hidden }
+/* The thread keeps room for a message. The lists above and below it scroll in what is left. */
+.agent-panel { display: grid; grid-template-areas: "h" "f" "t" "a" "c"; grid-template-rows: auto auto minmax(96px, 1fr) auto auto; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0 var(--inset) var(--inset); height: calc(100vh - var(--top) - var(--said, 0px) - 28px); position: sticky; top: calc(var(--top) + 14px); overflow: hidden }
 .ah { grid-area: h; margin: 0 calc(-1 * var(--inset)); padding: 12px 14px; background: linear-gradient(180deg, var(--agent-soft), transparent); border-bottom: 1px solid var(--line); display: grid; gap: 6px }
 .scroll { grid-area: t; overflow-y: auto; display: grid; gap: 14px; align-content: start; padding: 4px 2px }
 .asks, .fold { grid-area: a }
@@ -169,6 +185,8 @@ const folded = computed(() => !focus.value && writing.value && !unfolded.value &
 .more { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 1; font-size: 11px; color: var(--agent); background: var(--panel); border: 1px solid var(--agent-line); border-radius: 999px; padding: 3px 10px; cursor: pointer; box-shadow: 0 1px 3px rgb(0 0 0 / .08) }
 .flight { display: grid; gap: 8px; max-height: 52vh; overflow-y: auto; padding: 2px 2px 8px; border-bottom: 1px solid var(--line) }
 .agentc { color: var(--agent) }
+.ffold { border: 0; background: none; padding: 0; text-align: left; cursor: pointer }
+.ffold:hover { text-decoration: underline }
 .comp { grid-area: c }
 .r1 { display: flex; gap: 8px; align-items: center }
 .grow { flex: 1 }
@@ -186,9 +204,9 @@ const folded = computed(() => !focus.value && writing.value && !unfolded.value &
 .small { font-size: 12.5px }
 
 /* Focus: thread and composer on the left, the questions rail on the right. */
-.agent-panel.focus { grid-template-areas: "h h" "f r" "t r" "c r"; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: auto auto minmax(0, 1fr) auto; column-gap: 0 }
+.agent-panel.focus { grid-template-areas: "h h" "f r" "t r" "c r"; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: auto auto minmax(96px, 1fr) auto; column-gap: 0 }
 .focus .scroll, .focus .comp, .focus .flightbox { margin-right: 14px }
 .rail { grid-area: r; display: grid; gap: 6px; align-content: start; overflow-y: auto; border-left: 1px solid var(--line); padding: 4px 0 0 14px; margin-bottom: calc(-1 * var(--inset)) }
 .rail .pt { white-space: normal }
-@media (max-width: 1100px) { .agent-panel.focus { grid-template-areas: "h" "f" "t" "r" "c"; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto } .rail { border-left: 0; padding-left: 0; max-height: 35vh } }
+@media (max-width: 1100px) { .agent-panel.focus { grid-template-areas: "h" "f" "t" "r" "c"; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(96px, 1fr) auto auto } .rail { border-left: 0; padding-left: 0; max-height: 35vh } }
 </style>
