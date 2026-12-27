@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { agent, desk, developerPage, expect, test } from './desk'
 
 // A question that the developer has open in the agent's panel stays open, with the option they
-// picked, while the agent works on the same page (DEV-1922).
+// picked, while the agent works on the same page (DEV-1922) and while they write or switch Focus (DEV-1925).
 test.describe.configure({ mode: 'parallel' })
 test.use({ store: 'asked' })
 
@@ -67,5 +67,64 @@ test('another page closes the question', async ({ browser }) => {
   await go('Back end')
   await expect(row(page, 'Q-1')).toBeVisible()
   await expect(card(page, 'Q-1')).toHaveCount(0)
+  await row(page, 'Q-1').click()
+  await expect(option(page, 'Q-1', 'B')).not.toBeChecked()
+  await page.context().close()
+})
+
+test('the picked option stays while a message is written, and that is the one confirmed', async ({ browser }) => {
+  const page = await developerPage(browser)
+  const slug = await picking(page, 'writing')
+  await page.getByTestId('composer').fill('Is steel dearer?')
+  await expect(card(page, 'Q-1')).toHaveCount(0)
+  await page.getByTestId('asks-folded').click()
+  await expect(option(page, 'Q-1', 'B')).toBeChecked()
+  // The card is new on the screen: a press counts once it has been there for half a second.
+  const confirm = card(page, 'Q-1').getByTestId('choose-confirm')
+  await expect(confirm).not.toHaveAttribute('aria-disabled', 'true')
+  await confirm.click()
+  await expect(card(page, 'Q-1')).toHaveCount(0)
+  const { points } = JSON.parse(agent('session', 'desk', slug)) as { points: { ref: string, answer: { option: string } | null }[] }
+  expect(points.find(p => p.ref === 'Q-1')!.answer?.option).toBe('B')
+  await page.context().close()
+})
+
+test('the picked option stays when Focus is switched on and off, and goes when the question is closed', async ({ browser }) => {
+  const page = await developerPage(browser)
+  await picking(page, 'focus')
+  await page.getByTestId('focus').click()
+  await expect(page.getByTestId('rail')).toBeVisible()
+  await expect(option(page, 'Q-1', 'B')).toBeChecked()
+  await option(page, 'Q-1', 'A').check()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('asks')).toBeVisible()
+  await expect(option(page, 'Q-1', 'A')).toBeChecked()
+
+  await row(page, 'Q-1').click()
+  await expect(card(page, 'Q-1')).toHaveCount(0)
+  await row(page, 'Q-1').click()
+  await expect(option(page, 'Q-1', 'A')).not.toBeChecked()
+  await expect(option(page, 'Q-1', 'B')).not.toBeChecked()
+  await page.context().close()
+})
+
+test('the picked option goes when the question reads differently by the time it is back', async ({ browser }) => {
+  const page = await developerPage(browser)
+  const slug = await picking(page, 'reads-differently')
+  await page.getByTestId('composer').fill('Is steel dearer?')
+  await expect(page.getByTestId('asks-folded')).toBeVisible()
+  // No command changes a question today, so the page is told that one did.
+  let told = false
+  await page.route(`**/api/sessions/${slug}/desk`, async (r) => {
+    const response = await r.fetch()
+    const body = await response.json() as { points: { ref: string, question: string, content_hash: string }[] }
+    for (const p of body.points.filter(p => p.ref === 'Q-1')) Object.assign(p, { question: 'Which wall?', content_hash: 'another' })
+    await r.fulfill({ response, json: body })
+    told = true
+  })
+  await expect.poll(() => told, { timeout: 15_000 }).toBe(true)
+  await page.getByTestId('asks-folded').click()
+  await expect(card(page, 'Q-1')).toContainText('Which wall?')
+  await expect(option(page, 'Q-1', 'B')).not.toBeChecked()
   await page.context().close()
 })

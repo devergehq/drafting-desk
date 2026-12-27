@@ -7,8 +7,15 @@ import type { Point } from '~/utils/types'
 // Confirm that sends the answer to the agent, bound to the point as shown.
 const props = defineProps<{ point: Point }>()
 const s = useSession()
-const picked = ref<string | null>(null)
 const p = computed(() => props.point)
+const picked = computed({
+  get: () => s.picked.value?.option ?? null,
+  set: (option) => { s.picked.value = option === null ? null : { hash: p.value.content_hash, option } },
+})
+// If the question changed while its card was out of the page, nothing is picked on it.
+if (s.picked.value?.hash !== p.value.content_hash) s.picked.value = null
+// If it changes in front of the reader, the option stays, and the first press says what happened.
+watch(() => p.value.content_hash, (hash) => { if (s.picked.value) s.picked.value = { ...s.picked.value, hash } })
 </script>
 
 <template>
