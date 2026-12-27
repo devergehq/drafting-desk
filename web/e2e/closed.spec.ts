@@ -363,6 +363,7 @@ test('what is open in a held or closed area is named too, and the table of areas
   await page.goto(`/projects/${name}`)
   await expect(next).toContainText('1 project question for you')
   await expect(next).toContainText('What else waits on you is in 1 held area: stops.')
+  await expect(page.getByTestId('blockers-summary')).toContainText('1 project question only you can answer')
   await expect(next).not.toHaveClass(/done/)
   await picture(page, 'held')
   // Every kind of tag at once, and a long name.
@@ -375,7 +376,9 @@ test('what is open in a held or closed area is named too, and the table of areas
     const hidden = await page.getByTestId('area-map').locator('.scroll-x').evaluate(e => e.scrollWidth - e.clientWidth)
     expect.soft(hidden, `hidden at ${width}`).toBeLessThanOrEqual(0)
     if (width === 1100) await picture(page, 'narrow-table')
+    if (width === 1280 && process.env.PICTURES) await page.getByTestId('blockers-summary').screenshot({ path: `${process.env.PICTURES}/blockers.png` })
   }
+  await expect(page.getByTestId('blockers-others')).toHaveText(/^2 with 2 other owners, most with .+ \(1\), and 1 without an owner$/)
   // Answered, never written up, closed: no "0 left open".
   const { points } = await (await page.request.get(`/api/sessions/${stops}/desk`)).json()
   await post(page, `/api/sessions/${stops}/points/Q-1/choose`, { option: 'A', hash: points[0].content_hash })

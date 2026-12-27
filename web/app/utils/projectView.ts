@@ -197,6 +197,16 @@ function questionsFor(others: Blockers['others'], total: number): string {
   return `${plural(total - nobody, 'project question')} for ${who}${nobody ? `, ${nobody} without an owner` : ''}`
 }
 
+/** The Blockers card on what waits for others, its number apart: "3" and "with 2 other owners,
+ *  most with Theo Marsh (2), and 1 without an owner". Nobody is not an owner. */
+export function othersLine({ others, othersTotal }: Pick<Blockers, 'others' | 'othersTotal'>): { count: number, text: string } {
+  const nobody = others.find(o => o.owner === NO_OWNER)?.questions.length ?? 0
+  const people = others.filter(o => o.owner !== NO_OWNER)
+  if (nobody && !people.length) return { count: nobody, text: 'without an owner' }
+  const most = people[0] ? `, most with ${people[0].owner} (${people[0].questions.length})` : ''
+  return { count: othersTotal - nobody, text: `with ${plural(people.length, 'other owner')}${most}${nobody ? `, and ${nobody} without an owner` : ''}` }
+}
+
 export interface Rest { title: string, why: string, to: 'blockers' | 'document', /** Whether something in it waits on you. */ yours: boolean }
 
 /** What to say when no area has anything for you to do: what is open still, and who it waits for. */
