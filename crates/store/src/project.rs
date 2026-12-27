@@ -113,11 +113,16 @@ pub struct AreaView {
     /// open. `needs_you` and `open_points` are 0 then, and the inbox has nothing from it: an
     /// answer would be refused.
     pub left_open: Option<usize>,
+    /// Its questions that the developer has answered and the agent has not written up: they wait
+    /// for the agent. Also while the session is closed. None of them is in `open_points`.
+    pub answered_points: usize,
     /// Its own questions that no decision settles yet, one that is answered and not written up
     /// too. While the session is closed only the latter: the others are in `left_open`.
     #[serde(skip)]
     pub unsettled: usize,
-    /// `unsettled`, and the project's open questions that hold one of its keys. The one count of
+    /// The project's open questions that hold one of its keys, by ref.
+    pub project_questions: Vec<String>,
+    /// `unsettled` and `project_questions` together. The one count of
     /// an area's open questions, for its row on the project's page and for its file.
     pub open_questions: usize,
     pub rules: usize,
@@ -1980,6 +1985,11 @@ impl Store {
                 needs_you: asks(d.counts.needs_you),
                 open_points: asks(d.points.iter().filter(|x| x.needs_you()).count()),
                 left_open: closed.then_some(d.counts.needs_you),
+                answered_points: d
+                    .points
+                    .iter()
+                    .filter(|x| !x.needs_you() && x.state == crate::desk::PointState::Answered)
+                    .count(),
                 unsettled: d
                     .points
                     .iter()
@@ -1991,6 +2001,7 @@ impl Store {
                         }
                     })
                     .count(),
+                project_questions: Vec::new(),
                 open_questions: 0,
                 rules: p
                     .decisions
@@ -2015,7 +2026,12 @@ impl Store {
                     .iter()
                     .any(|r| r.area == a.area && q.keys.contains(&r.key))
             };
-            a.open_questions = a.unsettled + open.iter().filter(holds).count();
+            a.project_questions = open
+                .iter()
+                .filter(holds)
+                .map(|q| q.reference.clone())
+                .collect();
+            a.open_questions = a.unsettled + a.project_questions.len();
         }
         // A closed session refuses every answer, so nothing in it asks for one.
         let closed: HashSet<&str> = areas

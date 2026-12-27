@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { plainText } from '~/utils/markdown'
-import { leftOpen } from '~/utils/project'
-import { areaOrder, areaState, blockers, waitingByArea, isAgentConflict, currentStage, duration, itemTotals, journey, nextAction, PASS_LABEL, PASSES, passCounts, readingMinutes } from '~/utils/projectView'
+import { inboxLink, leftOpen } from '~/utils/project'
+import { areaOrder, areaState, blockers, forYou, openIn, openWords, whatRests, waitingByArea, isAgentConflict, currentStage, duration, itemTotals, journey, nextAction, PASS_LABEL, PASSES, passCounts, readingMinutes } from '~/utils/projectView'
 import type { PassCounts } from '~/utils/projectView'
 import { linearTotals, readAt } from '~/utils/linear'
-import type { LinearMirror } from '~/utils/types'
+import type { LinearMirror, ProjectArea } from '~/utils/types'
 
 // Project home: where the project stands on the way to a confirmed design document,
 // the one thing to do next and why, every area in the order to review it, and what is
@@ -20,6 +20,11 @@ const linked = computed(() => mirror.value ? linearTotals(mirror.value) : null)
 const stages = computed(() => v.value ? journey(v.value, files.value) : [])
 const now = computed(() => currentStage(stages.value))
 const next = computed(() => v.value ? nextAction(v.value) : null)
+const rest = computed(() => v.value && !next.value ? whatRests(v.value, developerName.value) : null)
+const open = computed(() => new Map(v.value?.areas.map(a => [a.area, openWords(openIn(a, v.value!, developerName.value))])))
+/** Each once: a question of the project can hold keys of several areas. */
+const askedTotal = computed(() => (v.value?.inbox.filter(i => i.kind === 'point').length ?? 0) + (b.value?.mine.length ?? 0))
+const allConfirmed = (a: ProjectArea) => !!a.items?.total && a.items.confirmed >= a.items.total
 const order = computed(() => v.value ? areaOrder(v.value.areas, v.value.inbox) : [])
 const waiting = computed(() => waitingByArea(v.value?.inbox ?? []))
 const stateOf = (a: Parameters<typeof areaState>[0]) => areaState(a, waiting.value)
@@ -74,19 +79,21 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
         <div class="main">
           <section v-if="next" class="panel next" data-test="next-action">
             <span class="eyebrow">Next</span>
-            <h2>Review {{ plainText(next.area.title) }} <span class="mono faint area">{{ next.area.area }}</span></h2>
+            <h2>{{ next.waiting || !next.questions.length ? 'Review' : `Answer ${next.questions.length === 1 ? 'a question' : `${next.questions.length} questions`} in` }} {{ plainText(next.area.title) }} <span class="mono faint area">{{ next.area.area }}</span></h2>
             <p class="why">{{ next.reason }}</p>
             <p class="faint">
-              {{ next.waiting }} item{{ next.waiting === 1 ? '' : 's' }} wait<template v-if="next.waiting === 1">s</template> on you here<template v-if="next.pass">, starting with <b>{{ PASS_LABEL[next.pass].toLowerCase() }}</b></template>.
-              <template v-if="next.area.items">{{ next.area.items.confirmed }} of {{ next.area.items.total }} confirmed so far.</template>
+              <template v-if="next.waiting || !next.questions.length">{{ next.waiting }} item{{ next.waiting === 1 ? '' : 's' }} wait<template v-if="next.waiting === 1">s</template> on you here<template v-if="next.pass">, starting with <b>{{ PASS_LABEL[next.pass].toLowerCase() }}</b></template>.</template>
+              <template v-if="next.questions.length">{{ ' ' }}{{ next.questions.length }} question{{ next.questions.length === 1 ? ' waits' : 's wait' }} for your answer<template v-if="next.waiting">: <NuxtLink :to="inboxLink(next.questions[0]!)" class="alink" data-test="next-question">{{ plainText(next.questions[0]!.title) }}</NuxtLink></template>.</template>
+              <template v-if="next.area.items">{{ ' ' }}{{ next.area.items.confirmed }} of {{ next.area.items.total }} confirmed so far.</template>
             </p>
-            <NuxtLink :to="reviewLink(next.area.area, next.pass)" class="btn accept go" data-test="start-review">Review {{ next.area.area }} →</NuxtLink>
+            <NuxtLink v-if="!next.waiting && next.questions.length" :to="inboxLink(next.questions[0]!)" class="btn accept go" data-test="open-question">Open the question →</NuxtLink>
+            <NuxtLink v-else :to="reviewLink(next.area.area, next.pass)" class="btn accept go" data-test="start-review">Review {{ next.area.area }} →</NuxtLink>
           </section>
-          <section v-else class="panel next done" data-test="next-action">
+          <section v-else-if="rest" class="panel next" :class="{ done: !rest.yours }" data-test="next-action">
             <span class="eyebrow">Next</span>
-            <h2>Nothing waits on you in any area</h2>
-            <p class="why">Check the document and its gate, then export it from the CLI.</p>
-            <NuxtLink :to="`/projects/${slug}/document`" class="btn go">Open the document →</NuxtLink>
+            <h2>{{ plainText(rest.title) }}</h2>
+            <p class="why">{{ rest.why }}</p>
+            <NuxtLink :to="`/projects/${slug}/${rest.to}`" class="btn go">Open {{ rest.to === 'blockers' ? 'blockers' : 'the document' }} →</NuxtLink>
           </section>
 
           <section class="panel map" data-test="area-map">
@@ -124,12 +131,15 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
                     <td class="num">{{ a.links_in ?? '—' }}</td>
                     <td class="num" data-test="open-questions">{{ a.open_questions ?? 0 }}</td>
                     <td>
+                      <div class="tags">
                       <span v-if="stateOf(a) === 'held'" class="tag held" :title="a.hold_reason ?? ''">held</span>
                       <span v-else-if="stateOf(a) === 'done'" class="tag ok">confirmed</span>
-                      <span v-else-if="stateOf(a) === 'quiet'" class="tag" title="Not confirmed, but nothing here waits on you: it is empty, or its agent is still writing">with its agent</span>
+                      <span v-else-if="stateOf(a) === 'quiet' && !allConfirmed(a) && !a.answered_points" class="tag" title="Not finished, but nothing here waits on you: it is empty, or its agent is still writing">with its agent</span>
                       <span v-else-if="a === next?.area" class="tag open">next</span>
-                      <span v-else-if="stateOf(a) !== 'left'" class="tag">to review</span>
+                      <span v-else-if="stateOf(a) === 'todo' && counts?.byArea.get(a.area)" class="tag">to review</span>
+                      <span v-for="o in open.get(a.area)" :key="o.text" class="tag" :class="{ open: o.who === 'you' }" :data-test="`open-${o.who}`">{{ plainText(o.text) }}</span>
                       <span v-if="a.left_open" class="tag" data-test="left-open">{{ leftOpen(a.left_open) }}</span>
+                      </div>
                     </td>
                   </tr>
                 </tbody>
@@ -142,6 +152,7 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
           <section class="panel card" data-test="plan">
             <h2>What is left</h2>
             <p class="big"><b>{{ left }}</b> of {{ totals.total }} items to confirm</p>
+            <p v-if="askedTotal" class="faint small" data-test="plan-questions">and {{ forYou(askedTotal) }}</p>
             <p v-if="closedLeft" class="faint small">{{ leftOpen(closedLeft) }}</p>
             <ul class="planlist">
               <li v-for="p in plan" :key="p.label">
@@ -156,7 +167,7 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
           <section class="panel card" data-test="blockers-summary">
             <h2>Blockers</h2>
             <ul class="facts">
-              <li><b>{{ b?.mine.length ?? 0 }}</b> questions only you can answer<template v-if="b?.mine.length">, the first {{ b.mine.filter(isAgentConflict).length }} raised by the area agents</template></li>
+              <li><b>{{ b?.mine.length ?? 0 }}</b> project questions only you can answer<template v-if="b?.mine.length">, the first {{ b.mine.filter(isAgentConflict).length }} raised by the area agents</template></li>
               <li><b>{{ b?.othersTotal ?? 0 }}</b> with {{ b?.others.length ?? 0 }} other owner{{ b?.others.length === 1 ? '' : 's' }}<template v-if="b?.others[0]">, most with {{ b.others[0].owner }} ({{ b.others[0].questions.length }})</template></li>
               <li><b>{{ v.check.stale_refs.length }}</b> stale ref{{ v.check.stale_refs.length === 1 ? '' : 's' }} for the agents to repoint</li>
               <li v-if="v.areas.some(a => a.hold_reason)"><b>{{ v.areas.filter(a => a.hold_reason).length }}</b> area held outside the project</li>
@@ -214,6 +225,9 @@ table { width: 100%; border-collapse: collapse; font-size: 13.5px }
 th, td { text-align: left; padding: 8px 10px; border-top: 1px solid var(--line); vertical-align: middle }
 th { font-weight: 500; color: var(--faint); font-size: 12px }
 .num { text-align: right; font-variant-numeric: tabular-nums }
+.tags { display: flex; flex-wrap: wrap; gap: 4px 5px }
+/* A long name breaks inside its tag rather than widening the table past its panel. */
+.tags .tag { white-space: normal; overflow-wrap: anywhere }
 tr.held td { color: var(--muted) }
 tr.done td { opacity: .75 }
 .sub { display: block; font-size: 11.5px }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { plainText } from '~/utils/markdown'
+import { whatRests } from '~/utils/projectView'
 import { areaLine, checkLists, checkSummary, inboxLink, inboxName, isOpenQuestion, KIND_LABEL, keyParts, leftOpen, questionsByOwner, REGISTER_TABS, registerTab, safeUrl, SPEC_STATUS_TONE } from '~/utils/project'
 import type { RegisterTab } from '~/utils/project'
 import type { ProjectView } from '~/utils/types'
@@ -10,7 +11,7 @@ import type { ProjectView } from '~/utils/types'
 const route = useRoute()
 const router = useRouter()
 const slug = computed(() => String(route.params.slug))
-const { project } = useDesk()
+const { project, developerName } = useDesk()
 const view = ref<ProjectView | null>(null)
 const error = ref<string | null>(null)
 
@@ -46,6 +47,8 @@ const counts = computed<Record<RegisterTab, number>>(() => ({
 }))
 const needsYou = computed(() => v.value?.areas.reduce((a, x) => a + x.needs_you, 0) ?? 0)
 const sessionOf = (area: string) => v.value?.areas.find(a => a.area === area)?.slug
+/** With nothing in the inbox, the same words as on the project's home page. */
+const rest = computed(() => whatRests(v.value!, developerName.value))
 </script>
 
 <template>
@@ -89,7 +92,7 @@ const sessionOf = (area: string) => v.value?.areas.find(a => a.area === area)?.s
               </NuxtLink>
             </li>
           </ol>
-          <p v-else class="faint empty">Nothing waits on you in any area.</p>
+          <p v-else class="faint empty" data-test="inbox-empty">{{ plainText(rest.title) }}. {{ rest.why }}</p>
         </section>
 
         <section class="areas" data-test="project-areas">

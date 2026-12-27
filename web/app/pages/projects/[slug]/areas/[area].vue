@@ -3,8 +3,8 @@ import type { Sent } from '~/components/EditsList.vue'
 import { agreedText, answeredText, asksEdit, editChangedText, notByKey, refList, refusedFor, waitingEdits } from '~/utils/changes'
 import type { Change } from '~/utils/changes'
 import { plainText } from '~/utils/markdown'
-import { isOpenQuestion, KIND_LABEL, leftOpen, safeUrl } from '~/utils/project'
-import { answeredBy, areaOrder, areaState, waitingByArea, checksFor, PASSES, reviewItems, sectionFor, sendBackBody, waitingOn } from '~/utils/projectView'
+import { inboxLink, isOpenQuestion, KIND_LABEL, leftOpen, safeUrl } from '~/utils/project'
+import { answeredBy, areaOrder, areaState, openIn, openWords, waitingByArea, checksFor, PASSES, reviewItems, sectionFor, sendBackBody, waitingOn } from '~/utils/projectView'
 import type { Pass, ReviewItem } from '~/utils/projectView'
 import type { LinearSource } from '~/utils/linear'
 import type { Had } from '~/utils/once'
@@ -468,6 +468,19 @@ const questionsOf = (it: ReviewItem) => (it.meta?.questions ?? []).map(ref => v.
 const strip = computed(() => v.value ? areaOrder(v.value.areas, v.value.inbox) : [])
 const waiting = computed(() => waitingByArea(v.value?.inbox ?? []))
 const stateOf = (a: Parameters<typeof areaState>[0]) => areaState(a, waiting.value)
+/** Its questions that wait for your answer: they are answered in the session, not in this review. */
+const still = computed(() => area.value && v.value ? openIn(area.value, v.value, desk.developerName.value) : null)
+const asked = computed(() => still.value?.asked ?? [])
+const openText = computed(() => still.value ? openWords(still.value).map(o => plainText(o.text)).join(' · ') : '')
+const countLine = computed(() => {
+  const a = area.value!
+  return [
+    a.items && `${a.items.confirmed} of ${a.items.total} confirmed`,
+    closed.value ? a.left_open && leftOpen(a.left_open) : `${items.value.length} ${openText.value ? 'to confirm' : 'wait on you'}`,
+    openText.value,
+    confirmedHere.value && `${confirmedHere.value} confirmed this visit`,
+  ].filter(Boolean).join(' · ')
+})
 /** The next area with something waiting on you, after this one. */
 const nextArea = computed(() => strip.value.find(a => a.area !== areaKey.value && stateOf(a) === 'todo') ?? null)
 </script>
@@ -486,7 +499,7 @@ const nextArea = computed(() => strip.value.find(a => a.area !== areaKey.value &
           <h1>{{ plainText(area.title) }}</h1>
         </div>
         <p class="faint" data-test="review-count">
-          <template v-if="area.items">{{ area.items.confirmed }} of {{ area.items.total }} confirmed · </template><template v-if="closed">{{ leftOpen(area.left_open!) }}</template><template v-else>{{ items.length }} wait on you</template><template v-if="confirmedHere"> · {{ confirmedHere }} confirmed this visit</template>
+          {{ countLine }}
           · <NuxtLink :to="`/sessions/${area.slug}`" class="alink">open the area's session</NuxtLink>
         </p>
       </section>
@@ -614,7 +627,9 @@ const nextArea = computed(() => strip.value.find(a => a.area !== areaKey.value &
         </article>
         <article v-else class="panel detail empty-detail">
           <p v-if="items.length">Nothing left in this pass. <button class="btn" @click="go(items[0]!.pass, items[0]!.ref)">Go to {{ PASSES.find(p => p.key === items[0]!.pass)!.label.toLowerCase() }}</button></p>
-          <p v-else>Nothing in {{ area.area }} waits on you.<template v-if="nextArea"> Next: <NuxtLink :to="`/projects/${slug}/areas/${nextArea.area}`" class="alink">{{ nextArea.area }}</NuxtLink>.</template></p>
+          <p v-else-if="asked.length">Nothing to confirm in {{ area.area }}, but {{ asked.length }} question{{ asked.length === 1 ? ' waits' : 's wait' }} for your answer: <NuxtLink :to="inboxLink(asked[0]!)" class="alink" data-test="open-question">{{ plainText(asked[0]!.title) }}</NuxtLink>.</p>
+          <p v-else-if="still?.mine.length">Nothing to confirm in {{ area.area }}, but {{ still.mine.length }} question{{ still.mine.length === 1 ? ' waits' : 's wait' }} for your answer: <NuxtLink :to="`/projects/${slug}/blockers`" class="alink">open blockers</NuxtLink>.</p>
+          <p v-else>Nothing in {{ area.area }} waits on you.<template v-if="openText"> Still open: {{ openText }}.</template><template v-if="nextArea"> Next: <NuxtLink :to="`/projects/${slug}/areas/${nextArea.area}`" class="alink">{{ nextArea.area }}</NuxtLink>.</template></p>
           <!-- "Your call" is gone with the last item, but not what became of the answer. -->
           <p v-if="status" class="status small" :class="status.ok ? 'ok' : 'bad'" role="status">{{ status.text }}</p>
         </article>
