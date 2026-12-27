@@ -357,13 +357,14 @@ test('what is open in a held or closed area is named too, and the table of areas
   await page.goto(`/projects/${name}`)
   await expect(next).toContainText('1 closed area with something left open')
   await expect(next).toHaveClass(/done/)
+  await expect(page.getByTestId('blockers-mine')).toHaveText('0 project questions only you can answer')
   // Open again, still held: a question there, and one of the project.
   await post(page, `/api/sessions/${stops}/reopen`, {})
   agent('question', 'add', 'STOPS-Q1', '--project', name, '--question', 'Also at night?', '--owner', 'e2e-developer', '--state', 'raised')
   await page.goto(`/projects/${name}`)
   await expect(next).toContainText('1 project question for you')
   await expect(next).toContainText('What else waits on you is in 1 held area: stops.')
-  await expect(page.getByTestId('blockers-summary')).toContainText('1 project question only you can answer')
+  await expect(page.getByTestId('blockers-mine')).toHaveText('1 project question only you can answer, the first 1 raised by the area agents')
   await expect(next).not.toHaveClass(/done/)
   await picture(page, 'held')
   // Every kind of tag at once, and a long name.

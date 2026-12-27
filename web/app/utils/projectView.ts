@@ -197,6 +197,12 @@ function questionsFor(others: Blockers['others'], total: number): string {
   return `${plural(total - nobody, 'project question')} for ${who}${nobody ? `, ${nobody} without an owner` : ''}`
 }
 
+/** The Blockers card on what waits for you, after its number. */
+export function mineLine({ mine }: Pick<Blockers, 'mine'>): string {
+  const agents = mine.filter(isAgentConflict).length
+  return `project question${mine.length === 1 ? '' : 's'} only you can answer${agents ? `, the first ${agents} raised by the area agents` : ''}`
+}
+
 /** The Blockers card on what waits for others, its number apart: "3" and "with 2 other owners,
  *  most with Theo Marsh (2), and 1 without an owner". Nobody is not an owner. */
 export function othersLine({ others, othersTotal }: Pick<Blockers, 'others' | 'othersTotal'>): { count: number, text: string } {
