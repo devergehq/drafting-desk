@@ -137,6 +137,8 @@ const flightBox = ref<HTMLElement | null>(null)
 const composer = ref<{ $el: HTMLElement } | null>(null)
 /** The composer without its text. */
 const frame = ref(0)
+/** The composer with all of its text, up to eight rows. */
+const composerWants = ref(0)
 const room = ref<number | null>(null)
 const threadLeast = ref(LEAST.thread)
 const questionsLeast = ref(0)
@@ -168,8 +170,8 @@ function measureRoom() {
   threadLeast.value = Math.max(LEAST.twoLines, Math.min(LEAST.thread, spare - frame.value - LEAST.text))
   room.value = free - line - questionsLeast.value - threadLeast.value
   // What the choices in flight get beside the questions, if they are not folded. From numbers that
-  // folding does not change, or the two would take turns.
-  const lists = free - LEAST.thread - c.offsetHeight
+  // folding does not change, nor what follows this a frame later, or they would take turns.
+  const lists = free - LEAST.thread - composerWants.value
   const noRoom = (px: number) => Math.max(px / 2, px - wanted) < LEAST.card
   // A notice above the page takes room for a while. It does not fold what is being read.
   const notice = parseFloat(style.getPropertyValue('--said')) || 0
@@ -191,7 +193,7 @@ function measureRoom() {
   })
 }
 useSizes(() => [panel.value, header.value, fold.value, questions.value, flightBox.value, composer.value?.$el], measureRoom)
-watch([frame, focus, () => flying.value.length, () => points.value.length], measureRoom, { flush: 'post' })
+watch([frame, composerWants, focus, () => flying.value.length, () => points.value.length], measureRoom, { flush: 'post' })
 </script>
 
 <template>
@@ -262,7 +264,7 @@ watch([frame, focus, () => flying.value.length, () => points.value.length], meas
         <PointCard v-if="expanded === p.ref" :point="p" />
       </template>
     </div>
-    <Composer ref="composer" class="comp" @frame="frame = $event" :room="room" :section="section" :ref-id="scope.kind === 'point' ? scope.ref : null" :placeholder="`${placeholder} (Shift-Enter for a new line)`" takes-drafts draft-key="panel" />
+    <Composer ref="composer" class="comp" @frame="frame = $event" @wants="composerWants = $event" :room="room" :section="section" :ref-id="scope.kind === 'point' ? scope.ref : null" :placeholder="`${placeholder} (Shift-Enter for a new line)`" takes-drafts draft-key="panel" />
   </aside>
 </template>
 

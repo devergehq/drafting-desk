@@ -9,7 +9,9 @@ import type { Had } from '~/utils/once'
 // `room`: the most height all of this may take, where that is less than eight rows need.
 const props = withDefaults(defineProps<{ section: string, refId?: string | null, placeholder: string, withNotYet?: boolean, takesDrafts?: boolean, draftKey?: string | null, room?: number | null }>(), { refId: null, withNotYet: false, takesDrafts: false, draftKey: null, room: null })
 /** All of its height but the text's own: it changes with the question above the box. */
-const emit = defineEmits<{ frame: [px: number] }>()
+/** `wants`: the height it takes with room for all it may show. Its own height follows the room a
+ *  frame later, and must not decide what else has room. */
+const emit = defineEmits<{ frame: [px: number], wants: [px: number] }>()
 const s = useSession()
 const { signInHow, answered } = useDesk()
 const drafts = useDrafts()
@@ -22,11 +24,17 @@ const all = ref<HTMLElement | null>(null)
 const frame = ref(0)
 /** What `room` leaves for the text: all but the frame, the line below, and the question above. */
 const textRoom = computed(() => props.room === null ? null : props.room - frame.value)
-useSizes(() => [all.value], () => {
-  if (!all.value || !box.value) return
-  frame.value = all.value.offsetHeight - box.value.offsetHeight
+function measure() {
+  const e = box.value
+  if (!all.value || !e) return
+  frame.value = all.value.offsetHeight - e.offsetHeight
   emit('frame', frame.value)
-})
+  const most = COMPOSER_ROWS * parseFloat(getComputedStyle(e).lineHeight) + 8
+  emit('wants', frame.value + Math.min(e.scrollHeight, Math.round(most)))
+}
+useSizes(() => [all.value], measure)
+// A row more changes no size where the box is as high as it may be.
+watch(text, measure, { flush: 'post' })
 // Enter presses this button, so it is judged as one press like any other.
 const go = ref<HTMLButtonElement | null>(null)
 

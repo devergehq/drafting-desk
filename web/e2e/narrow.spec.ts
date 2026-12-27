@@ -64,7 +64,8 @@ test('also with a long title, a message on its way, a pull request and a suggest
   await look(page, `/sessions/${slug}`, 'activity-queue', 'busy')
   // What stays in place while the page scrolls starts below the bar, however high it is.
   await page.setViewportSize({ width: 640, height: 600 })
-  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--top'))).toBe(`${await page.locator('header.top').evaluate(e => (e as HTMLElement).offsetHeight)}px`)
+  await expect.poll(() => page.evaluate(() =>
+    getComputedStyle(document.documentElement).getPropertyValue('--top') === `${document.querySelector<HTMLElement>('header.top')!.offsetHeight}px`)).toBe(true)
   // What is cut off can be read in the tooltip.
   await expect(page.getByTestId('suggest-chip')).toHaveAttribute('title', 'Agent suggests closing: Dropped. Built elsewhere')
   // With the mouse, as a person does it.
@@ -523,6 +524,35 @@ for (const high of [500, 520]) {
     await page.locator('main').getByRole('button', { name: 'Choose A' }).first().click()
     await expect(page.getByTestId('notice')).toBeVisible()
     await settled(page, async () => await page.locator('[data-trail]').count() === 4 ? [] : ['the list is folded'], 'after the choice')
+    await page.context().close()
+  })
+}
+
+for (const [mode, low, high] of [['docked', 440, 520], ['docked', 440, 560], ['docked', 480, 600], ['focus', 440, 520]] as const) {
+  test(`with a long message in the box, what is being read stays open in a higher window and beside a notice, ${mode} from ${low} to ${high} px`, async ({ browser }) => {
+    const page = await developerPage(browser)
+    const slug = await flying(page, `long-${mode}-${low}-${high}`)
+    await page.setViewportSize({ width: 1280, height: low })
+    await page.goto(`/sessions/${slug}?view=workbook&section=backend`)
+    if (mode === 'focus') await page.getByTestId('focus').click()
+    await page.getByTestId('composer').fill(Array(9).fill('A roof').join('\n'))
+    await page.getByTestId('in-flight-fold').click()
+    await page.locator('[data-read="D-1"]').click()
+    const [panel, writeup] = [page.getByTestId('agent-panel'), page.getByTestId('trail-writeup')]
+    await expect(writeup).toBeVisible()
+    const kept = async () => await writeup.count() ? [] : ['the write-up is gone']
+    for (const height of [high, low, high]) {
+      await page.setViewportSize({ width: 1280, height })
+      await page.waitForTimeout(200)
+      await settled(page, kept, `at ${height} px`)
+    }
+    const full = await panel.evaluate(e => e.clientHeight)
+    await page.route('**/api/**', r => r.abort())
+    await expect.poll(() => panel.evaluate(e => e.clientHeight), { timeout: 20_000 }).toBeLessThan(full)
+    await settled(page, kept, 'with the notice')
+    await page.unroute('**/api/**')
+    await expect.poll(() => panel.evaluate(e => e.clientHeight), { timeout: 20_000 }).toBe(full)
+    await settled(page, kept, 'and without it again')
     await page.context().close()
   })
 }
