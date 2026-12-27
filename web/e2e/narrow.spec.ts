@@ -410,6 +410,19 @@ for (const mode of ['docked', 'focus'] as const) {
   })
 }
 
+test('the folded questions are one row, also with letters that are a little wider (DEV-1940)', async ({ browser }) => {
+  const page = await developerPage(browser)
+  const slug = await flying(page, 'one-row')
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto(`/sessions/${slug}?view=workbook&section=backend`)
+  await page.getByTestId('composer').fill('A roof')
+  const line = page.getByTestId('asks-folded')
+  const before = await line.evaluate(e => e.clientHeight)
+  await line.evaluate((e) => { e.style.letterSpacing = `${parseFloat(getComputedStyle(e).letterSpacing) + 0.3}px` })
+  expect(await line.evaluate(e => e.clientHeight)).toBe(before)
+  await page.context().close()
+})
+
 test('without room for a card, the choices in flight are one line that opens (DEV-1939)', async ({ browser }) => {
   const page = await developerPage(browser)
   const slug = await flying(page, 'one-line')

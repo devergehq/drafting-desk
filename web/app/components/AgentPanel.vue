@@ -259,7 +259,8 @@ watch([frame, focus, () => flying.value.length, () => points.value.length], meas
 .r2 { display: flex; gap: 8px; align-items: center }
 .tie { font-size: 11.5px; color: var(--agent); background: var(--agent-soft); padding: 2px 8px; border-radius: 6px }
 .asks { display: grid; gap: 6px; min-height: var(--questions); max-height: 45vh; overflow-y: auto; border-top: 1px solid var(--line); padding-top: 8px }
-.fold { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--open); background: none; border: 0; border-top: 1px solid var(--line); padding: 8px 0 0; text-align: left; cursor: pointer }
+/* Its words have to fit in one row, also with letters that are a little wider: the thread pays for a second one. */
+.fold { font-size: 11px; letter-spacing: .01em; text-transform: uppercase; color: var(--open); background: none; border: 0; border-top: 1px solid var(--line); padding: 8px 0 0; text-align: left; cursor: pointer }
 .prow { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; text-align: left; font: inherit; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 10px; cursor: pointer }
 .prow:hover, .prow.on { border-color: var(--open) }
 .pt { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
