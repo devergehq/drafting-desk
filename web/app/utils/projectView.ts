@@ -9,6 +9,7 @@ import { changeOn } from './changes'
 import type { Change } from './changes'
 import { canConfirm, needsYou } from './desk'
 import { isOpenQuestion, leftOpen } from './project'
+import { shownHash } from './shown'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
@@ -420,7 +421,7 @@ export function reviewItems(p: Package, v: Pick<ProjectView, 'requirements' | 'q
     out.push({ kind: 'requirement', ref: r.ref, hash: r.content_hash, status: r.status, pass: passOf('requirement', meta, v.questions)!, blocks: blocks.get(r.ref) ?? 0, label: r.key ?? r.ref, title: r.text, item: r, meta })
   }
   for (const d of p.decisions.filter(needsYou)) {
-    out.push({ kind: 'decision', ref: d.ref, hash: d.content_hash, status: d.status, pass: 'rules', blocks: blocks.get(d.ref) ?? 0, label: d.alias ?? d.ref, title: d.title, item: d })
+    out.push({ kind: 'decision', ref: d.ref, hash: shownHash(d), status: d.status, pass: 'rules', blocks: blocks.get(d.ref) ?? 0, label: d.alias ?? d.ref, title: d.title, item: d })
   }
   for (const s of p.sheets.filter(needsYou)) {
     out.push({ kind: 'sheet', ref: s.ref, hash: s.content_hash, status: s.status, pass: 'sheets', blocks: blocks.get(s.ref) ?? 0, label: s.alias ?? s.ref, title: s.title, item: s })

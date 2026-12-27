@@ -22,8 +22,10 @@ export interface Unfinished {
 
 /** What is still unfinished: unconfirmed items, items to reconfirm, unanswered points, gaps. */
 export function unfinished(d: Desk, p: Package): Unfinished[] {
+  // Closing is not a yes to a decision: only its words count here, not the notes beside it.
+  const words = new Map(p.decisions.map(x => [x.ref, x.content_hash]))
   const waiting: Unfinished[] = reviewItems(p).map(i => ({
-    ref: i.ref, hash: i.hash, text: i.text, section: i.section, point: false,
+    ref: i.ref, hash: words.get(i.ref) ?? i.hash, text: i.text, section: i.section, point: false,
     why: i.change?.edit ? 'to be changed' as const : i.change && !i.change.by ? 'to be withdrawn' as const : i.status === 'needs_reconfirm' ? 'needs reconfirm' as const : 'unconfirmed' as const,
   }))
   const points: Unfinished[] = d.points.filter(asksYou)

@@ -2,6 +2,10 @@
  *  `changed`: how to say that it changed, where "… was changed" would read oddly. */
 export interface Read { id: string, label: string, hash: string, changed?: string }
 
+/** What a press for this item is for: its words, and the notes that stand beside a decision. The
+ *  server compares it with what counts now. */
+export const shownHash = (i: { content_hash: string, noted_hash?: string }): string => i.noted_hash ?? i.content_hash
+
 /**
  * A press counts only for what the reader was shown, and what has not changed since (DEV-1711).
  * The page asks the desk again every few seconds, and an agent may have rewritten the item in

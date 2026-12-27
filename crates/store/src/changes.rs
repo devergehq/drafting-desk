@@ -882,7 +882,7 @@ impl crate::model::Package {
             .any(|(r, s)| r == reference && s == Status::Confirmed)
     }
 
-    /// The content hash of a live item, as the page shows it.
+    /// The hash of a live item as the page shows it, with the notes beside a decision.
     fn hash_of(&self, reference: &str) -> Option<&String> {
         let live = |s: Status| s.is_live();
         let r = self
@@ -899,7 +899,7 @@ impl crate::model::Package {
             .decisions
             .iter()
             .find(|d| d.reference == reference && live(d.status))
-            .map(|d| &d.content_hash);
+            .map(|d| d.as_shown());
         r.or(s).or(d)
     }
 

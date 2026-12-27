@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { confirmPlan } from '~/utils/decisions'
 import { plainText } from '~/utils/markdown'
+import { shownHash } from '~/utils/shown'
 import { clock, switchable } from '~/utils/trail'
 import type { Opened, Trail } from '~/utils/trail'
 
@@ -36,7 +37,7 @@ async function sendBack() {
   const d = t.value.decision
   if (!d) return
   const sent = note.value
-  if (!await s.notWhy(d.ref, d.content_hash, sent.trim())) return
+  if (!await s.notWhy(d.ref, shownHash(d), sent.trim())) return
   if (note.value !== sent) return
   toggled.value = false
   note.value = ''
@@ -68,7 +69,7 @@ async function sendBack() {
     </p>
 
     <button v-if="t.decision && t.stage === 'waiting' && !shown" class="linkish more" :data-read="t.decision.ref" @click="shown = true">Read {{ t.decision.ref }}'s write-up and confirm ▸</button>
-    <div v-if="t.decision && t.stage === 'waiting' && shown" v-shows="readOf(s.slug.value, [{ ref: t.decision.ref, hash: t.decision.content_hash }])" class="writeup" data-test="trail-writeup">
+    <div v-if="t.decision && t.stage === 'waiting' && shown" v-shows="readOf(s.slug.value, [{ ref: t.decision.ref, hash: shownHash(t.decision) }])" class="writeup" data-test="trail-writeup">
       <h4><span class="mono ref">{{ t.decision.ref }}</span> {{ plainText(t.decision.title) }}</h4>
       <div class="opt chosen"><span class="eyebrow okc">Chosen · {{ t.decision.chosen.label }}</span><BlockText data-field="decision-reason" :text="t.decision.chosen.summary || t.decision.chosen.label" /></div>
       <div v-for="o in t.decision.rejected" :key="o.label" class="opt"><span class="eyebrow">Rejected · {{ o.label }}</span><i data-field="rejected-reason">Lost because: <InlineText :text="o.rejected_reason ?? ''" /></i></div>
@@ -83,7 +84,7 @@ async function sendBack() {
       </div>
       <form v-if="writing" class="why" @submit.prevent="sendBack">
         <input :value="note" placeholder="What was the reason? (optional)" aria-label="Why you chose it" data-test="not-why-note" @input="write(($event.target as HTMLInputElement).value)">
-        <button class="btn small" :disabled="!s.developer.value" :data-busy="s.busy.value || null" data-test="not-why-send" v-signs:not-why="{ items: readOf(s.slug.value, [{ ref: t.decision.ref, hash: t.decision.content_hash }]) }">Send back</button>
+        <button class="btn small" :disabled="!s.developer.value" :data-busy="s.busy.value || null" data-test="not-why-send" v-signs:not-why="{ items: readOf(s.slug.value, [{ ref: t.decision.ref, hash: shownHash(t.decision) }]) }">Send back</button>
       </form>
     </div>
     <p v-if="t.stage === 'done' && t.decision" class="faint small">Folded into {{ t.decision.ref }}'s history</p>

@@ -393,6 +393,11 @@ pub struct Decision {
     /// while it waits for them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub other_choice: Vec<crate::OtherChoice>,
+    /// `content_hash` with the notes in `other_choice`: what a yes to this decision is for. Absent
+    /// without a note. It is compared and never stored, or a note would make what was confirmed
+    /// look changed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub noted_hash: Option<String>,
     pub withdrawn_reason: Option<String>,
     pub links: Vec<Link>,
     pub status: Status,
@@ -609,5 +614,12 @@ impl std::fmt::Display for ItemRef {
             ItemRef::Sheet(n) => write!(f, "S-{n}"),
             ItemRef::Decision(n) => write!(f, "D-{n}"),
         }
+    }
+}
+
+impl Decision {
+    /// What the developer is shown to say yes to: its content, and the notes beside it.
+    pub fn as_shown(&self) -> &String {
+        self.noted_hash.as_ref().unwrap_or(&self.content_hash)
     }
 }

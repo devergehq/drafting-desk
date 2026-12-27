@@ -94,3 +94,79 @@ test('the page of an area in a project says it, too', async ({ browser }) => {
   await expect(page.getByTestId('your-call').getByTestId('other-choice')).toHaveText(OTHER)
   await page.context().close()
 })
+
+// A press is for the notes that were on the screen, as for the words of the decision.
+const picture = (page: Page, name: string) => process.env.PICTURES ? page.screenshot({ path: `${process.env.PICTURES}/${name}.png` }) : null
+const statusOf = (slug: string, ref: string) => show(slug).decisions.find(d => d.ref === ref)!.status
+/** The page keeps what it has: the desk answers its questions as it did before. */
+async function hold(page: Page, slug: string, without = false) {
+  const now = await (await page.request.get(`/api/sessions/${slug}`)).json()
+  if (without) for (const d of now.decisions) { delete d.other_choice; delete d.noted_hash }
+  await page.route(url => url.pathname === `/api/sessions/${slug}`, r => r.request().method() === 'GET' ? r.fulfill({ json: now }) : r.continue())
+}
+
+for (const late of [true, false]) {
+  test(`a note that was not on the screen stops the yes to a replacement, ${late ? 'also while the page has not heard of it' : 'and the page says that something changed'}`, async ({ browser }) => {
+    const page = await developerPage(browser)
+    const slug = await settled(page, `yes ${late}`)
+    await confirm(page, slug, show(slug).decisions)
+    decide(slug, 'Glass roofs', 'A: it is bright', '--supersedes', 'D-1')
+    await hold(page, slug, true)
+    await page.goto(decisions(slug, 'D-2'))
+    const d2 = page.locator('[data-detail="D-2"]')
+    await expect(d2.getByTestId('change-yes')).toBeVisible()
+    await expect(d2.getByTestId('other-choice')).toHaveCount(0)
+    await page.waitForTimeout(600)
+    if (!late) {
+      await page.unrouteAll()
+      await expect(d2.getByTestId('other-choice')).toHaveText(OTHER, { timeout: 15_000 })
+    }
+    await d2.getByTestId('change-yes').click()
+    const said = page.getByText(late ? /D-2 changed since you looked at it/ : /D-2 was changed while you were looking at it/).first()
+    await expect(said).toBeVisible()
+    await picture(page, late ? 'refused' : 'told')
+    expect(statusOf(slug, 'D-1')).toBe('confirmed')
+    expect(statusOf(slug, 'D-2')).toBe('proposed')
+
+    // With the note on the screen, the yes counts.
+    if (late) await page.unrouteAll()
+    await expect(d2.getByTestId('other-choice')).toHaveText(OTHER, { timeout: 15_000 })
+    await expect(async () => {
+      if (statusOf(slug, 'D-2') === 'confirmed') return
+      await d2.getByTestId('change-yes').click({ timeout: 1000 })
+      await expect.poll(() => statusOf(slug, 'D-2'), { timeout: 1500 }).toBe('confirmed')
+    }).toPass({ timeout: 15_000 })
+    await page.context().close()
+  })
+}
+
+test('a page without the note confirms neither the decision nor all at once', async ({ browser }) => {
+  const page = await developerPage(browser)
+  const slug = await settled(page, 'unnoted')
+  decide(slug, 'Glass roofs', 'A: it is bright', '--supersedes', 'D-1')
+  await hold(page, slug, true)
+  await page.goto(decisions(slug, 'D-2'))
+  await expect(page.locator('[data-detail="D-2"]')).toBeVisible()
+  await page.waitForTimeout(600)
+  await page.getByTestId('detail-confirm').click()
+  await expect(page.getByTestId('notice')).toContainText('D-2 changed since you looked at it')
+  expect(statusOf(slug, 'D-2')).toBe('proposed')
+
+  await page.goto(`/sessions/${slug}?view=board`)
+  await page.getByTestId('review-all').click()
+  await page.waitForTimeout(600)
+  const sent = page.waitForResponse(r => r.url().endsWith('/confirm'))
+  await page.getByTestId('confirm-all').click()
+  expect((await sent).status()).toBe(409)
+  expect(statusOf(slug, 'D-2')).toBe('proposed')
+
+  // With the note, all at once works.
+  await page.unrouteAll()
+  await page.goto(`/sessions/${slug}?view=board`)
+  await page.getByTestId('review-all').click()
+  await expect(page.locator('[data-review-item="D-2"]').getByTestId('other-choice')).toHaveText(OTHER)
+  await page.waitForTimeout(600)
+  await page.getByTestId('confirm-all').click()
+  await expect.poll(() => statusOf(slug, 'D-2')).toBe('confirmed')
+  await page.context().close()
+})

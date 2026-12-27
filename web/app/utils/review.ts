@@ -4,6 +4,7 @@
 import { changeOn } from './changes'
 import type { Change } from './changes'
 import { needsYou } from './desk'
+import { shownHash } from './shown'
 import type { AmendedCause, Link, OtherChoice, Package, ReconfirmCause, SectionKey, Status } from './types'
 
 export type ReviewKind = 'Requirement' | 'Sheet' | 'Decision'
@@ -42,7 +43,7 @@ export function reviewItems(p: Package): ReviewItem[] {
       status: x.status, links: x.links, changed: x.changed ?? [], last_confirmed_at: x.last_confirmed_at ?? null,
     })),
     ...p.decisions.filter(needsYou).map(d => ({
-      ref: d.ref, hash: d.content_hash, kind: 'Decision' as const, text: `${d.title}: ${d.chosen.label}`, section: 'decisions' as const,
+      ref: d.ref, hash: shownHash(d), kind: 'Decision' as const, text: `${d.title}: ${d.chosen.label}`, section: 'decisions' as const,
       status: d.status, links: d.links, changed: d.changed ?? [], last_confirmed_at: d.last_confirmed_at ?? null, other: d.other_choice,
     })),
   ].map((i) => {

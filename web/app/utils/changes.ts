@@ -2,6 +2,7 @@
 // force, and the developer answers. Pure, so the unit tests can hold it.
 import { wordDiff } from './diff'
 import type { DiffPart } from './diff'
+import { shownHash } from './shown'
 import type { Link, Package, Status, Waiting, WaitingEdit } from './types'
 
 /** A question to answer, asked on the new item, or on the one that would go. */
@@ -18,7 +19,7 @@ export interface Change {
   affects?: string[]
 }
 
-interface Item { ref: string, content_hash: string, status: Status, last_confirmed_at: string | null, waiting?: Waiting | null, replaces?: { id: number, ref: string } | null, title?: string, text?: string, intent?: string | null, body?: string, mermaid?: string, links?: Link[] }
+interface Item { ref: string, content_hash: string, noted_hash?: string, status: Status, last_confirmed_at: string | null, waiting?: Waiting | null, replaces?: { id: number, ref: string } | null, title?: string, text?: string, intent?: string | null, body?: string, mermaid?: string, links?: Link[] }
 
 const find = (p: Package, ref: string): Item | undefined =>
   [...p.requirements, ...p.sheets, ...p.decisions].find(x => x.ref === ref)
@@ -38,8 +39,8 @@ export function changeOn(p: Package, ref: string): Change | null {
   const to = x.replaces ? null : x.waiting!.edit
   return {
     id: x.replaces?.id ?? x.waiting!.id,
-    old: { ref: old.ref, hash: old.content_hash, title: old.title ?? old.text ?? '', confirmed_at: old.last_confirmed_at },
-    by: x.replaces ? { ref: x.ref, hash: x.content_hash } : null,
+    old: { ref: old.ref, hash: shownHash(old), title: old.title ?? old.text ?? '', confirmed_at: old.last_confirmed_at },
+    by: x.replaces ? { ref: x.ref, hash: shownHash(x) } : null,
     // The agent may have left out the full stop, and a sentence follows.
     reason: x.replaces ? '' : x.waiting!.reason.replace(/[^.!?…]$/, '$&.'),
     ...(to && {

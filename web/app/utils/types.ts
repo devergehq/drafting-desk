@@ -203,6 +203,8 @@ export interface Decision {
   replaces?: { id: number, ref: string } | null
   /** Questions that it settles with another option than you chose, while it waits for you (0.21.0). */
   other_choice?: OtherChoice[]
+  /** `content_hash` with these notes, when there are any: see `shownHash`. */
+  noted_hash?: string
   withdrawn_reason: string | null
   links: Link[]
   status: Status

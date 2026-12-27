@@ -6,6 +6,7 @@ import { STATUS_LABEL } from '~/utils/desk'
 import { plainText } from '~/utils/markdown'
 import { isCrossArea, KIND_LABEL } from '~/utils/project'
 import { causeText, reliance } from '~/utils/review'
+import { shownHash } from '~/utils/shown'
 import { inFlight, stageWords, trails } from '~/utils/trail'
 import type { Trail } from '~/utils/trail'
 import type { AmendedCause, ReconfirmCause } from '~/utils/types'
@@ -57,7 +58,7 @@ function openFlight(t: Trail) {
 }
 
 const plan = computed(() => s.pkg.value && current.value ? confirmPlan(s.pkg.value, current.value) : null)
-reading.follow(() => current.value && { ref: current.value.item.ref, text: (plan.value?.items ?? []).map(i => i.hash).join(' ') || current.value.item.content_hash },
+reading.follow(() => current.value && { ref: current.value.item.ref, text: (plan.value?.items ?? []).map(i => i.hash).join(' ') || shownHash(current.value.item) },
   () => s.pkg.value ? { item: current.value?.item.ref } : null)
 const events = computed(() => s.pkg.value && current.value ? decisionHistory(current.value, s.pkg.value, s.desk.value) : [])
 const point = computed(() => current.value?.kind === 'decision' ? settles(s.desk.value, current.value.item.ref, s.pkg.value ?? undefined) : undefined)
@@ -132,7 +133,7 @@ const shortcutNote = useShortcuts({ j: move(1), k: move(-1), c: confirmByKey })
       </div>
     </section>
 
-    <section v-if="current" v-shows="readOf(s.slug.value, [{ ref: current.item.ref, hash: current.item.content_hash }])" class="detail panel" :data-detail="current.item.ref">
+    <section v-if="current" v-shows="readOf(s.slug.value, [{ ref: current.item.ref, hash: shownHash(current.item) }])" class="detail panel" :data-detail="current.item.ref">
       <header class="dh">
         <h2>
           <span class="mono ref">{{ current.item.ref }}</span>
