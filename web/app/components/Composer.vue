@@ -8,6 +8,8 @@ import type { Had } from '~/utils/once'
 // typed is kept until it is sent, under `draftKey`, or else under what it is about.
 // `room`: the most height all of this may take, where that is less than eight rows need.
 const props = withDefaults(defineProps<{ section: string, refId?: string | null, placeholder: string, withNotYet?: boolean, takesDrafts?: boolean, draftKey?: string | null, room?: number | null }>(), { refId: null, withNotYet: false, takesDrafts: false, draftKey: null, room: null })
+/** All of its height but the text's own: it changes with the question above the box. */
+const emit = defineEmits<{ frame: [px: number] }>()
 const s = useSession()
 const { signInHow, answered } = useDesk()
 const drafts = useDrafts()
@@ -17,18 +19,14 @@ useUnsent(() => !!text.value.trim())
 const lines = computed(() => text.value ? text.value.split('\n').length : 0)
 const box = ref<HTMLTextAreaElement | null>(null)
 const all = ref<HTMLElement | null>(null)
+const frame = ref(0)
 /** What `room` leaves for the text: all but the frame, the line below, and the question above. */
-const textRoom = ref<number | null>(null)
-function measure() {
-  if (all.value && box.value) textRoom.value = props.room === null ? null : props.room - (all.value.offsetHeight - box.value.offsetHeight)
-}
-let observer: ResizeObserver | undefined
-onMounted(() => {
-  observer = new ResizeObserver(measure)
-  observer.observe(all.value!)
+const textRoom = computed(() => props.room === null ? null : props.room - frame.value)
+useSizes(() => [all.value], () => {
+  if (!all.value || !box.value) return
+  frame.value = all.value.offsetHeight - box.value.offsetHeight
+  emit('frame', frame.value)
 })
-onUnmounted(() => observer?.disconnect())
-watch(() => props.room, measure, { flush: 'post' })
 // Enter presses this button, so it is judged as one press like any other.
 const go = ref<HTMLButtonElement | null>(null)
 
