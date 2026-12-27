@@ -436,6 +436,8 @@ export interface ProjectArea {
   covered: number
   needs_you: number
   open_points: number
+  /** Every open question of the area: its own, and the project's that hold its keys (0.23.7). */
+  open_questions?: number
   /** Set while the area's session is closed: what would need you were it open. `needs_you` is 0 then. */
   left_open?: number | null
   rules: number
@@ -451,7 +453,7 @@ export interface ProjectArea {
 export interface ItemCounts { total: number, confirmed: number, requirements: number, sheets: number, decisions: number, rules: number, patterns: number }
 
 /** One file `project export` would write, rendered now (GET /api/projects/{slug}/preview). */
-export interface PreviewFile { path: string, markdown: string, items_total: number, items_confirmed: number, ready: boolean }
+export interface PreviewFile { path: string, markdown: string, items_total: number, items_confirmed: number, /** 0.23.7, of the areas it describes as a whole. */ open_questions?: number, left_open?: number, ready: boolean }
 
 export interface ProjectRequirement {
   key: string

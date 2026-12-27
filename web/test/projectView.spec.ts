@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { anchorHeadings, areaOrder, areaState, blockers, docLink, chaseText, currentStage, duration, fileTitle, gate, isAgentConflict, isMine, journey, leadOwner, nextAction, passCounts, passOf, readingMinutes, reviewItems, sendBackBody, staleByTarget } from '../app/utils/projectView'
+import { anchorHeadings, areaOrder, areaState, blockers, draftLine, fileOpen, docLink, chaseText, currentStage, duration, fileTitle, gate, isAgentConflict, isMine, journey, leadOwner, nextAction, passCounts, passOf, readingMinutes, reviewItems, sendBackBody, staleByTarget } from '../app/utils/projectView'
 import type { Package, PreviewFile, ProjectArea, ProjectCheck, ProjectQuestion, ProjectRequirement, ProjectView } from '../app/utils/types'
 
 const cov = { total: 0, covered: 0, gaps: [], proposed: 0, needs_reconfirm: 0 }
@@ -121,6 +121,15 @@ describe('journey', () => {
     const s = journey(v, files)
     expect(s.map(x => x.value)).toEqual(['240 keys', '240 / 240', '0 / 510', '150 / 240', '6 / 6', '1 / 2'])
     expect(currentStage(s)).toBe('confirmed')
+  })
+  it('says why a file is a draft, and never "0 of n"', () => {
+    const f = (o: Partial<PreviewFile>): PreviewFile => ({ path: 'areas/data.md', markdown: '', items_total: 2, items_confirmed: 2, ready: false, ...o })
+    expect(fileOpen(f({}))).toBe('')
+    expect(fileOpen(f({ open_questions: 1 }))).toBe('1 open question')
+    expect(fileOpen(f({ open_questions: 2, left_open: 1 }))).toBe('2 open questions · 1 left open at close')
+    expect(draftLine(f({ open_questions: 1 }))).toBe('Draft: 1 open question.')
+    expect(draftLine(f({ items_confirmed: 1 }))).toBe('Draft: 1 of 2 items here are proposed, not confirmed. The export marks them so.')
+    expect(draftLine(f({ items_confirmed: 1, left_open: 2 }))).toBe('Draft: 1 of 2 items here are proposed, not confirmed. The export marks them so. 2 left open at close.')
   })
   it('gates on confirms and the check, and lists open questions without blocking', () => {
     const g = gate({ ...v, questions: [q('Q1', 'Nora')] }, files, '/projects/trams')

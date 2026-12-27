@@ -78,6 +78,13 @@ pub struct Question {
     pub keys: Vec<String>,
 }
 
+impl Question {
+    /// Whether nobody has answered or withdrawn it.
+    pub fn is_open(&self) -> bool {
+        matches!(self.state.as_str(), "draft" | "raised")
+    }
+}
+
 /// Changes to an open question. `None` leaves a field as it is.
 #[derive(Debug, Clone, Default)]
 pub struct QuestionUpdate {
@@ -106,6 +113,13 @@ pub struct AreaView {
     /// open. `needs_you` and `open_points` are 0 then, and the inbox has nothing from it: an
     /// answer would be refused.
     pub left_open: Option<usize>,
+    /// Its own questions that no decision settles yet, one that is answered and not written up
+    /// too. While the session is closed only the latter: the others are in `left_open`.
+    #[serde(skip)]
+    pub unsettled: usize,
+    /// `unsettled`, and the project's open questions that hold one of its keys. The one count of
+    /// an area's open questions, for its row on the project's page and for its file.
+    pub open_questions: usize,
     pub rules: usize,
     pub decisions: usize,
     pub sheets: usize,
@@ -140,6 +154,11 @@ pub struct PreviewFile {
     /// items (rulings, open questions, traceability) counts 0 of 0 and is ready.
     pub items_total: usize,
     pub items_confirmed: usize,
+    /// For a file that describes a whole area, or all of them: questions that nothing settles yet.
+    pub open_questions: usize,
+    /// The same for closed areas: their [`AreaView::left_open`].
+    pub left_open: usize,
+    /// All items confirmed, no open question, and nothing left open.
     pub ready: bool,
 }
 
@@ -1250,7 +1269,7 @@ impl Store {
         // Both or neither.
         self.whole(|s| {
             let q = s.question(project, reference)?;
-            if !matches!(q.state.as_str(), "draft" | "raised") {
+            if !q.is_open() {
                 return Err(StoreError::Invalid(format!(
                     "question {} is {}: only a draft or raised question takes an answer",
                     q.reference, q.state
@@ -1961,6 +1980,18 @@ impl Store {
                 needs_you: asks(d.counts.needs_you),
                 open_points: asks(d.points.iter().filter(|x| x.needs_you()).count()),
                 left_open: closed.then_some(d.counts.needs_you),
+                unsettled: d
+                    .points
+                    .iter()
+                    .filter(|x| {
+                        if x.needs_you() {
+                            !closed
+                        } else {
+                            x.state == crate::desk::PointState::Answered
+                        }
+                    })
+                    .count(),
+                open_questions: 0,
                 rules: p
                     .decisions
                     .iter()
@@ -1976,6 +2007,15 @@ impl Store {
                 items: item_counts(p),
                 links_in: links_in.get(&area).copied().unwrap_or(0),
             });
+        }
+        let open: Vec<&Question> = questions.iter().filter(|q| q.is_open()).collect();
+        for a in &mut areas {
+            let holds = |q: &&&Question| {
+                requirements
+                    .iter()
+                    .any(|r| r.area == a.area && q.keys.contains(&r.key))
+            };
+            a.open_questions = a.unsettled + open.iter().filter(holds).count();
         }
         // A closed session refuses every answer, so nothing in it asks for one.
         let closed: HashSet<&str> = areas
@@ -2084,10 +2124,7 @@ impl Store {
         }
         // A key a question holds open, answered by a live satisfying item, is flagged so
         // the item says "designed to the spec text" rather than treating it as settled.
-        let open_q: Vec<&Question> = questions
-            .iter()
-            .filter(|q| q.state == "draft" || q.state == "raised")
-            .collect();
+        let open_q: Vec<&Question> = questions.iter().filter(|q| q.is_open()).collect();
         for p in packages {
             let area = p
                 .session
@@ -2158,12 +2195,15 @@ impl Store {
             .into_iter()
             .map(|(path, markdown)| {
                 let (items_total, items_confirmed) = file_items(&path, &packages);
+                let (open_questions, left_open) = file_open(&path, &v);
                 PreviewFile {
-                    ready: items_confirmed == items_total,
+                    ready: items_confirmed == items_total && open_questions + left_open == 0,
                     path,
                     markdown,
                     items_total,
                     items_confirmed,
+                    open_questions,
+                    left_open,
                 }
             })
             .collect())
@@ -2308,6 +2348,24 @@ fn file_items(path: &str, packages: &[Package]) -> (usize, usize) {
         }
     }
     (total, confirmed)
+}
+
+/// What is open in the areas a file describes as a whole: questions, and what closed areas left open.
+/// README describes all of them, and waits for every open question of the project: each counts once
+/// there, whether it holds keys of several areas or of none. The other files show single items of an
+/// area, and only those count for them.
+fn file_open(path: &str, v: &ProjectView) -> (usize, usize) {
+    if path == "README.md" {
+        let of_project = v.questions.iter().filter(|q| q.is_open()).count();
+        return (
+            of_project + v.areas.iter().map(|a| a.unsettled).sum::<usize>(),
+            v.areas.iter().filter_map(|a| a.left_open).sum(),
+        );
+    }
+    path.strip_prefix("areas/")
+        .and_then(|f| f.strip_suffix(".md"))
+        .and_then(|f| v.areas.iter().find(|a| a.area == f))
+        .map_or((0, 0), |a| (a.open_questions, a.left_open.unwrap_or(0)))
 }
 
 /// The same words in the same order, whitespace aside.

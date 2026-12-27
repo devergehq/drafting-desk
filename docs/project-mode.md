@@ -167,7 +167,7 @@ created, keyed by alias where there is one.
 |---|---|
 | `GET /api/projects` | `{projects: [{slug, title, areas: n, needs_you, left_open, keys: {total, as_spec, varied, open, held, covered, confirmed}}]}` |
 | `GET /api/projects/{slug}` | `ProjectView` below |
-| `GET /api/projects/{slug}/preview` | 0.7.1: `{files: [{path, markdown, items_total, items_confirmed, ready}]}`: what `project export` would write now, rendered in memory. Writes nothing; the export stays on the CLI |
+| `GET /api/projects/{slug}/preview` | 0.7.1: `{files: [{path, markdown, items_total, items_confirmed, open_questions, left_open, ready}]}`: what `project export` would write now, rendered in memory. Writes nothing; the export stays on the CLI |
 | `POST /api/projects/{slug}/questions` | 0.7.1, developer only: `{area, question, owner, keys}` records a draft question `AREA-Qn` (next free n) and returns `{question}` |
 | `POST /api/projects/{slug}/questions/{ref}/answer` | 0.7.1, developer only: `{answer}` records the answer on a draft or raised question (`answered_by` the developer, `answered_on` today) and a ruling with the same ref, keys and quote, both or neither. Returns `{question, ruling}`; 422 once answered or withdrawn |
 | `GET /api/whoami` | `{developer, name}`: `name` (0.7.1) is the name confirms are recorded under |

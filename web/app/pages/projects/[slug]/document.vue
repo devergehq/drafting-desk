@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { plainText, renderMarkdown } from '~/utils/markdown'
-import { anchorHeadings, keepTokensWhole, docLink, exportCommand, fileGroups, fileTitle, gate } from '~/utils/projectView'
+import { anchorHeadings, keepTokensWhole, docLink, draftLine, exportCommand, fileGroups, fileOpen, fileTitle, gate } from '~/utils/projectView'
 
 // The document as `project export` would write it now: every file with how many of its
 // items are confirmed, a preview of any file, and the gate between the record and a
@@ -48,7 +48,7 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
       <section class="head">
         <span class="eyebrow">Project · {{ v.project.slug }}</span>
         <h1>The design document, as it would export now</h1>
-        <p class="muted">Written to <span class="mono">docs/solution/{{ v.project.slug }}/</span> by the CLI. A file is ready when every item it shows is confirmed.</p>
+        <p class="muted">Written to <span class="mono">docs/solution/{{ v.project.slug }}/</span> by the CLI. A file is ready when every item it shows is confirmed and no question of its area is open.</p>
       </section>
       <ProjectTabs :slug="slug" active="document" :ready="files?.length ? `${ready}/${files.length}` : undefined" />
 
@@ -68,10 +68,11 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
             >
               <span class="fname">{{ fileTitle(f.path) }}</span>
               <span class="mono fcount">{{ f.items_total ? `${f.items_confirmed}/${f.items_total}` : '' }}<template v-if="f.ready"> ✓</template></span>
+              <span v-if="fileOpen(f)" class="fopen" data-test="file-open">{{ fileOpen(f) }}</span>
               <span v-if="f.items_total" class="bar"><span :style="{ width: pct(f.items_confirmed, f.items_total) }" /></span>
             </button>
           </div>
-          <p class="faint small pad">Readiness counts confirmed design items. Ticket states don't count towards it: they are on each area's page.</p>
+          <p class="faint small pad">Readiness counts confirmed design items and open questions. Ticket states don't count towards it: they are on each area's page.</p>
         </nav>
 
         <article v-if="selected" class="panel preview" data-test="preview">
@@ -82,7 +83,7 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
               <button role="tab" :aria-selected="mode === 'markdown'" @click="mode = 'markdown'">Markdown</button>
             </span>
           </header>
-          <p v-if="!selected.ready" class="draft">Draft: {{ selected.items_total - selected.items_confirmed }} of {{ selected.items_total }} items here are proposed, not confirmed. The export marks them so.</p>
+          <p v-if="!selected.ready" class="draft">{{ draftLine(selected) }}</p>
           <!-- eslint-disable-next-line vue/no-v-html -- renderMarkdown, as for a sheet body: raw HTML off in the parser, then DOMPurify -->
           <div v-if="mode === 'rendered'" class="md" @click="follow" v-html="html" />
           <pre v-else class="raw">{{ selected.markdown }}</pre>
@@ -129,6 +130,7 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
 .file.on { background: var(--panel-2); border-color: var(--line-strong) }
 .fcount { font-size: 11.5px; color: var(--faint) }
 .file.ready .fcount { color: var(--accept) }
+.fopen { grid-column: 1 / -1; font-size: 11.5px; color: var(--open) }
 .bar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--panel-2); overflow: hidden }
 .bar span { display: block; height: 100%; background: var(--accept) }
 .preview { min-height: 400px; min-width: 0; overflow: hidden }

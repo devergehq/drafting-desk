@@ -8,7 +8,7 @@ import type { Decision, InboxItem, Package, PreviewFile, ProjectArea, ProjectChe
 import { changeOn } from './changes'
 import type { Change } from './changes'
 import { canConfirm, needsYou } from './desk'
-import { isOpenQuestion } from './project'
+import { isOpenQuestion, leftOpen } from './project'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
@@ -179,6 +179,16 @@ export function checkClean(c: ProjectCheck): number {
 
 export function itemTotals(areas: Pick<ProjectArea, 'items'>[]): { total: number, confirmed: number } {
   return areas.reduce((a, x) => ({ total: a.total + (x.items?.total ?? 0), confirmed: a.confirmed + (x.items?.confirmed ?? 0) }), { total: 0, confirmed: 0 })
+}
+
+/** What besides its items keeps a file from being ready, in words: "1 open question". */
+export function fileOpen(f: Pick<PreviewFile, 'open_questions' | 'left_open'>): string {
+  return [f.open_questions && plural(f.open_questions, 'open question'), f.left_open && leftOpen(f.left_open)].filter(Boolean).join(' · ')
+}
+/** Why a file is a draft. */
+export function draftLine(f: PreviewFile): string {
+  const n = f.items_total - f.items_confirmed
+  return ['Draft:', n > 0 && `${n} of ${f.items_total} items here are proposed, not confirmed. The export marks them so.`, fileOpen(f) && `${fileOpen(f)}.`].filter(Boolean).join(' ')
 }
 
 /** The six stages every screen shares, with live counts. `files` is the export preview. */
