@@ -25,7 +25,11 @@ const waiting = computed(() => waitingByArea(v.value?.inbox ?? []))
 const stateOf = (a: Parameters<typeof areaState>[0]) => areaState(a, waiting.value)
 const counts = computed(() => v.value ? passCounts(v.value) : null)
 const totals = computed(() => v.value ? itemTotals(v.value.areas) : { total: 0, confirmed: 0 })
-const left = computed(() => totals.value.total - totals.value.confirmed)
+/** In the areas that are open: a closed one cannot be confirmed, and says itself what was left. */
+const left = computed(() => {
+  const open = itemTotals((v.value?.areas ?? []).filter(a => a.left_open == null))
+  return open.total - open.confirmed
+})
 const closedLeft = computed(() => (v.value?.areas ?? []).reduce((n, a) => n + (a.left_open ?? 0), 0))
 const b = computed(() => v.value ? blockers(v.value.questions, developerName.value) : null)
 const readyFiles = computed(() => files.value?.length ? `${files.value.filter(f => f.ready).length}/${files.value.length}` : undefined)

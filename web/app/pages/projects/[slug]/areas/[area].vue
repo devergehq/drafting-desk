@@ -97,7 +97,8 @@ const list = computed(() => byPass.value.get(pass.value) ?? [])
 const current = computed<ReviewItem | null>(() => shown.value ?? list.value[0] ?? null)
 const loaded = computed(() => !!v.value && !!pkg.value && pkg.value.session.slug === area.value?.slug)
 reading.follow(() => current.value && { ref: current.value.ref, text: current.value.hash },
-  () => loaded.value ? { pass: pass.value, item: current.value?.ref } : null)
+  // Closed, it shows no item: the address keeps the one they were on, for when it is open again.
+  () => loaded.value && !closed.value ? { pass: pass.value, item: current.value?.ref } : null)
 const passInfo = computed(() => PASSES.find(p => p.key === pass.value)!)
 
 function go(p: Pass, item = byPass.value.get(p)?.[0]?.ref) {
@@ -382,6 +383,15 @@ function openBatch() {
   batchOpen.value = true
 }
 const ticked = computed(() => offered.value.filter(i => !unticked.value.has(i.ref)))
+// Closed while one of the two lists is open: every press in it would be refused.
+const CLOSED = 'This area was closed, so nothing here can be confirmed.'
+watch(closed, (now) => {
+  if (now && (batchOpen.value || editsOpen.value)) {
+    batchOpen.value = editsOpen.value = false
+    status.value = { ok: false, text: CLOSED }
+  }
+  else if (!now && status.value?.text === CLOSED) status.value = null
+})
 function toggle(ref: string) {
   const s = new Set(unticked.value)
   if (s.has(ref)) s.delete(ref)

@@ -54,6 +54,8 @@ test('a closed area leaves the list and says what was left open, on every page o
   await expect.soft(row.getByTestId('left-open')).toHaveText(LEFT)
   await expect.soft(row, 'not as if it were finished').not.toContainText('confirmed')
   await expect.soft(page.getByTestId('next-action')).toContainText('Review Timetables and seasons')
+  const plan = page.getByTestId('plan')
+  await expect.soft(plan).toContainText(`1 of 2 items to confirm${LEFT}`)
 
   await page.goto('/projects/closed-trams/areas/stops')
   await expect(page.getByTestId('area-strip')).toBeVisible()
@@ -100,8 +102,51 @@ test('nothing can be confirmed in the review of a closed area', async ({ browser
   await expect(page.getByTestId('confirm')).toHaveCount(0, { timeout: 15_000 })
   await expect(page.getByTestId('open-edits')).toHaveCount(0)
   await expect(page.getByTestId('review-count')).toContainText('3 left open at close')
+  // Also after a reload, the item is there again as soon as the area is open.
+  await page.reload()
+  await expect(page.getByTestId('review-count')).toContainText('3 left open at close')
   await post(page, `/api/sessions/${slug}/reopen`, {})
   await expect(page.getByTestId('confirm')).toBeVisible({ timeout: 15_000 })
   await expect(page.getByTestId('review-count')).toContainText('3 wait on you')
+  await page.context().close()
+})
+
+for (const which of ['batch', 'edits'] as const) {
+  test(`a list that is open when the area is closed goes away, and the page says why: ${which}`, async ({ browser }) => {
+    const page = await developerPage(browser)
+    const name = `closed-${which}`
+    agent('project', 'new', name, '--title', 'Third Tram Timetable', '--spec', 'Sample spec', '--scope', 'The sample only.')
+    const slug = json('session', 'new', '--title', 'Depots', '--project', name, '--area', 'depots', '--source-text', 'x').slug as string
+    for (const n of [1, 2]) agent('req', 'add', '--session', slug, '--kind', 'criterion', '--origin', 'ticket', '--text', `Depot ${n} has a wash.`, ...(which === 'batch' ? ['--key', `TRM:FR-D0${n}`, '--spec-kind', 'fr'] : []))
+    if (which === 'edits') {
+      const all = (await (await page.request.get(`/api/sessions/${slug}`)).json()).requirements as { ref: string, content_hash: string }[]
+      await post(page, `/api/sessions/${slug}/confirm`, { items: all.map(r => ({ ref: r.ref, hash: r.content_hash })) })
+      for (const { ref } of all) agent('req', 'amend', '--session', slug, ref, '--text', 'A depot has two.', '--reason', 'Ruled')
+    }
+    await page.goto(`/projects/${name}/areas/depots`)
+    await page.getByTestId(`open-${which}`).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await post(page, `/api/sessions/${slug}/close`, { outcome: 'dropped', note: '' })
+    await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 15_000 })
+    const why = page.getByRole('status').filter({ hasText: 'This area was closed, so nothing here can be confirmed.' })
+    await expect(why).toBeVisible()
+    await post(page, `/api/sessions/${slug}/reopen`, {})
+    await expect(page.getByTestId(`open-${which}`)).toBeVisible({ timeout: 15_000 })
+    await expect(why).toHaveCount(0)
+    await page.context().close()
+  })
+}
+
+test('what is left to confirm leaves out a closed area', async ({ browser }) => {
+  const page = await developerPage(browser)
+  agent('project', 'new', 'closed-plan', '--title', 'Fourth Tram Timetable', '--spec', 'Sample spec', '--scope', 'The sample only.')
+  const [shut] = ['stops', 'depots'].map((name) => {
+    const slug = json('session', 'new', '--title', name, '--project', 'closed-plan', '--area', name, '--source-text', 'x').slug as string
+    agent('req', 'add', '--session', slug, '--kind', 'criterion', '--origin', 'ticket', '--text', `About the ${name}.`)
+    return slug
+  })
+  await post(page, `/api/sessions/${shut}/close`, { outcome: 'dropped', note: '' })
+  await page.goto('/projects/closed-plan')
+  await expect(page.getByTestId('plan')).toContainText(`1 of 2 items to confirm${LEFT}`)
   await page.context().close()
 })
