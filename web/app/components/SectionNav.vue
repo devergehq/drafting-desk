@@ -17,6 +17,8 @@ const s = useSession()
 <style scoped>
 /* A real gap to the page: 14 px of grid gap plus this. */
 .nav { display: grid; gap: 2px; align-content: start; position: sticky; top: calc(var(--top) + 14px); margin-right: 10px }
+/* In one column (see the session page) it stands above the page, and would lie over it while you scroll. */
+@media (max-width: 1100px) { .nav { position: static } }
 .eyebrow { margin-bottom: 6px }
 .note { margin-top: 18px }
 .small { font-size: 12.5px }

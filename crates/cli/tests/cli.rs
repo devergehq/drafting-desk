@@ -908,7 +908,7 @@ fn the_binary_reports_its_version() {
         .assert()
         .success()
         .stdout(contains(env!("CARGO_PKG_VERSION")));
-    assert_eq!(env!("CARGO_PKG_VERSION"), "0.22.0");
+    assert_eq!(env!("CARGO_PKG_VERSION"), "0.22.1");
 }
 
 #[test]

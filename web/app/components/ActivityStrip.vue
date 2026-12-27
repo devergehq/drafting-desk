@@ -68,7 +68,9 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.strip { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 460px; height: 32px; padding: 0 4px 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); font-size: 12.5px }
+.strip { position: relative; display: flex; align-items: center; gap: 8px; min-width: 108px; max-width: 460px; height: 32px; padding: 0 4px 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); font-size: 12.5px }
+.strip:has(.queue) { min-width: 240px }
+.state, .queue { flex: none }
 .state { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap }
 .ind { width: 8px; height: 8px; border-radius: 50%; background: var(--faint) }
 .working .ind { background: var(--agent) }
@@ -84,7 +86,7 @@ onUnmounted(() => {
 button { font: inherit; border: 0; background: transparent; cursor: pointer; color: inherit }
 .on { display: flex; gap: 6px; align-items: baseline; min-width: 0; padding: 4px 6px; border-radius: 6px; text-align: left }
 .on:hover, .item:hover { background: var(--panel) }
-.place { color: var(--agent); white-space: nowrap; font-size: 11.5px }
+.place { color: var(--agent); white-space: nowrap; font-size: 11.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis }
 .what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--ink) }
 .queue { white-space: nowrap; padding: 3px 9px; border-radius: 999px; background: var(--open-soft); color: var(--open); font-weight: 600 }
 .not_listening .queue { background: var(--gap-soft); color: var(--gap) }
