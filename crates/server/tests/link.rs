@@ -33,7 +33,7 @@ mod mac {
     use std::ffi::{c_char, c_void, CStr, CString};
     use std::io::{BufRead, BufReader, Read, Write};
     use std::os::fd::AsFd;
-    use std::os::unix::fs::DirBuilderExt;
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     use std::os::unix::process::CommandExt;
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command, Stdio};
@@ -68,6 +68,8 @@ mod mac {
     const APP: &str = "drafting-desk.test.app";
     /// Followed by the process id of the test: `~/drafting-desk-test-link.<pid>`.
     const FOLDER: &str = "drafting-desk-test-link.";
+    /// Names another program to use for launchctl. Set only by `a_killed_test_leaves_nothing`.
+    const STAND_IN: &str = "DRAFTING_DESK_TEST_LAUNCHCTL";
 
     fn is(o: Obj, kind: &'static c_void) -> bool {
         unsafe { xpc_get_type(o) == std::ptr::from_ref(kind) }
@@ -139,16 +141,20 @@ mod mac {
         format!("gui/{}", unsafe { libc::getuid() })
     }
 
+    fn launchctl() -> String {
+        std::env::var(STAND_IN).unwrap_or("/bin/launchctl".into())
+    }
+
     /// Whether launchd still knows the job.
     fn is_loaded(label: &str) -> bool {
-        Command::new("/bin/launchctl")
+        Command::new(launchctl())
             .args(["print", &format!("{}/{label}", domain())])
             .output()
             .is_ok_and(|o| o.status.success())
     }
 
     fn end(label: &str) {
-        let _ = Command::new("/bin/launchctl")
+        let _ = Command::new(launchctl())
             .args(["bootout", &format!("{}/{label}", domain())])
             .output();
     }
@@ -319,7 +325,7 @@ mod mac {
             )
             .unwrap();
             folder.run(
-                "/bin/launchctl",
+                &launchctl(),
                 &["bootstrap", &domain(), plist.to_str().unwrap()],
             );
             Job { label, log }
@@ -363,37 +369,58 @@ mod mac {
 
     /// A test with a folder and a job, for `a_killed_test_leaves_nothing`.
     pub fn wait_to_be_killed() {
+        assert!(std::env::var_os(STAND_IN).is_some(), "not with real jobs");
         let folder = Folder::new();
-        let app = make_app(&folder);
-        let job = Job::new(&folder, "killed", &app, "T1");
-        println!("{}", job.label);
+        let _job = Job::new(&folder, "killed", Path::new("app"), "T1");
         // Also ends if the one that should kill it has ended.
         let _ = std::io::stdin().read_to_end(&mut Vec::new());
     }
 
+    /// In a home folder of its own and with a program that stands in for launchctl, so that
+    /// nothing real can be left. A loaded job is a file in `jobs`. Loading takes a moment, and
+    /// the test is killed in it: then the job is there only after the test has gone.
     fn a_killed_test_leaves_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        std::fs::create_dir(at("home")).unwrap();
+        std::fs::create_dir(at("jobs")).unwrap();
+        std::fs::write(
+            at("launchctl"),
+            r#"#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+case "$1" in
+  bootstrap) : > loading; sleep 1; : > "jobs/$(basename "$3" .plist)"; : > loaded ;;
+  print) test -e "jobs/${2##*/}" ;;
+  bootout) rm "jobs/${2##*/}" ;;
+esac
+"#,
+        )
+        .unwrap();
+        let program = std::fs::Permissions::from_mode(0o700);
+        std::fs::set_permissions(at("launchctl"), program).unwrap();
         let mut test = Command::new(std::env::current_exe().unwrap())
             .arg("wait-to-be-killed")
+            .env("HOME", at("home"))
+            .env(STAND_IN, at("launchctl"))
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        let home = PathBuf::from(std::env::var_os("HOME").unwrap());
-        let folder = home.join(format!("{FOLDER}{}", test.id()));
-        let mut label = String::new();
-        BufReader::new(test.stdout.take().unwrap())
-            .read_line(&mut label)
-            .unwrap();
-        let label = label.trim();
-        assert!(is_loaded(label) && folder.exists(), "no job {label:?}");
+        let loading = wait_for(|| at("loading").exists());
+        let early = !at("loaded").exists();
         test.kill().unwrap();
         test.wait().unwrap();
-        assert!(wait_for(|| !folder.exists()), "{}", folder.display());
-        assert!(!is_loaded(label), "{label}");
-        println!("ok  a killed test leaves no folder and no job");
+        assert!(loading && early, "not killed while the job was loading");
+        assert!(wait_for(|| at("loaded").exists()), "the job was not loaded");
+        let empty = |name: &str| std::fs::read_dir(at(name)).unwrap().next().is_none();
+        assert!(wait_for(|| empty("jobs")), "the job is left");
+        assert!(wait_for(|| empty("home")), "the folder is left");
+        println!("ok  a killed test leaves no folder and no job (with a stand-in for launchctl)");
     }
 
     pub fn checks() {
+        // First, before anything is put in the real home folder.
+        a_killed_test_leaves_nothing();
+
         let folder = Folder::new();
         let app = make_app(&folder);
         let ours = format!("identifier \"{APP}\"");
@@ -473,8 +500,6 @@ mod mac {
         .unwrap_err();
         assert!(why.contains("requirement"), "{why}");
         println!("ok  no service, or a requirement macOS cannot read, sends nothing");
-
-        a_killed_test_leaves_nothing();
         folder.close();
     }
 }
