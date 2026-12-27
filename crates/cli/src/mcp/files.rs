@@ -1,0 +1,160 @@
+//! Which files the tools read and write, and no others.
+//!
+//! Read: one PNG for each figure, from the folder that the session works in, a temporary folder,
+//! or the home folder without what is hidden there. Written: `docs/desk/<session>/` in a git
+//! repository.
+
+use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Component, Path, PathBuf};
+
+use drafting_desk_store::MAX_FIGURE_BYTES;
+
+use super::caller::Caller;
+
+/// The bytes of a figure.
+pub(super) fn figure(path: &str, caller: &Caller) -> Result<Vec<u8>, String> {
+    let given = Path::new(path);
+    if !given.is_absolute() {
+        return Err(format!("`{path}` is not a full path"));
+    }
+    let cannot = |e: std::io::Error| format!("cannot read `{path}`: {e}");
+    // Links are followed first: what counts is where the file really is.
+    let real = given.canonicalize().map_err(cannot)?;
+    if !allowed(&real, caller) {
+        return Err(format!(
+            "`{path}` is in no folder that figures are read from. Put it in your working folder, a \
+             temporary folder or the home folder, but not in ~/Library or below a folder whose \
+             name begins with a dot"
+        ));
+    }
+    // No link any more, should one have taken its place, and no waiting for a pipe.
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(&real)
+        .map_err(cannot)?;
+    if !file.metadata().map_err(cannot)?.is_file() {
+        return Err(format!("`{path}` is not a plain file"));
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_FIGURE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(cannot)?;
+    if bytes.len() > MAX_FIGURE_BYTES {
+        let most = MAX_FIGURE_BYTES / 1024 / 1024;
+        return Err(format!("`{path}` is larger than {most} MiB"));
+    }
+    if !is_png(&bytes) {
+        return Err(format!("`{path}` is not a PNG"));
+    }
+    Ok(bytes)
+}
+
+fn allowed(file: &Path, caller: &Caller) -> bool {
+    let home = caller.home.as_deref();
+    // A session that works in `/` or above the home folder would open all of it.
+    let above_home = |folder: &Path| home.is_some_and(|h| h.starts_with(folder));
+    let everything = |folder: &Path| folder.parent().is_none();
+    let folder = &caller.folder;
+    if file.starts_with(folder) && !above_home(folder) && !everything(folder) {
+        return true;
+    }
+    let in_home = home.and_then(|h| file.strip_prefix(h).ok());
+    let temporary = caller.temporary.iter().any(|t| {
+        // A home folder inside a temporary one keeps its own rule.
+        file.starts_with(t) && !everything(t) && !(in_home.is_some() && above_home(t))
+    });
+    if temporary {
+        return true;
+    }
+    in_home.is_some_and(|below| {
+        let names: Vec<_> = below
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+            .collect();
+        let folders = &names[..names.len().saturating_sub(1)];
+        !folders.iter().any(|f| f.starts_with('.'))
+            && folders.first().is_none_or(|f| f != "library")
+    })
+}
+
+/// Whether these are the parts of a PNG, from its header to its end.
+fn is_png(bytes: &[u8]) -> bool {
+    let Some(mut rest) = bytes.strip_prefix(b"\x89PNG\r\n\x1a\n") else {
+        return false;
+    };
+    let mut first = true;
+    // Each part: its length, its name, that many bytes, and four to check them by.
+    while let Some((head, after)) = rest.split_at_checked(8) {
+        let length = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        let name = &head[4..];
+        if first && (name != b"IHDR" || length != 13) {
+            return false;
+        }
+        first = false;
+        let Some(next) = length.checked_add(4).and_then(|n| after.get(n..)) else {
+            return false;
+        };
+        if name == b"IEND" {
+            return true;
+        }
+        rest = next;
+    }
+    false
+}
+
+/// The repository to export into. Refused if `docs/desk/<session>` would land outside it.
+pub(super) fn repository(path: &str, session: &str) -> Result<PathBuf, String> {
+    let given = Path::new(path);
+    if !given.is_absolute() {
+        return Err(format!("`{path}` is not a full path"));
+    }
+    let repo = given
+        .canonicalize()
+        .map_err(|e| format!("cannot find `{path}`: {e}"))?;
+    // A folder, or a file in a worktree.
+    if !repo.join(".git").exists() {
+        return Err(format!(
+            "`{path}` is not the root of a git repository, and a package is written nowhere else"
+        ));
+    }
+    let mut at = repo.clone();
+    for name in ["docs", "desk", session] {
+        at.push(name);
+        match std::fs::symlink_metadata(&at) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+            Err(e) => return Err(format!("cannot look at `{}`: {e}", at.display())),
+            Ok(m) if m.is_symlink() => {
+                return Err(format!(
+                    "`{}` is a link. A package is written only into the repository itself",
+                    at.display()
+                ))
+            }
+            Ok(m) if !m.is_dir() => return Err(format!("`{}` is not a folder", at.display())),
+            Ok(_) => {}
+        }
+    }
+    Ok(repo)
+}
+
+/// A package to check: a folder right inside a `docs/desk/`.
+pub(super) fn package(path: &str) -> Result<PathBuf, String> {
+    let given = Path::new(path);
+    if !given.is_absolute() {
+        return Err(format!("`{path}` is not a full path"));
+    }
+    let real = given
+        .canonicalize()
+        .map_err(|e| format!("cannot find `{path}`: {e}"))?;
+    let mut up = real.components().rev();
+    let name = up.next();
+    let inside = up.next() == Some(Component::Normal("desk".as_ref()))
+        && up.next() == Some(Component::Normal("docs".as_ref()));
+    if name.is_none() || !inside || !real.is_dir() {
+        return Err(format!(
+            "`{path}` is not an exported package: a folder in a docs/desk/ folder"
+        ));
+    }
+    Ok(real)
+}

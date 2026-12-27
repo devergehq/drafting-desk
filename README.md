@@ -165,6 +165,10 @@ you ── drafting-desk serve ── dashboard: Board, Conversation, Workbook �
   for a Board tile's first line, `say --label "corrected question"` for why a message is
   there, `figure add --point Q-3` to put a frame beside its point, and `ref add
   src/main.rs:466-496 --note "…"` for the code refs under the back-end diagram.
+- **Or use the agent tools.** `drafting-desk mcp` offers the usual work as eight MCP tools
+  (`drafting_find` to `drafting_export`), with lists instead of one command for each item. None of
+  them confirms, chooses or answers. See
+  [the agent tools](docs/architecture.md#the-agent-tools-mcp).
 - **Optionally say what you are doing:** `drafting-desk activity --session <slug>
   --section backend --item Q-3 "Writing up D-6 for Q-3"`. The strip shows it until your
   next `say`. The **About** button in the top bar shows the version, store and session.

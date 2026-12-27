@@ -13,6 +13,7 @@
 //! before it runs. So a command added later is refused on a closed session by default.
 
 mod lock;
+mod mcp;
 mod store_path;
 
 use std::io::{IsTerminal, Read};
@@ -205,6 +206,9 @@ enum Cmd {
         /// The exported directory, e.g. docs/desk/dev-1290-snooze or docs/solution/<slug>.
         dir: PathBuf,
     },
+    /// Serve the agent tools over MCP on standard input and output. A session's settings start
+    /// it, not a person. No tool confirms, chooses, answers or closes.
+    Mcp,
     /// Run the dashboard, where the developer reviews and confirms.
     Serve {
         #[arg(long, default_value_t = 7341)]
@@ -1181,6 +1185,7 @@ const SESSIONLESS: &[&str] = &[
     "session new",
     "session list",
     "verify",
+    "mcp",
     "serve",
     "project new",
     "project list",
@@ -1252,6 +1257,7 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
                 developer,
             )
         }
+        Cmd::Mcp => return Ok(mcp::run(cli.db)?),
         Cmd::Verify { dir } => {
             let report = verify(&dir)?;
             let ok = report.ok;
@@ -2154,7 +2160,7 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
             let m = store.linear_mirror(&project, area.as_deref())?;
             print(serde_json::to_value(m).unwrap_or_default());
         }
-        Cmd::Serve { .. } | Cmd::Verify { .. } => unreachable!(),
+        Cmd::Mcp | Cmd::Serve { .. } | Cmd::Verify { .. } => unreachable!(),
     }
     Ok(())
 }

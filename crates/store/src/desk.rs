@@ -1663,35 +1663,6 @@ impl Store {
         Ok(id)
     }
 
-    /// The developer's messages the agent has not read yet, oldest first. Reading marks
-    /// them read, which is how the dashboard knows the agent has seen them.
-    pub fn inbox(&mut self, slug: &str) -> Result<Vec<Message>> {
-        self.inbox_at(slug, now_secs())
-    }
-
-    /// [`Store::inbox`], reading at a given time. For tests.
-    #[doc(hidden)]
-    pub fn inbox_at(&mut self, slug: &str, secs: i64) -> Result<Vec<Message>> {
-        let unread: Vec<Message> = self
-            .desk(slug)?
-            .messages
-            .into_iter()
-            .filter(|m| m.author == Author::Developer && !m.read)
-            .collect();
-        if !unread.is_empty() {
-            let tx = begin(&mut self.conn)?;
-            let at = crate::util::format_utc(secs);
-            for m in &unread {
-                tx.execute(
-                    "INSERT INTO message_reads (message_id, read_at) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
-                    params![m.id, at],
-                )?;
-            }
-            tx.commit()?;
-        }
-        Ok(unread)
-    }
-
     /// Everything the dashboard shows around the package, worked out now.
     pub fn desk(&self, slug: &str) -> Result<Desk> {
         self.desk_at(slug, now_secs())
@@ -1709,7 +1680,7 @@ impl Store {
 
     /// The desk of a package that is already loaded, for the lists. It leaves out what they do
     /// not show: `activity`, and `closes`, the times it was closed or reopened.
-    pub(crate) fn desk_of(&self, pkg: &Package) -> Result<Desk> {
+    pub fn desk_of(&self, pkg: &Package) -> Result<Desk> {
         let c = &self.conn;
         let sid = session_id(c, &pkg.session.slug)?;
 
