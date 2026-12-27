@@ -22,6 +22,8 @@ const unreachable = (page: Page) => page.locator('header.top').evaluate(bar =>
 /** Look at a page in every width. Nothing in the bar may lie over something else. */
 async function look(page: Page, path: string, there: string, name: string) {
   const bad: Record<string, string[]> = {}
+  const errors: string[] = []
+  page.on('pageerror', e => errors.push(e.message))
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 600 })
     await page.goto(path)
@@ -31,6 +33,12 @@ async function look(page: Page, path: string, there: string, name: string) {
     if (process.env.PICTURES) await page.locator('header.top').screenshot({ path: `${process.env.PICTURES}/${name}-${width}.png` })
   }
   expect(bad).toEqual({})
+  // The bar changes its rows while the page is open.
+  for (const width of [1600, 640, 1600]) {
+    await page.setViewportSize({ width, height: 600 })
+    await page.waitForTimeout(150)
+  }
+  expect(errors).toEqual([])
 }
 const session = (title: string) => JSON.parse(agent('session', 'new', '--title', title, '--ticket', 'TRM-1234', '--source-text', 'New stops.')).slug as string
 
@@ -96,5 +104,22 @@ test('in a low window the choices in flight do not lie over the questions', asyn
     // Only whether the mouse reaches it: nothing is confirmed.
     await page.locator('[data-signs="choose"]').first().click({ trial: true, timeout: 5000 })
   }
+  await page.context().close()
+})
+
+test('in one column the list of sections scrolls away with the page', async ({ browser }) => {
+  const page = await developerPage(browser)
+  await page.setViewportSize({ width: 768, height: 600 })
+  const slug = session('Sections')
+  agent('req', 'add', '--session', slug, '--kind', 'criterion', '--origin', 'ticket', '--text', 'Every stop has a roof')
+  for (const n of [1, 2, 3]) agent('point', 'add', '--session', slug, '--section', 'backend', '--label', `${n}`, '--title', `Roof ${n}`, '--question', 'Which roof?', '--option', 'A: Glass', '--option', 'B: Steel', '--req', 'R-1')
+  await page.goto(`/sessions/${slug}?view=workbook&section=backend`)
+  const list = page.getByTestId('sections')
+  await expect(list).toBeInViewport()
+  // Whole pixels: Safari does not scroll by half of one.
+  const end = await list.evaluate(e => Math.ceil(e.getBoundingClientRect().bottom))
+  await page.evaluate(y => window.scrollTo(0, y), end)
+  expect(await page.evaluate(() => window.scrollY), 'the page is long enough').toBe(end)
+  await expect(list).not.toBeInViewport()
   await page.context().close()
 })

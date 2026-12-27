@@ -10,15 +10,23 @@ const width = ref(Infinity)
 // An area has the project's name in its bar as well, so it needs the second row sooner.
 const two = computed(() => width.value <= (props.crumb ? 1500 : 1240))
 let seen: ResizeObserver | undefined
+let frame = 0
 onMounted(() => {
+  // In the next frame: a second row changes the size that is being looked at, which Safari reports as an error.
   seen = new ResizeObserver(() => {
-    if (!bar.value) return
-    width.value = bar.value.offsetWidth
-    document.documentElement.style.setProperty('--top', `${bar.value.offsetHeight}px`)
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(() => {
+      if (!bar.value) return
+      width.value = bar.value.offsetWidth
+      document.documentElement.style.setProperty('--top', `${bar.value.offsetHeight}px`)
+    })
   })
   seen.observe(bar.value!)
 })
-onUnmounted(() => seen?.disconnect())
+onUnmounted(() => {
+  seen?.disconnect()
+  cancelAnimationFrame(frame)
+})
 const VIEWS = [['board', 'Board'], ['conversation', 'Conversation'], ['workbook', 'Workbook']] as const
 </script>
 
