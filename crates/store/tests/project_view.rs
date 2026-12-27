@@ -569,3 +569,47 @@ fn what_a_closed_area_left_open_keeps_its_files_from_being_ready() {
     let f = file(&s, "areas/data.md");
     assert_eq!((f.ready, f.open_questions, f.left_open), (false, 1, 0));
 }
+
+#[test]
+fn a_question_of_the_project_counts_in_each_area_whose_keys_it_holds_and_once_in_readme() {
+    let mut s = store();
+    let (a, b) = (area(&mut s, "data"), area(&mut s, "sync"));
+    let (k1, k2) = (key(&mut s, &a, "K-1"), key(&mut s, &b, "K-2"));
+    confirm(&mut s, &a, &[&k1]);
+    confirm(&mut s, &b, &[&k2]);
+    let open = |s: &Store| {
+        let of = |path| {
+            let f = file(s, path);
+            assert_eq!(f.ready, f.open_questions + f.left_open == 0, "{path}");
+            f.open_questions
+        };
+        let v = s.project_view("trams").unwrap();
+        let rows: Vec<_> = v.areas.iter().map(|a| a.open_questions).collect();
+        let files = [of("areas/data.md"), of("areas/sync.md")];
+        assert_eq!(rows, files, "the home page and the files say the same");
+        (files[0], files[1], of("README.md"))
+    };
+    question(&mut s, "ALL-Q1", "raised", &["K-1", "K-2"]);
+    assert_eq!(open(&s), (1, 1, 1), "one question in two areas");
+    question(&mut s, "DATA-Q1", "draft", &["K-1"]);
+    assert_eq!(open(&s), (2, 1, 2));
+    question(&mut s, "RUL-7", "raised", &[]);
+    assert_eq!(open(&s), (2, 1, 3), "one without keys is README's only");
+    let q = ask(&mut s, &a);
+    assert_eq!(open(&s), (3, 1, 4), "beside the area's own");
+    // Closed, its own question is what was left open; the project's stay.
+    s.close_session(&a, Outcome::Shipped, "", "dev").unwrap();
+    assert_eq!(open(&s), (2, 1, 3));
+    assert_eq!(file(&s, "areas/data.md").left_open, 1);
+    s.reopen_session(&a, "dev").unwrap();
+    choose(&mut s, &a, &q, "A");
+    let d = decision(&mut s, &a, &[&k1], rule("INV-01"), vec![]).unwrap();
+    s.resolve_point(&a, &q, &d).unwrap();
+    confirm(&mut s, &a, &[&d]);
+    // Answered or withdrawn, they hold nothing back.
+    question(&mut s, "ALL-Q2", "withdrawn", &["K-1"]);
+    for r in ["ALL-Q1", "DATA-Q1", "RUL-7"] {
+        s.answer_question("trams", r, "Yes", "Ada", None).unwrap();
+    }
+    assert_eq!(open(&s), (0, 0, 0));
+}

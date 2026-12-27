@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { plainText } from '~/utils/markdown'
-import { isOpenQuestion, leftOpen } from '~/utils/project'
+import { leftOpen } from '~/utils/project'
 import { areaOrder, areaState, blockers, waitingByArea, isAgentConflict, currentStage, duration, itemTotals, journey, nextAction, PASS_LABEL, PASSES, passCounts, readingMinutes } from '~/utils/projectView'
 import type { PassCounts } from '~/utils/projectView'
 import { linearTotals, readAt } from '~/utils/linear'
@@ -33,17 +33,6 @@ const left = computed(() => {
 const closedLeft = computed(() => (v.value?.areas ?? []).reduce((n, a) => n + (a.left_open ?? 0), 0))
 const b = computed(() => v.value ? blockers(v.value.questions, developerName.value) : null)
 const readyFiles = computed(() => files.value?.length ? `${files.value.filter(f => f.ready).length}/${files.value.length}` : undefined)
-
-/** Open questions touching each area, by the keys they hold. */
-const openByArea = computed(() => {
-  const m = new Map<string, number>()
-  if (!v.value) return m
-  const areaOfKey = new Map(v.value.requirements.map(r => [r.key, r.area]))
-  for (const q of v.value.questions.filter(q => isOpenQuestion(q.state))) {
-    for (const a of new Set(q.keys.map(k => areaOfKey.get(k)).filter(Boolean) as string[])) m.set(a, (m.get(a) ?? 0) + 1)
-  }
-  return m
-})
 
 const plan = computed(() => {
   const c = counts.value?.all
@@ -108,7 +97,7 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
             <div class="scroll-x">
               <table>
                 <thead>
-                  <tr><th>#</th><th>Area</th><th>Confirmed</th><th>To confirm, by pass</th><th class="num" title="Refs from other areas' items to this area's design">Leaned on</th><th class="num">Open qs</th><th>State</th></tr>
+                  <tr><th>#</th><th>Area</th><th>Confirmed</th><th>To confirm, by pass</th><th class="num" title="Refs from other areas' items to this area's design">Leaned on</th><th class="num" title="Open questions of this area, and of the project on its keys">Open qs</th><th>State</th></tr>
                 </thead>
                 <tbody>
                   <tr v-for="(a, i) in order" :key="a.slug" :data-area="a.area" :class="stateOf(a)">
@@ -133,7 +122,7 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
                       </span>
                     </td>
                     <td class="num">{{ a.links_in ?? '—' }}</td>
-                    <td class="num">{{ openByArea.get(a.area) ?? 0 }}</td>
+                    <td class="num" data-test="open-questions">{{ a.open_questions ?? 0 }}</td>
                     <td>
                       <span v-if="stateOf(a) === 'held'" class="tag held" :title="a.hold_reason ?? ''">held</span>
                       <span v-else-if="stateOf(a) === 'done'" class="tag ok">confirmed</span>

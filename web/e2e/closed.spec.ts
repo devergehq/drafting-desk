@@ -182,6 +182,7 @@ test('an open question keeps a file of the document from being ready, and every 
   await page.goto('/projects/closed-ready')
   await expect(page.getByTestId('readiness-summary')).toContainText(`${all - 3} of ${all} files ready`)
   await picture(page, 'home-ready')
+  await expect(page.getByTestId('area-map').locator('[data-area="timetables"]').getByTestId('open-questions')).toHaveText('1')
   await expect(page.getByTestId('tab-document')).toContainText(`${all - 3}/${all}`)
   await expect(page.locator('[data-stage="exported"]')).toContainText(`${all - 3} / ${all}`)
 
@@ -191,5 +192,33 @@ test('an open question keeps a file of the document from being ready, and every 
   await expect(open('areas/stops.md')).toHaveText('1 open question')
   await expect(open('README.md')).toHaveText('2 open questions')
   await count()
+  await page.context().close()
+})
+
+test('a question of the project counts on the home page as it does in the document (DEV-1943)', async ({ browser }) => {
+  const page = await developerPage(browser)
+  const name = 'closed-asked'
+  agent('project', 'new', name, '--title', 'Seventh Tram Timetable', '--spec', 'Sample spec', '--scope', 'The sample only.')
+  for (const [n, area] of ['stops', 'timetables'].entries()) {
+    const slug = json('session', 'new', '--title', area, '--project', name, '--area', area, '--source-text', 'x').slug as string
+    agent('req', 'add', '--session', slug, '--kind', 'criterion', '--origin', 'ticket', '--text', `About the ${area}.`, '--key', `TRM:FR-T0${n + 1}`, '--spec-kind', 'fr')
+    const hash = (await (await page.request.get(`/api/sessions/${slug}`)).json()).requirements[0].content_hash
+    await post(page, `/api/sessions/${slug}/confirm`, { items: [{ ref: 'R-1', hash }] })
+  }
+  const says = async (stops: number, timetables: number, readme: number) => {
+    await page.goto(`/projects/${name}`)
+    for (const [area, n] of [['stops', stops], ['timetables', timetables]]) await expect(page.getByTestId('area-map').locator(`[data-area="${area}"]`).getByTestId('open-questions')).toHaveText(`${n}`)
+    await page.goto(`/projects/${name}/document`)
+    for (const [path, n] of [['areas/stops.md', stops], ['areas/timetables.md', timetables], ['README.md', readme]] as const) {
+      const open = page.locator(`[data-file="${path}"]`).getByTestId('file-open')
+      if (n) await expect(open).toHaveText(`${n} open question${n === 1 ? '' : 's'}`)
+      else { await expect(page.locator(`[data-file="${path}"]`)).toHaveClass(/ready/); await expect(open).toHaveCount(0) }
+    }
+  }
+  await says(0, 0, 0)
+  const ask = (ref: string, ...keys: string[]) => agent('question', 'add', ref, '--project', name, '--question', 'Also at night?', '--owner', 'Theo Marsh', '--state', 'raised', ...keys.flatMap(k => ['--key', k]))
+  ask('STOPS-Q1', 'TRM:FR-T01', 'TRM:FR-T02')
+  ask('STOPS-Q2', 'TRM:FR-T01')
+  await says(2, 1, 2)
   await page.context().close()
 })
