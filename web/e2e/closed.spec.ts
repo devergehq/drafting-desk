@@ -237,6 +237,8 @@ test('a question of the project counts on the home page as it does in the docume
   await expect(next).toContainText('2 project questions for Theo Marsh')
   await expect(next).toContainText('Nothing waits on you.')
   await picture(page, 'project-questions')
+  await page.goto(`/projects/${name}/registers`)
+  await expect(page.getByTestId('inbox-empty')).toContainText('2 project questions for Theo Marsh. Nothing waits on you.')
   await page.goto(`/projects/${name}/areas/timetables`)
   await expect(page.getByText('Nothing in timetables waits on you. Still open: 1 question for Theo Marsh.')).toBeVisible()
   ask('STOPS-Q3', 'e2e-developer', 'TRM:FR-T01')
