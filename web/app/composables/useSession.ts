@@ -56,6 +56,9 @@ export interface SessionCtx extends ChangesCtx {
   focus: Ref<boolean>
   /** The question opened in place in the agent panel, if any. */
   asked: Ref<string | null>
+  /** The option picked on that question and not confirmed yet, with the hash of the question it was
+   *  picked on. Kept here because the card leaves the page while a message is written, and in Focus. */
+  picked: Ref<{ hash: string, option: string } | null>
   /** The newest message id seen on the last visit, read once when the page opens. */
   since: Ref<number | null>
   /** Remember the newest message seen, for the next visit's marker. */
@@ -90,6 +93,8 @@ export function makeSession(slug: Ref<string>, nav: { openSection: (k: SectionKe
   useUnsent(() => useDrafts().has(draftKey('panel')))
   const focus = ref(false)
   const asked = ref<string | null>(null)
+  const picked = ref<{ hash: string, option: string } | null>(null)
+  watch(asked, () => { picked.value = null }, { flush: 'sync' })
   const trailAt = ref<string | null>(null)
   // "New since you looked": the marker sits where the last visit left off, and stays put
   // for this visit, whatever the panel's mode.
@@ -197,6 +202,7 @@ export function makeSession(slug: Ref<string>, nav: { openSection: (k: SectionKe
     draftKey,
     focus,
     asked,
+    picked,
     since,
     notWhy: (decision, hash, note) =>
       act(() => api.notWhy(slug.value, decision, hash, note), r => saved(r, `Sent ${decision} back to the agent. Your choice stands.`), [{ ref: decision, hash }]),
