@@ -2,7 +2,7 @@
 import { homeTabs, outcomeWord } from '~/utils/close'
 import { sessionState } from '~/utils/desk'
 import { plainText } from '~/utils/markdown'
-import { groupByProject, projectLine } from '~/utils/project'
+import { groupByProject, leftOpen, projectLine } from '~/utils/project'
 import { shortDate } from '~/utils/review'
 import type { ProjectSummary, SessionSummary } from '~/utils/types'
 
@@ -126,7 +126,7 @@ function when(iso: string) {
               <tr v-for="s in rows" :key="s.slug" :data-slug="s.slug">
                 <td><NuxtLink :to="`/sessions/${s.slug}`" class="sname">{{ plainText(s.title) }}</NuxtLink></td>
                 <td class="mono src">{{ s.source_kind === 'ticket' ? (s.source_ref ?? 'Ticket') : 'Idea' }} · {{ s.tier }}</td>
-                <td><span class="tag" :class="s.closed!.outcome === 'shipped' ? 'ok' : ''" data-test="outcome">{{ outcomeWord(s.closed!.outcome) }}</span></td>
+                <td><span class="tag" :class="s.closed!.outcome === 'shipped' ? 'ok' : ''" data-test="outcome">{{ outcomeWord(s.closed!.outcome) }}</span> <span v-if="s.needs_you" class="tag" data-test="left-open">{{ leftOpen(s.needs_you) }}</span></td>
                 <td class="num" data-test="closed-at">{{ shortDate(s.closed!.at) }}</td>
                 <td class="muted note">{{ s.closed!.note }}</td>
               </tr>

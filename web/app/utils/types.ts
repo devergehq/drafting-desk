@@ -421,6 +421,8 @@ export interface ProjectSummary {
   title: string
   areas: number
   needs_you: number
+  /** Summed over the closed areas. */
+  left_open?: number
   keys: ProjectKeys
 }
 
@@ -434,6 +436,8 @@ export interface ProjectArea {
   covered: number
   needs_you: number
   open_points: number
+  /** Set while the area's session is closed: what would need you were it open. `needs_you` is 0 then. */
+  left_open?: number | null
   rules: number
   decisions: number
   sheets: number

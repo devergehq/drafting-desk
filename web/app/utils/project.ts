@@ -164,6 +164,9 @@ export function checkSummary(c: ProjectCheck): string {
   return warnings ? `${problems}, ${plural(warnings, 'warning')}` : problems
 }
 
+/** What a closed session says of the items that nobody answered or confirmed. */
+export const leftOpen = (n: number): string => `${n} left open at close`
+
 /** One line for an area tile: what it owns and how much is covered. */
 export function areaLine(a: { hold_reason: string | null, keys: number, covered: number }): string {
   if (a.hold_reason) return `held · ${plural(a.keys, 'key')} stay open`
@@ -196,6 +199,7 @@ export function projectLine(areas: number, g: Pick<ProjectGroup, 'summary'>): st
   if (p) {
     out.push(`${plural(p.keys.total, 'key')}: ${keyParts(p.keys).map(k => `${k.n} ${k.label}`).join(', ')}`)
     out.push(`${p.needs_you} need${p.needs_you === 1 ? 's' : ''} you`)
+    if (p.left_open) out.push(leftOpen(p.left_open))
   }
   return out.join(' · ')
 }

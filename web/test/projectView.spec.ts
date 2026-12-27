@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { anchorHeadings, areaOrder, blockers, docLink, chaseText, currentStage, duration, fileTitle, gate, isAgentConflict, isMine, journey, leadOwner, nextAction, passCounts, passOf, readingMinutes, reviewItems, sendBackBody, staleByTarget } from '../app/utils/projectView'
+import { anchorHeadings, areaOrder, areaState, blockers, docLink, chaseText, currentStage, duration, fileTitle, gate, isAgentConflict, isMine, journey, leadOwner, nextAction, passCounts, passOf, readingMinutes, reviewItems, sendBackBody, staleByTarget } from '../app/utils/projectView'
 import type { Package, PreviewFile, ProjectArea, ProjectCheck, ProjectQuestion, ProjectRequirement, ProjectView } from '../app/utils/types'
 
 const cov = { total: 0, covered: 0, gaps: [], proposed: 0, needs_reconfirm: 0 }
@@ -86,6 +86,17 @@ describe('area order and the next action', () => {
     }
     expect(nextAction(v)!.area.area).toBe('timetables')
     expect(areaOrder(v.areas, v.inbox).map(a => a.area)).toEqual(['timetables', 'audit'])
+  })
+
+  it('a closed area with something left open is never done, and never next', () => {
+    const items = { total: 1, confirmed: 1, requirements: 1, sheets: 0, decisions: 0, rules: 0, patterns: 0 }
+    const [left, clean, open] = [area('a', { items, left_open: 1 }), area('b', { items, left_open: 0 }), area('c', { items })]
+    expect([left, clean, open].map(a => areaState(a, new Map()))).toEqual(['left', 'done', 'done'])
+    // Also where nobody has said yet what waits.
+    expect(areaState(area('a', { left_open: 1 }))).toBe('left')
+    expect(areaState(area('a', { left_open: 1, hold_reason: 'x' }))).toBe('held')
+    expect(areaOrder([clean, left], []).map(a => a.area)).toEqual(['a', 'b'])
+    expect(nextAction({ areas: [left, clean], inbox: [], requirements: [], questions: [] })).toBeNull()
   })
 
   it('has nothing next when every area is done or held', () => {

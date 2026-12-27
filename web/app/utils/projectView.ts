@@ -86,11 +86,13 @@ export function duration(minutes: number): string {
 
 // ------------------------------------------------------------------ areas
 
-/** todo: something waits on you there; quiet: unconfirmed, but nothing waits on you (empty, or with its agent). */
-export type AreaState = 'held' | 'done' | 'todo' | 'quiet'
+/** todo: something waits on you there; quiet: unconfirmed, but nothing waits on you (empty, or with its agent);
+ *  left: closed with something open in it, so it is not done, and nobody can answer there. */
+export type AreaState = 'held' | 'done' | 'todo' | 'quiet' | 'left'
 
-export function areaState(a: Pick<ProjectArea, 'area' | 'hold_reason' | 'items'>, waiting?: Map<string, number>): AreaState {
+export function areaState(a: Pick<ProjectArea, 'area' | 'hold_reason' | 'items' | 'left_open'>, waiting?: Map<string, number>): AreaState {
   if (a.hold_reason) return 'held'
+  if (a.left_open) return 'left'
   const it = a.items
   if (it && it.total > 0 && it.confirmed >= it.total) return 'done'
   return waiting && !waiting.get(a.area) ? 'quiet' : 'todo'
@@ -113,12 +115,13 @@ export function blocksByArea(inbox: Pick<InboxItem, 'area' | 'blocks'>[]): Map<s
 /**
  * The order to review areas in: what other areas' design leans on first (refs into the
  * area from other areas), then what leans on most inside the project (inbox blocks), then by name. Done
- * areas follow, and held areas come last: they wait on something outside the project.
+ * areas follow, after those closed with something left open, and held areas come last: they wait on
+ * something outside the project.
  */
 export function areaOrder(areas: ProjectArea[], inbox: Pick<InboxItem, 'area' | 'blocks'>[]): ProjectArea[] {
   const blocks = blocksByArea(inbox)
   const waiting = waitingByArea(inbox)
-  const rank: Record<AreaState, number> = { todo: 0, quiet: 1, done: 2, held: 3 }
+  const rank: Record<AreaState, number> = { todo: 0, quiet: 1, left: 2, done: 3, held: 4 }
   return [...areas].sort((a, b) =>
     rank[areaState(a, waiting)] - rank[areaState(b, waiting)]
     || (b.links_in ?? 0) - (a.links_in ?? 0)

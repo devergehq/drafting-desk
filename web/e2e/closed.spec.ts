@@ -1,0 +1,152 @@
+import type { Page } from '@playwright/test'
+
+import { agent, desk, developerPage, expect, test } from './desk'
+
+// A closed area asks nothing any more, and says what was left open in it (DEV-1845).
+test.describe.configure({ mode: 'parallel' })
+test.use({ store: 'closed' })
+
+const json = (...args: string[]) => JSON.parse(agent(...args))
+const post = async (page: Page, path: string, data: object) => {
+  const r = await page.request.post(path, { data, headers: { origin: desk.url } })
+  expect(r.status(), await r.text()).toBe(200)
+}
+const picture = (page: Page, name: string) => process.env.PICTURES ? page.screenshot({ path: `${process.env.PICTURES}/${name}.png` }) : null
+
+/** Two areas. In `stops` all is confirmed but one question, and it is closed. In `timetables` a requirement waits. */
+async function project(page: Page, slug: string, title: string) {
+  agent('project', 'new', slug, '--title', title, '--spec', 'Sample spec', '--scope', 'The sample only.')
+  const area = (name: string, title: string) => json('session', 'new', '--title', title, '--project', slug, '--area', name, '--source-text', 'x').slug as string
+  const [stops, timetables] = [area('stops', 'Stops and opening hours'), area('timetables', 'Timetables and seasons')]
+  agent('req', 'add', '--session', stops, '--kind', 'criterion', '--origin', 'ticket', '--text', 'Every stop has a roof.')
+  agent('req', 'add', '--session', timetables, '--kind', 'criterion', '--origin', 'ticket', '--text', 'Every line has one table.')
+  agent('point', 'add', '--session', stops, '--section', 'backend', '--label', '1', '--title', 'Roof', '--question', 'Which roof?', '--option', 'A: Glass', '--option', 'B: Steel', '--req', 'R-1')
+  const hash = (await (await page.request.get(`/api/sessions/${stops}`)).json()).requirements[0].content_hash
+  await post(page, `/api/sessions/${stops}/confirm`, { items: [{ ref: 'R-1', hash }] })
+  await post(page, `/api/sessions/${stops}/close`, { outcome: 'shipped', note: '' })
+  return { stops, timetables }
+}
+
+const LEFT = '1 left open at close'
+
+test('a closed area leaves the list and says what was left open, on every page of the project', async ({ browser }) => {
+  const page = await developerPage(browser)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const { stops } = await project(page, 'closed-trams', 'City Tram Timetable')
+
+  await page.goto('/projects/closed-trams/registers')
+  const inbox = page.getByTestId('project-inbox')
+  await expect(inbox).toBeVisible()
+  await picture(page, 'registers')
+  await expect.soft(inbox).toContainText('1 needs you')
+  await expect.soft(inbox.locator('[data-inbox]')).toHaveCount(1)
+  await expect.soft(inbox.locator('[data-inbox="timetables/R-1"]')).toBeVisible()
+  const tile = page.locator('[data-area="stops"]')
+  await expect.soft(tile.getByTestId('left-open')).toHaveText(LEFT)
+  // No "0 open points" beside it.
+  await expect.soft(tile).not.toContainText('open point')
+  await expect.soft(page.locator('[data-area="timetables"]').getByTestId('left-open')).toHaveCount(0)
+
+  await page.goto('/projects/closed-trams')
+  const row = page.getByTestId('area-map').locator('[data-area="stops"]')
+  await expect(row).toBeVisible()
+  await picture(page, 'project')
+  await expect.soft(row.getByTestId('left-open')).toHaveText(LEFT)
+  await expect.soft(row, 'not as if it were finished').not.toContainText('confirmed')
+  await expect.soft(page.getByTestId('next-action')).toContainText('Review Timetables and seasons')
+  const plan = page.getByTestId('plan')
+  await expect.soft(plan).toContainText(`1 of 2 items to confirm${LEFT}`)
+
+  await page.goto('/projects/closed-trams/areas/stops')
+  await expect(page.getByTestId('area-strip')).toBeVisible()
+  await picture(page, 'review')
+  await expect.soft(page.getByTestId('review-count')).toContainText(LEFT)
+  await expect.soft(page.getByTestId('review-count')).not.toContainText('wait on you')
+  await expect.soft(page.getByTestId('area-strip').getByRole('link', { name: 'stops' })).not.toContainText('✓')
+
+  await page.goto('/')
+  const line = page.locator('[data-project="closed-trams"]').getByTestId('project-line')
+  await expect(line).toBeVisible()
+  await picture(page, 'home')
+  await expect.soft(line).toContainText(`1 needs you · ${LEFT}`)
+
+  await page.goto('/?tab=closed')
+  await expect(page.locator(`[data-slug="${stops}"]`)).toBeVisible()
+  await picture(page, 'home-closed')
+  await expect.soft(page.locator(`[data-slug="${stops}"]`).getByTestId('left-open')).toHaveText(LEFT)
+
+  // Open again, its question is back in the list.
+  await post(page, `/api/sessions/${stops}/reopen`, {})
+  await page.goto('/projects/closed-trams/registers')
+  await expect(inbox.locator('[data-inbox="stops/Q-1"]')).toBeVisible()
+  await expect(inbox).toContainText('2 need you')
+  await expect(page.getByTestId('left-open')).toHaveCount(0)
+  await page.context().close()
+})
+
+test('nothing can be confirmed in the review of a closed area', async ({ browser }) => {
+  const page = await developerPage(browser)
+  await project(page, 'closed-review', 'Second Tram Timetable')
+  const slug = json('session', 'new', '--title', 'Depots', '--project', 'closed-review', '--area', 'depots', '--source-text', 'x').slug as string
+  // One that waits, and two confirmed ones that the agent asks to change.
+  for (const text of ['Every tram has a depot.', 'A depot has a wash.', 'A depot has a gate.']) agent('req', 'add', '--session', slug, '--kind', 'criterion', '--origin', 'ticket', '--text', text)
+  const all = (await (await page.request.get(`/api/sessions/${slug}`)).json()).requirements as { ref: string, content_hash: string }[]
+  await post(page, `/api/sessions/${slug}/confirm`, { items: all.slice(1).map(r => ({ ref: r.ref, hash: r.content_hash })) })
+  for (const ref of ['R-2', 'R-3']) agent('req', 'amend', '--session', slug, ref, '--text', 'A depot has two.', '--reason', 'Ruled')
+  const path = '/projects/closed-review/areas/depots'
+  await page.goto(path)
+  await expect(page.getByTestId('confirm')).toBeVisible()
+  await expect(page.getByTestId('open-edits')).toBeVisible()
+  // Closed while the page is open: it asks no more, without a reload.
+  await post(page, `/api/sessions/${slug}/close`, { outcome: 'dropped', note: '' })
+  await expect(page.getByTestId('confirm')).toHaveCount(0, { timeout: 15_000 })
+  await expect(page.getByTestId('open-edits')).toHaveCount(0)
+  await expect(page.getByTestId('review-count')).toContainText('3 left open at close')
+  // Also after a reload, the item is there again as soon as the area is open.
+  await page.reload()
+  await expect(page.getByTestId('review-count')).toContainText('3 left open at close')
+  await post(page, `/api/sessions/${slug}/reopen`, {})
+  await expect(page.getByTestId('confirm')).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('review-count')).toContainText('3 wait on you')
+  await page.context().close()
+})
+
+for (const which of ['batch', 'edits'] as const) {
+  test(`a list that is open when the area is closed goes away, and the page says why: ${which}`, async ({ browser }) => {
+    const page = await developerPage(browser)
+    const name = `closed-${which}`
+    agent('project', 'new', name, '--title', 'Third Tram Timetable', '--spec', 'Sample spec', '--scope', 'The sample only.')
+    const slug = json('session', 'new', '--title', 'Depots', '--project', name, '--area', 'depots', '--source-text', 'x').slug as string
+    for (const n of [1, 2]) agent('req', 'add', '--session', slug, '--kind', 'criterion', '--origin', 'ticket', '--text', `Depot ${n} has a wash.`, ...(which === 'batch' ? ['--key', `TRM:FR-D0${n}`, '--spec-kind', 'fr'] : []))
+    if (which === 'edits') {
+      const all = (await (await page.request.get(`/api/sessions/${slug}`)).json()).requirements as { ref: string, content_hash: string }[]
+      await post(page, `/api/sessions/${slug}/confirm`, { items: all.map(r => ({ ref: r.ref, hash: r.content_hash })) })
+      for (const { ref } of all) agent('req', 'amend', '--session', slug, ref, '--text', 'A depot has two.', '--reason', 'Ruled')
+    }
+    await page.goto(`/projects/${name}/areas/depots`)
+    await page.getByTestId(`open-${which}`).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await post(page, `/api/sessions/${slug}/close`, { outcome: 'dropped', note: '' })
+    await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 15_000 })
+    const why = page.getByRole('status').filter({ hasText: 'This area was closed, so nothing here can be confirmed.' })
+    await expect(why).toBeVisible()
+    await post(page, `/api/sessions/${slug}/reopen`, {})
+    await expect(page.getByTestId(`open-${which}`)).toBeVisible({ timeout: 15_000 })
+    await expect(why).toHaveCount(0)
+    await page.context().close()
+  })
+}
+
+test('what is left to confirm leaves out a closed area', async ({ browser }) => {
+  const page = await developerPage(browser)
+  agent('project', 'new', 'closed-plan', '--title', 'Fourth Tram Timetable', '--spec', 'Sample spec', '--scope', 'The sample only.')
+  const [shut] = ['stops', 'depots'].map((name) => {
+    const slug = json('session', 'new', '--title', name, '--project', 'closed-plan', '--area', name, '--source-text', 'x').slug as string
+    agent('req', 'add', '--session', slug, '--kind', 'criterion', '--origin', 'ticket', '--text', `About the ${name}.`)
+    return slug
+  })
+  await post(page, `/api/sessions/${shut}/close`, { outcome: 'dropped', note: '' })
+  await page.goto('/projects/closed-plan')
+  await expect(page.getByTestId('plan')).toContainText(`1 of 2 items to confirm${LEFT}`)
+  await page.context().close()
+})

@@ -165,7 +165,7 @@ created, keyed by alias where there is one.
 
 | Route | Returns |
 |---|---|
-| `GET /api/projects` | `{projects: [{slug, title, areas: n, needs_you, keys: {total, as_spec, varied, open, held, covered, confirmed}}]}` |
+| `GET /api/projects` | `{projects: [{slug, title, areas: n, needs_you, left_open, keys: {total, as_spec, varied, open, held, covered, confirmed}}]}` |
 | `GET /api/projects/{slug}` | `ProjectView` below |
 | `GET /api/projects/{slug}/preview` | 0.7.1: `{files: [{path, markdown, items_total, items_confirmed, ready}]}`: what `project export` would write now, rendered in memory. Writes nothing; the export stays on the CLI |
 | `POST /api/projects/{slug}/questions` | 0.7.1, developer only: `{area, question, owner, keys}` records a draft question `AREA-Qn` (next free n) and returns `{question}` |
@@ -181,6 +181,9 @@ interface ProjectView {
   areas: Array<{
     slug: string; title: string; area: string; hold_reason: string | null
     keys: number; covered: number; needs_you: number; open_points: number
+    // 0.23.5: set while the session is closed, and then what would need you were it open;
+    // `needs_you` and `open_points` are 0 then, and `inbox` has nothing from this area
+    left_open: number | null
     rules: number; decisions: number; sheets: number
     coverage: Coverage
     // 0.7.1: every live item and how many are confirmed
@@ -226,7 +229,9 @@ Additions to the session package (all optional / null for a session with no proj
   key, or `area/R-n` when it has none), `key`, `pinned_revision`, `newer_revision`
 
 `inbox.blocks` is how many items elsewhere in the project link to or depend on the item;
-the inbox is ordered by `blocks`, then oldest first.
+the inbox is ordered by `blocks`, then oldest first. A closed area has nothing in it, because an
+answer there would be refused: the area says "1 left open at close" instead, and reopening its
+session brings its items back.
 
 ### The project view (0.7.1)
 
@@ -241,7 +246,8 @@ The project page is four screens on the way from loaded keys to a confirmed docu
 | Registers | `/projects/{slug}/registers` | the 0.7.0 page: keys, rules, rulings, questions, check, inbox, area tiles |
 
 Area order: areas with work left, by `links_in` (what other areas' design leans on), then by
-summed inbox `blocks`; then confirmed areas; held areas last.
+summed inbox `blocks`; then areas closed with something left open; then confirmed areas; held areas
+last.
 
 A question is the developer's when its owner's lead name (before "with", "via", "and", a
 bracket or a list) is the name `whoami` returns.

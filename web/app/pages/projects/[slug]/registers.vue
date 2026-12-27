@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { plainText } from '~/utils/markdown'
-import { areaLine, checkLists, checkSummary, inboxLink, inboxName, isOpenQuestion, KIND_LABEL, keyParts, questionsByOwner, REGISTER_TABS, registerTab, safeUrl, SPEC_STATUS_TONE } from '~/utils/project'
+import { areaLine, checkLists, checkSummary, inboxLink, inboxName, isOpenQuestion, KIND_LABEL, keyParts, leftOpen, questionsByOwner, REGISTER_TABS, registerTab, safeUrl, SPEC_STATUS_TONE } from '~/utils/project'
 import type { RegisterTab } from '~/utils/project'
 import type { ProjectView } from '~/utils/types'
 
@@ -100,14 +100,15 @@ const sessionOf = (area: string) => v.value?.areas.find(a => a.area === area)?.s
             <header>
               <h3>{{ plainText(a.title) }}</h3>
               <span v-if="a.hold_reason" class="tag held" data-test="held">held</span>
-              <span v-else-if="a.needs_you" class="tag open">{{ a.needs_you }} need{{ a.needs_you === 1 ? 's' : '' }} you</span>
+              <span v-if="a.left_open" class="tag" data-test="left-open">{{ leftOpen(a.left_open) }}</span>
+              <span v-else-if="a.needs_you && !a.hold_reason" class="tag open">{{ a.needs_you }} need{{ a.needs_you === 1 ? 's' : '' }} you</span>
             </header>
             <span class="mono faint">{{ a.area }}</span>
             <span class="line">{{ areaLine(a) }}</span>
             <CoverageBar v-if="!a.hold_reason && a.keys" :coverage="{ ...a.coverage, total: a.keys, covered: a.covered }" />
             <span class="faint small">
               <template v-if="a.hold_reason"><InlineText :text="a.hold_reason" nolinks /></template>
-              <template v-else>{{ a.open_points }} open point{{ a.open_points === 1 ? '' : 's' }} · {{ a.rules }} rule{{ a.rules === 1 ? '' : 's' }} · {{ a.decisions }} decision{{ a.decisions === 1 ? '' : 's' }} · {{ a.sheets }} sheet{{ a.sheets === 1 ? '' : 's' }}</template>
+              <template v-else><template v-if="a.left_open == null">{{ a.open_points }} open point{{ a.open_points === 1 ? '' : 's' }} · </template>{{ a.rules }} rule{{ a.rules === 1 ? '' : 's' }} · {{ a.decisions }} decision{{ a.decisions === 1 ? '' : 's' }} · {{ a.sheets }} sheet{{ a.sheets === 1 ? '' : 's' }}</template>
             </span>
           </NuxtLink>
         </section>
