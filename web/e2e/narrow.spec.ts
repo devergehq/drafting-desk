@@ -84,26 +84,107 @@ test('and in an area of a project, where the names of both stand in the bar', as
   await page.context().close()
 })
 
-test('in a low window the choices in flight do not lie over the questions', async ({ browser }) => {
-  const page = await developerPage(browser)
-  agent('project', 'new', 'low', '--title', 'City Tram Timetable')
-  const slug = JSON.parse(agent('session', 'new', '--title', 'Stops', '--source-text', 'x', '--project', 'low', '--area', 'stops')).slug as string
+/** An area with one open question, and three choices in flight: the agent has written up the first. */
+async function flying(page: Page, project: string) {
+  agent('project', 'new', project, '--title', 'City Tram Timetable')
+  const slug = JSON.parse(agent('session', 'new', '--title', 'Stops', '--source-text', 'x', '--project', project, '--area', 'stops')).slug as string
   agent('req', 'add', '--session', slug, '--kind', 'criterion', '--origin', 'ticket', '--text', 'Every stop has a roof')
   for (const n of [1, 2, 3, 4]) agent('point', 'add', '--session', slug, '--section', 'backend', '--label', `${n}`, '--title', `Roof ${n}`, '--question', 'Which roof?', '--option', 'A: Glass', '--option', 'B: Steel', '--req', 'R-1')
   const { points } = JSON.parse(agent('session', 'desk', slug)) as { points: { ref: string, content_hash: string }[] }
   for (const p of points.slice(1)) expect((await page.request.post(`/api/sessions/${slug}/points/${p.ref}/choose`, { data: { option: 'B', hash: p.content_hash }, headers: { origin: desk.url } })).status()).toBe(200)
-  for (const height of [720, 640, 600]) {
-    await page.setViewportSize({ width: 1280, height })
+  agent('decision', 'add', '--session', slug, '--title', 'Steel roofs', '--resolves', 'Q-2', '--chosen', 'B: Steel', '--rejected', 'A: Glass :: breaks', '--req', 'R-1')
+  agent('say', '--session', slug, '--section', 'backend', 'The roofs are drawn. The bench comes next.')
+  return slug
+}
+const height = async (page: Page, id: string) => (await page.getByTestId(id).boundingBox())!.height
+
+test('in a low window the choices in flight do not lie over the questions, and the thread keeps its room', async ({ browser }) => {
+  const page = await developerPage(browser)
+  const slug = await flying(page, 'low')
+  for (const px of [720, 640, 600]) {
+    await page.setViewportSize({ width: 1280, height: px })
     await page.goto(`/sessions/${slug}?view=workbook&section=backend`)
+    await expect(page.locator('[data-trail]')).toHaveCount(3)
+    expect(await height(page, 'agent-thread'), `no question open, at ${px} px`).toBeGreaterThanOrEqual(96)
     await page.locator('[data-open-point="Q-1"]').click()
     await page.locator('[data-point="Q-1"] input').first().check()
-    const top = (await page.getByTestId('asks').boundingBox())!.y
-    const flight = (await page.getByTestId('in-flight').boundingBox())!
-    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/low-${height}.png` })
-    expect(flight.y + flight.height, `at ${height} px`).toBeLessThanOrEqual(top)
-    // Only whether the mouse reaches it: nothing is confirmed.
-    await page.locator('[data-signs="choose"]').first().click({ trial: true, timeout: 5000 })
+    // Folded, and opened again: both leave the question free.
+    for (const cards of [0, 3]) {
+      if (cards) await page.getByTestId('in-flight-fold').click()
+      await expect(page.locator('[data-trail]')).toHaveCount(cards)
+      const top = (await page.getByTestId('asks').boundingBox())!.y
+      const flight = (await page.getByTestId('in-flight').boundingBox())!
+      expect(flight.y + flight.height, `at ${px} px, ${cards} cards`).toBeLessThanOrEqual(top)
+      expect(await height(page, 'agent-thread'), `at ${px} px, ${cards} cards`).toBeGreaterThanOrEqual(96)
+      // Only whether the mouse reaches it: nothing is confirmed.
+      await page.locator('[data-signs="choose"]').first().click({ trial: true, timeout: 5000 })
+    }
   }
+  await page.context().close()
+})
+
+for (const mode of ['docked', 'focus'] as const) {
+  test(`while a question is open, the choices in flight fold to one line, ${mode}`, async ({ browser }) => {
+    const page = await developerPage(browser)
+    const slug = await flying(page, `fold-${mode}`)
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await page.goto(`/sessions/${slug}?view=workbook&section=backend`)
+    if (mode === 'focus') await page.getByTestId('focus').click()
+    const cards = page.locator('[data-trail]')
+    const line = page.getByTestId('in-flight-fold')
+    const question = page.getByTestId('agent-panel').locator('[data-open-point="Q-1"]')
+    await expect(cards).toHaveCount(3)
+    await expect(line).toHaveCount(0)
+    const before = await height(page, 'agent-thread')
+    await question.click()
+    await expect(line).toHaveText('In flight · 3 · 1 waiting on you · show')
+    // Out of the page, not only hidden: what is folded away was not shown, and cannot be confirmed.
+    await expect(cards).toHaveCount(0)
+    expect(await height(page, 'in-flight'), 'one line').toBeLessThan(40)
+    if (mode === 'focus') expect(await height(page, 'agent-thread')).toBeGreaterThan(before + 100)
+    await line.click()
+    await expect(cards).toHaveCount(3)
+    await expect(line).toHaveText('In flight · 3 · fold')
+    await line.click()
+    await expect(cards).toHaveCount(0)
+    // With the keyboard as well, which stays on the line.
+    await line.focus()
+    await page.keyboard.press('Enter')
+    await expect(cards).toHaveCount(3)
+    await expect(line).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(cards).toHaveCount(0)
+    await question.click()
+    await expect(cards).toHaveCount(3)
+    await expect(line).toHaveCount(0)
+    await page.context().close()
+  })
+}
+
+test('words that were not sent keep the choices in flight open, and a link to a card unfolds them', async ({ browser }) => {
+  const page = await developerPage(browser)
+  const slug = await flying(page, 'words')
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto(`/sessions/${slug}?view=workbook&section=backend`)
+  const cards = page.locator('[data-trail]')
+  await page.locator('[data-open-point="Q-1"]').click()
+  await expect(cards).toHaveCount(0)
+  await page.locator('[data-trail-note="Q-3"]').first().click()
+  await expect(page.locator('[data-trail="Q-3"]')).toBeInViewport()
+  await page.goto(`/sessions/${slug}?view=workbook&section=backend`)
+  await page.locator('[data-read="D-1"]').click()
+  await page.locator('[data-not-why="D-1"]').click()
+  await page.getByTestId('not-why-note').fill('Glass was too dear')
+  await page.locator('[data-open-point="Q-1"]').click()
+  await expect(page.locator('[data-point="Q-1"]')).toBeVisible()
+  await expect(page.getByTestId('not-why-note')).toHaveValue('Glass was too dear')
+  await expect(page.getByTestId('in-flight-fold')).toHaveCount(0)
+  // Emptied to write something else: the box stays under the cursor.
+  await page.getByTestId('not-why-note').fill('')
+  await expect(page.getByTestId('in-flight-fold')).toHaveText('In flight · 3 · fold')
+  await expect(page.getByTestId('not-why-note')).toBeFocused()
+  await page.getByTestId('in-flight-fold').click()
+  await expect(cards).toHaveCount(0)
   await page.context().close()
 })
 
