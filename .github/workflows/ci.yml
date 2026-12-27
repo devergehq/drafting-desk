@@ -145,9 +145,66 @@ jobs:
           path: web/test-results
           if-no-files-found: ignore
 
+  # The sign-in link can be tested only on a Mac. These are the files that its test depends on: a
+  # new one belongs on this list. On master the test always runs.
+  link-needed:
+    name: is a Mac needed
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    outputs:
+      mac: ${{ steps.files.outputs.mac }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          # The merge, and before it the branch that it goes into.
+          fetch-depth: 2
+      - id: files
+        shell: bash
+        run: |
+          mac=no
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            mac=yes
+          else
+            files=$(git diff --name-only HEAD^1 HEAD -- \
+              crates/server/src/link.rs crates/server/src/lib.rs crates/server/tests/link.rs \
+              .github/workflows/ci.yml)
+            # Every pull request raises our own version, which says nothing about the libraries.
+            libraries=$(git diff -U0 -I '^version = ' HEAD^1 HEAD -- \
+              Cargo.toml Cargo.lock crates/server/Cargo.toml)
+            if [ -n "$files$libraries" ]; then mac=yes; fi
+          fi
+          echo "mac=$mac" | tee -a "$GITHUB_OUTPUT"
+
+  link:
+    name: sign-in link (Mac)
+    needs: link-needed
+    if: needs.link-needed.outputs.mac == 'yes'
+    runs-on: macos-15
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      # With "shell: bash" a failed test is not hidden by the tee after it.
+      - name: cargo test --test link
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo +stable test -p drafting-desk-server --test link | tee "$RUNNER_TEMP/link.log"
+          # The test also ends well where it can check nothing.
+          if grep -q 'NOT CHECKED' "$RUNNER_TEMP/link.log" || ! grep -q '^ok  ' "$RUNNER_TEMP/link.log"; then
+            echo "::error title=Not checked::The test of the sign-in link has checked nothing."
+            exit 1
+          fi
+
   ci:
     name: ci
-    needs: [rust, dashboard, browser]
+    needs: [rust, dashboard, browser, link-needed, link]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -155,6 +212,10 @@ jobs:
       - name: every job passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          MAC: ${{ needs.link-needed.outputs.mac }}
+          LINK: ${{ needs.link.result }}
         run: |
-          echo "$RESULTS"
+          echo "$RESULTS (a Mac is needed: $MAC)"
+          # Only the Mac may have been left out, and only after a clear no.
+          if [ "$MAC" = no ] && [ "$LINK" = skipped ]; then RESULTS=${RESULTS/skipped/success}; fi
           for r in $RESULTS; do [ "$r" = success ] || exit 1; done
