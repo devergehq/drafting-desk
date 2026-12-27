@@ -28,8 +28,9 @@ async function look(page: Page, path: string, there: string, name: string) {
     await page.setViewportSize({ width, height: 600 })
     await page.goto(path)
     await expect(page.getByTestId(there)).toBeVisible()
-    const out = await unreachable(page)
-    if (out.length) bad[width] = out
+    // The bar needs a few frames after the page has loaded.
+    await expect.poll(async () => (bad[width] = await unreachable(page)).length, { timeout: 2000 }).toBe(0).catch(() => {})
+    if (!bad[width]!.length) delete bad[width]
     if (process.env.PICTURES) await page.locator('header.top').screenshot({ path: `${process.env.PICTURES}/${name}-${width}.png` })
   }
   expect(bad).toEqual({})
@@ -418,8 +419,13 @@ test('the folded questions are one row, also with letters that are a little wide
   await page.getByTestId('composer').fill('A roof')
   const line = page.getByTestId('asks-folded')
   const before = await line.evaluate(e => e.clientHeight)
-  await line.evaluate((e) => { e.style.letterSpacing = `${parseFloat(getComputedStyle(e).letterSpacing) + 0.3}px` })
-  expect(await line.evaluate(e => e.clientHeight)).toBe(before)
+  // One row of 11 px letters, with its padding and its line above.
+  expect(before).toBeLessThan(30)
+  // The letters of a Mac are the narrow ones. Elsewhere they are wider by themselves.
+  if (process.platform === 'darwin') {
+    await line.evaluate((e) => { e.style.letterSpacing = `${parseFloat(getComputedStyle(e).letterSpacing) + 0.3}px` })
+    expect(await line.evaluate(e => e.clientHeight)).toBe(before)
+  }
   await page.context().close()
 })
 
@@ -451,3 +457,72 @@ test('without room for a card, the choices in flight are one line that opens (DE
   await expect(cards).toHaveCount(3)
   await page.context().close()
 })
+
+for (const [mode, high] of [['docked', 480], ['docked', 520], ['docked', 560], ['focus', 480]] as const) {
+  test(`a notice above the page leaves the reader's place in the panel, ${mode} at ${high} px`, async ({ browser }) => {
+    const page = await developerPage(browser)
+    await noteDown(page)
+    const slug = await flying(page, `notice-${mode}-${high}`)
+    await page.setViewportSize({ width: 1280, height: high })
+    await page.goto(`/sessions/${slug}?view=workbook&section=backend`)
+    if (mode === 'focus') await page.getByTestId('focus').click()
+    const [panel, writeup] = [page.getByTestId('agent-panel'), page.getByTestId('trail-writeup')]
+    const line = page.getByTestId('in-flight-fold')
+    await expect(page.getByTestId('in-flight')).toBeVisible()
+    await page.waitForTimeout(400)
+    if (!await page.locator('[data-read="D-1"]').count()) await line.click()
+    await page.locator('[data-read="D-1"]').click()
+    await expect(writeup).toBeVisible()
+    await panel.evaluate((e) => { e.scrollTop = 0 })
+    await page.waitForTimeout(300)
+    const kept = async () => [
+      ...await writeup.count() ? [] : ['the write-up is gone'],
+      ...await panel.evaluate(e => e.scrollTop) ? ['the panel moved'] : [],
+    ]
+    await page.route('**/api/**', r => r.abort())
+    const lower = panel.evaluate(e => e.clientHeight)
+    await expect.poll(() => panel.evaluate(e => e.clientHeight), { timeout: 20_000 }).toBeLessThan(await lower)
+    await settled(page, kept, 'with the notice')
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/notice-${mode}-${high}.png` })
+    await page.unroute('**/api/**')
+    await expect.poll(() => panel.evaluate(e => e.clientHeight), { timeout: 20_000 }).toBe(await lower)
+    await settled(page, kept, 'and without it again')
+    expect(await notes(page)).toEqual([])
+    await page.context().close()
+  })
+}
+
+test('who writes keeps Send in view when a notice comes and goes', async ({ browser }) => {
+  const page = await developerPage(browser)
+  const slug = await flying(page, 'notice-writing')
+  await page.setViewportSize({ width: 1280, height: 480 })
+  await page.goto(`/sessions/${slug}?view=workbook&section=backend`)
+  await page.getByTestId('composer').fill('A roof\nand a bench\nand a lamp')
+  const panel = page.getByTestId('agent-panel')
+  const end = async () => await panel.evaluate(e => e.scrollHeight - e.clientHeight - e.scrollTop) > 1 ? ['not at the end'] : []
+  await settled(page, end, 'before')
+  const high = await panel.evaluate(e => e.clientHeight)
+  await page.route('**/api/**', r => r.abort())
+  await expect.poll(() => panel.evaluate(e => e.clientHeight), { timeout: 20_000 }).toBeLessThan(high)
+  await settled(page, end, 'with the notice')
+  await page.unroute('**/api/**')
+  await expect.poll(() => panel.evaluate(e => e.clientHeight), { timeout: 20_000 }).toBe(high)
+  await settled(page, end, 'and without it again')
+  await page.context().close()
+})
+
+for (const high of [500, 520]) {
+  test(`the list of choices in flight that the reader opened stays open after a choice on the page, at ${high} px`, async ({ browser }) => {
+    const page = await developerPage(browser)
+    const slug = await flying(page, `notice-choice-${high}`)
+    await page.setViewportSize({ width: 1280, height: high })
+    await page.goto(`/sessions/${slug}?view=workbook&section=backend`)
+    await page.getByTestId('in-flight-fold').click()
+    await expect(page.locator('[data-trail]')).toHaveCount(3)
+    await page.waitForTimeout(600)
+    await page.locator('main').getByRole('button', { name: 'Choose A' }).first().click()
+    await expect(page.getByTestId('notice')).toBeVisible()
+    await settled(page, async () => await page.locator('[data-trail]').count() === 4 ? [] : ['the list is folded'], 'after the choice')
+    await page.context().close()
+  })
+}

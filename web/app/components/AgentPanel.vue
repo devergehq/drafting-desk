@@ -89,6 +89,16 @@ const foldable = computed(() => tight.value && !unsent.value)
 const flightOpen = ref(false)
 watch([tight, unsent], ([a, u]) => { flightOpen.value = a && (u || flightOpen.value) }, { immediate: true })
 const flightFolded = computed(() => foldable.value && !flightOpen.value)
+/** The reader unfolded the list, and opened no question since. */
+let unfoldedFlight = false
+watch(asking, (a) => { if (a) unfoldedFlight = false })
+function foldFlight() {
+  flightOpen.value = !flightOpen.value
+  unfoldedFlight = flightOpen.value
+}
+/** Whether something in the choices in flight is there to be read. */
+const reading = () => flying.value.length > 0 && !flightFolded.value
+  && (unfoldedFlight || flying.value.length === 1 || [...opened.values()].some(o => o.shown || o.toggled))
 const waiting = computed(() => flying.value.filter(t => t.stage === 'waiting').length)
 watch(() => [flightFolded.value, ...flying.value.map(t => `${t.point.ref}:${t.stage}`)].join(','), () => nextTick(() => {
   if (flight.value) for (const c of flight.value.children) flightObserver?.observe(c)
@@ -131,6 +141,16 @@ const room = ref<number | null>(null)
 const threadLeast = ref(LEAST.thread)
 const questionsLeast = ref(0)
 let stood = ''
+let lastNotice = 0
+/** Where the reader has scrolled the panel, or null at its end. */
+let place: number | null = null
+/** The sizes at the last look: a scroll with others is the browser's own, not the reader's. */
+let sizes = ''
+const sizesOf = (p: HTMLElement) => `${p.clientHeight} ${p.scrollHeight}`
+const keepPlace = (p: HTMLElement) => { place = p.scrollTop < p.scrollHeight - p.clientHeight - 1 ? p.scrollTop : null }
+function onScroll() {
+  if (panel.value && sizesOf(panel.value) === sizes) keepPlace(panel.value)
+}
 function measureRoom() {
   const [p, h, c] = [panel.value, header.value, composer.value?.$el]
   if (!p || !h || !c) return
@@ -150,18 +170,32 @@ function measureRoom() {
   // What the choices in flight get beside the questions, if they are not folded. From numbers that
   // folding does not change, or the two would take turns.
   const lists = free - LEAST.thread - c.offsetHeight
-  short.value = Math.max(lists / 2, lists - wanted) < LEAST.card
+  const noRoom = (px: number) => Math.max(px / 2, px - wanted) < LEAST.card
+  // A notice above the page takes room for a while. It does not fold what is being read.
+  const notice = parseFloat(style.getPropertyValue('--said')) || 0
+  const read = reading()
+  if (noRoom(lists) && !noRoom(lists + notice) && !short.value && read) flightOpen.value = true
+  short.value = noRoom(lists)
   // To the end when the window or the composer changed, not when the reader opened or scrolled something.
-  const stands = `${free} ${frame.value}`
-  if (stands !== stood) nextTick(() => { p.scrollTop = p.scrollHeight })
+  // A notice that comes or goes leaves the reader where they are; who is at the end stays there.
+  const stands = `${free + notice} ${frame.value}`
+  const [moved, noticed] = [stands !== stood, notice !== lastNotice]
   stood = stands
+  lastNotice = notice
+  nextTick(() => {
+    if (!moved && noticed && place === null && read && !c.contains(document.activeElement)) place = p.scrollTop
+    if (moved || (noticed && place === null)) p.scrollTop = p.scrollHeight
+    else if (noticed) p.scrollTop = place!
+    sizes = sizesOf(p)
+    if (moved || !noticed) keepPlace(p)
+  })
 }
 useSizes(() => [panel.value, header.value, fold.value, questions.value, flightBox.value, composer.value?.$el], measureRoom)
 watch([frame, focus, () => flying.value.length, () => points.value.length], measureRoom, { flush: 'post' })
 </script>
 
 <template>
-  <aside ref="panel" class="agent-panel panel" :style="{ '--thread': `${threadLeast}px`, '--opened': `${LEAST.opened}px`, '--questions': `${questionsLeast}px` }" :class="{ focus }" data-test="agent-panel" :data-mode="focus ? 'focus' : 'docked'">
+  <aside ref="panel" @scroll.passive="onScroll" class="agent-panel panel" :style="{ '--thread': `${threadLeast}px`, '--opened': `${LEAST.opened}px`, '--questions': `${questionsLeast}px` }" :class="{ focus }" data-test="agent-panel" :data-mode="focus ? 'focus' : 'docked'">
     <header ref="header" class="ah">
       <div class="r1">
         <h2>Agent</h2>
@@ -181,7 +215,7 @@ watch([frame, focus, () => flying.value.length, () => points.value.length], meas
     </header>
     <div v-if="flying.length" ref="flightBox" class="flightbox" :class="{ capped: below > 0, short: short && !flightFolded, folded: flightFolded }">
       <section ref="flight" class="flight" data-test="in-flight">
-        <button v-if="foldable" class="eyebrow agentc ffold" data-test="in-flight-fold" :aria-expanded="!flightFolded" @click="flightOpen = !flightOpen">In flight · {{ flying.length }}<template v-if="flightFolded && waiting"> · {{ waiting }} waiting on you</template> · {{ flightFolded ? 'show' : 'fold' }}</button>
+        <button v-if="foldable" class="eyebrow agentc ffold" data-test="in-flight-fold" :aria-expanded="!flightFolded" @click="foldFlight">In flight · {{ flying.length }}<template v-if="flightFolded && waiting"> · {{ waiting }} waiting on you</template> · {{ flightFolded ? 'show' : 'fold' }}</button>
         <p v-else class="eyebrow agentc">In flight · {{ flying.length }}</p>
         <template v-if="!flightFolded">
           <TrailCard v-for="t in flying" :key="t.point.ref" :trail="t" :open="flying.length === 1" :opened="openedIn(t.point.ref)" />
