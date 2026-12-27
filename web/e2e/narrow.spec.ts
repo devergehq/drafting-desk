@@ -308,14 +308,14 @@ for (const mode of ['docked', 'focus'] as const) {
     await box.fill(nine)
     const cut = () => box.evaluate(e => e.scrollHeight - e.clientHeight)
     expect(await cut(), 'eight of the nine lines in a window that has the room').toBeLessThan(24)
-    for (const [width, high] of [[1280, 600], [1280, 480], [1280, 460], [640, 480]] as const) {
+    // At 620 the page's top bar has three rows with any system's letters. At 640 that depends on them.
+    for (const [width, high] of [[1280, 600], [1280, 480], [1280, 460], [620, 560]] as const) {
       await page.setViewportSize({ width, height: high })
       const at = `${width}x${high}`
       // In one column the panel stands below the page.
       await page.getByTestId('agent-panel').evaluate(e => e.scrollIntoView({ block: 'end' }))
       if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/${mode}-${at}.png` })
-      // The box gets its height a frame or more after the window has its size.
-      await expect.poll(async () => ({
+      const fits = async () => ({
         'the line below the box is inside the panel': await page.getByTestId('composer-hint').evaluate(e => e.getBoundingClientRect().bottom <= e.closest('.agent-panel')!.getBoundingClientRect().bottom),
         'the top and the bottom of Send can be clicked': await page.getByTestId('send').evaluate((e) => {
           const r = e.getBoundingClientRect()
@@ -323,12 +323,20 @@ for (const mode of ['docked', 'focus'] as const) {
         }),
         'there is a line to write in': await box.evaluate(e => e.clientHeight >= 28),
         'the conversation keeps its room': await height(page, 'agent-thread') >= 95,
-      }), { message: at, timeout: 3000 }).toEqual({
+      })
+      const all = {
         'the line below the box is inside the panel': true,
         'the top and the bottom of Send can be clicked': true,
         'there is a line to write in': true,
         'the conversation keeps its room': true,
-      })
+      }
+      // The page needs a few frames after the window has its size, and what fits in one of them
+      // may not fit in the next: it has to fit and stay so.
+      await expect.poll(async () => {
+        const first = await fits()
+        await page.waitForTimeout(150)
+        return [first, await fits()]
+      }, { message: at, timeout: 3000 }).toEqual([all, all])
     }
     await expect(box).toHaveValue(nine)
     await page.context().close()
