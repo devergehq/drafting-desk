@@ -200,12 +200,14 @@ const shell = computed(() => ({
 .body { padding: 14px; display: grid; gap: 14px; align-items: start }
 .body.board { grid-template-columns: minmax(0, 1fr) var(--pw, 380px) }
 .body.workbook { grid-template-columns: 230px minmax(0, 1fr) var(--pw, 380px) }
-.dock { position: relative; min-width: 0 }
+/* As high as the page beside it, or the panel in it has no room to stay in while the page scrolls. */
+.dock { position: relative; min-width: 0; align-self: stretch }
 /* The panel's left edge: invisible at rest, a grip on hover, dark while dragging. */
 .edge { position: absolute; left: -11px; top: 0; bottom: 0; width: 8px; cursor: col-resize; z-index: 5; border-radius: 4px; touch-action: none }
 .edge:hover { background: linear-gradient(90deg, transparent 3px, var(--line-strong) 3px, var(--line-strong) 5px, transparent 5px) }
 .edge.dragging { background: linear-gradient(90deg, transparent 3px, var(--ink) 3px, var(--ink) 5px, transparent 5px) }
-.readout { position: absolute; top: 45%; left: 14px; white-space: nowrap; background: var(--ink); color: #fff; font-size: 11px; padding: 6px 9px; border-radius: 6px; pointer-events: none }
+/* Half way down the window, not down the page. */
+.readout { display: block; width: max-content; position: sticky; top: 45vh; margin-left: 14px; background: var(--ink); color: #fff; font-size: 11px; padding: 6px 9px; border-radius: 6px; pointer-events: none }
 .readout .faint { color: #c9c9d1 }
 .notice { margin: 10px 14px 0; font-size: 13px; border-left: 3px solid var(--agent); padding: 6px 10px; background: var(--panel); border-radius: 6px }
 @media (max-width: 1100px) {
