@@ -239,7 +239,7 @@ The project page is four screens on the way from loaded keys to a confirmed docu
 
 | Screen | Route | For |
 |---|---|---|
-| Home | `/projects/{slug}` | the six stages (loaded, proposed, confirmed, settled, checked, ready), the next area and why, every area in review order, what is left by kind of reading |
+| Home | `/projects/{slug}` | the six stages (loaded, proposed, confirmed, settled, checked, ready), the next area and why (or, when no area has anything for you, what is open still and who it waits for), every area in review order with its open questions, what is left by kind of reading |
 | Area review | `/projects/{slug}/areas/{area}?pass=…&item=…` | one area's waiting items in five passes: same as the spec (batch), varied by a ruling, open/reworded/inferred, decisions/rules/patterns, sheets. Confirm (`C`), send back (`B`), raise a question (`Q`), `J`/`K` |
 | Blockers | `/projects/{slug}/blockers` | open questions by who acts: the developer's first (area-agent conflicts `AREA-Qn` on top), answerable in place; then owners to chase; stale refs; held areas |
 | Document | `/projects/{slug}/document` | every export file with confirmed / total, a preview, and the gate (every item confirmed, the seven check lists; open questions listed, not blocking). Shows the CLI command |

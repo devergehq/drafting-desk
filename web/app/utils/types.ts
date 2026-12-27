@@ -438,6 +438,10 @@ export interface ProjectArea {
   open_points: number
   /** Every open question of the area: its own, and the project's that hold its keys (0.23.7). */
   open_questions?: number
+  /** Those of the project among them, by ref (0.23.8). */
+  project_questions?: string[]
+  /** Questions you answered that the agent has not written up (0.23.8). */
+  answered_points?: number
   /** Set while the area's session is closed: what would need you were it open. `needs_you` is 0 then. */
   left_open?: number | null
   rules: number

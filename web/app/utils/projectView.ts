@@ -86,16 +86,47 @@ export function duration(minutes: number): string {
 
 // ------------------------------------------------------------------ areas
 
-/** todo: something waits on you there; quiet: unconfirmed, but nothing waits on you (empty, or with its agent);
- *  left: closed with something open in it, so it is not done, and nobody can answer there. */
+/** todo: something waits on you there, a question too; quiet: not finished, but nothing to do in it (empty,
+ *  with its agent, or a question of the project is open); left: closed with something open in it, so it is not done, and nobody can answer there. */
 export type AreaState = 'held' | 'done' | 'todo' | 'quiet' | 'left'
 
-export function areaState(a: Pick<ProjectArea, 'area' | 'hold_reason' | 'items' | 'left_open'>, waiting?: Map<string, number>): AreaState {
+export function areaState(a: Pick<ProjectArea, 'area' | 'hold_reason' | 'items' | 'left_open' | 'answered_points' | 'open_questions'>, waiting?: Map<string, number>): AreaState {
   if (a.hold_reason) return 'held'
-  if (a.left_open) return 'left'
+  if (a.left_open || (a.left_open != null && a.answered_points)) return 'left'
+  // Before the items: a question can be open where all of them are confirmed.
+  if (waiting?.get(a.area)) return 'todo'
+  if (a.open_questions) return 'quiet'
   const it = a.items
   if (it && it.total > 0 && it.confirmed >= it.total) return 'done'
-  return waiting && !waiting.get(a.area) ? 'quiet' : 'todo'
+  return waiting ? 'quiet' : 'todo'
+}
+
+/** The questions of the areas that wait for your answer, by area. */
+export function askedByArea(inbox: InboxItem[]): Map<string, InboxItem[]> {
+  const m = new Map<string, InboxItem[]>()
+  for (const i of inbox) if (i.kind === 'point') m.set(i.area, [...(m.get(i.area) ?? []), i])
+  return m
+}
+
+export const forYou = (n: number): string => `${plural(n, 'question')} for you`
+
+/** What is open in an area besides its items, by who it waits for. */
+export interface OpenIn { asked: InboxItem[], mine: ProjectQuestion[], others: Blockers['others'], answered: number }
+
+export function openIn(a: ProjectArea, v: Pick<ProjectView, 'inbox' | 'questions'>, me: string | null): OpenIn {
+  const held = a.project_questions ?? []
+  const { mine, others } = blockers(v.questions.filter(q => held.includes(q.ref)), me)
+  return { asked: askedByArea(v.inbox).get(a.area) ?? [], mine, others, answered: a.answered_points ?? 0 }
+}
+
+/** The same in words. One you answered is the agent's turn, and never worded as if it waited for you. */
+export function openWords(o: OpenIn): { who: 'you' | 'other' | 'agent', text: string }[] {
+  const yours = o.asked.length + o.mine.length
+  return [
+    ...yours ? [{ who: 'you' as const, text: forYou(yours) }] : [],
+    ...o.others.map(x => ({ who: 'other' as const, text: `${plural(x.questions.length, 'question')} for ${x.owner}` })),
+    ...o.answered ? [{ who: 'agent' as const, text: `${plural(o.answered, 'answer')} with its agent` }] : [],
+  ]
 }
 
 /** How many inbox items wait on you in each area. */
@@ -129,7 +160,7 @@ export function areaOrder(areas: ProjectArea[], inbox: Pick<InboxItem, 'area' | 
     || a.area.localeCompare(b.area))
 }
 
-export interface NextAction { area: ProjectArea, reason: string, pass: Pass | null, waiting: number }
+export interface NextAction { area: ProjectArea, reason: string, pass: Pass | null, waiting: number, /** Its questions that wait for your answer. */ questions: InboxItem[] }
 
 /** The one thing to do next, and why; null when every area is done or held. */
 export function nextAction(v: Pick<ProjectView, 'areas' | 'inbox' | 'requirements' | 'questions'>): NextAction | null {
@@ -142,12 +173,34 @@ export function nextAction(v: Pick<ProjectView, 'areas' | 'inbox' | 'requirement
   const waiting = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : 0
   const others = order.filter(a => areaState(a, waitingHere) === 'todo').length - 1
   const lean = first.links_in ?? 0
-  const reason = lean
+  const questions = askedByArea(v.inbox).get(first.area) ?? []
+  const reason = !waiting && questions.length
+    ? `Nothing else here waits for your confirm. Your answer can still change the design.`
+    : lean
     ? `The rest of the design leans on it most: ${plural(lean, 'ref')} from other areas' items point at its design. Confirm it first, so a late change here does not send confirmed work elsewhere back.`
     : others > 0
       ? `No other area leans on what is left, so take the one with the most leaning on it inside the project.`
       : `It is the last area with anything left to confirm.`
-  return { area: first, reason, pass, waiting }
+  return { area: first, reason, pass, waiting, questions }
+}
+
+export interface Rest { title: string, why: string, to: 'blockers' | 'document' }
+
+/** What to say when no area has anything for you to do: what is open still, and who it waits for. */
+export function whatRests(v: Pick<ProjectView, 'areas' | 'inbox' | 'questions'>, me: string | null): Rest {
+  const { mine, others, othersTotal } = blockers(v.questions, me)
+  if (mine.length) return { title: `${plural(mine.length, 'project question')} for you`, why: 'Nothing else waits on you in any area.', to: 'blockers' }
+  const names = (of: ProjectArea[]) => of.map(a => a.area).join(', ')
+  const waiting = waitingByArea(v.inbox)
+  const held = v.areas.filter(a => a.hold_reason && waiting.get(a.area))
+  if (held.length) return { title: `What waits on you is in ${plural(held.length, 'held area')}`, why: `Held: ${names(held)}. Nothing else waits on you.`, to: 'document' }
+  const total = (of: ProjectArea[], n: (a: ProjectArea) => number) => of.reduce((s, a) => s + n(a), 0)
+  const agent = v.areas.filter(a => a.left_open == null && a.answered_points)
+  if (agent.length) return { title: `${plural(total(agent, a => a.answered_points!), 'answer')} for the agent to write up`, why: `Nothing waits on you. The agent has your answer in ${names(agent)} and has not recorded the decision yet.`, to: 'document' }
+  const closed = v.areas.filter(a => areaState(a, waiting) === 'left')
+  if (closed.length) return { title: `${plural(closed.length, 'closed area')} with something left open`, why: `Nothing waits on you while ${names(closed)} ${closed.length === 1 ? 'is' : 'are'} closed. To settle what was left, reopen the session.`, to: 'document' }
+  if (othersTotal) return { title: `${plural(othersTotal, 'project question')} for ${others.length === 1 ? others[0]!.owner : `${others.length} people`}`, why: 'Nothing waits on you. An open project question does not stop the export.', to: 'blockers' }
+  return { title: 'Nothing waits on you in any area', why: 'Check the document and its gate, then export it from the CLI.', to: 'document' }
 }
 
 // ------------------------------------------------------------------ journey
@@ -315,8 +368,13 @@ export function gate(v: ProjectView, files: PreviewFile[] | null, base: string):
     const n = v.check[l.key].length
     lines.push({ label: l.label, ok: n === 0, detail: n ? (l.blocks ? plural(n, 'problem') : `${plural(n, 'warning')}: listed, they do not stop the export`) : 'clean', to: n ? `${base}/blockers` : null, blocks: l.blocks })
   }
-  const open = v.questions.filter(q => isOpenQuestion(q.state)).length
-  lines.push({ label: 'Open questions', ok: true, detail: open ? `${open} open: listed in 05, they do not stop the export` : 'none', to: open ? `${base}/blockers` : null, blocks: false })
+  // The number README shows: the project's, each once, and the areas' own, which 05 does not list.
+  const listed = v.questions.filter(q => isOpenQuestion(q.state)).length
+  const own = v.areas.reduce((n, a) => n + (a.open_questions ?? 0) - (a.project_questions?.length ?? 0), 0)
+  const left = v.areas.reduce((n, a) => n + (a.left_open ?? 0), 0)
+  const where = own ? (listed ? `: ${listed} listed in 05, ${own} in the areas` : ' in the areas') : ': listed in 05'
+  const detail = [listed + own && `${listed + own} open${where}, they do not stop the export`, left && leftOpen(left)].filter(Boolean).join(' · ')
+  lines.push({ label: 'Open questions', ok: true, detail: detail || 'none', to: listed ? `${base}/blockers` : detail ? base : null, blocks: false })
   return lines
 }
 

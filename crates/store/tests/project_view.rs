@@ -531,10 +531,17 @@ fn an_open_question_keeps_the_files_about_its_area_from_being_ready() {
     assert!(file(&s, "areas/sync.md").ready);
     assert!(file(&s, "01-scope-and-baseline.md").ready);
     // Answered, it is not written up yet. Then the decision has to be confirmed.
+    let counts = |s: &Store| {
+        let v = s.project_view("trams").unwrap();
+        (v.areas[0].open_points, v.areas[0].answered_points)
+    };
+    assert_eq!(counts(&s), (1, 0), "for the developer");
     choose(&mut s, &a, &q, "A");
+    assert_eq!(counts(&s), (0, 1), "for the agent");
     assert!(!file(&s, "areas/data.md").ready);
     let d = decision(&mut s, &a, &[&k1], rule("INV-01"), vec![]).unwrap();
     s.resolve_point(&a, &q, &d).unwrap();
+    assert_eq!(counts(&s), (0, 0), "written up");
     let f = file(&s, "areas/data.md");
     assert_eq!((f.ready, f.open_questions), (false, 0));
     confirm(&mut s, &a, &[&d]);

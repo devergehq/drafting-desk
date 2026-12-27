@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { anchorHeadings, areaOrder, areaState, blockers, draftLine, fileOpen, docLink, chaseText, currentStage, duration, fileTitle, gate, isAgentConflict, isMine, journey, leadOwner, nextAction, passCounts, passOf, readingMinutes, reviewItems, sendBackBody, staleByTarget } from '../app/utils/projectView'
+import { anchorHeadings, areaOrder, areaState, blockers, draftLine, fileOpen, docLink, chaseText, currentStage, duration, fileTitle, gate, isAgentConflict, isMine, journey, leadOwner, nextAction, openIn, openWords, passCounts, passOf, readingMinutes, reviewItems, sendBackBody, staleByTarget, whatRests } from '../app/utils/projectView'
 import type { Package, PreviewFile, ProjectArea, ProjectCheck, ProjectQuestion, ProjectRequirement, ProjectView } from '../app/utils/types'
 
 const cov = { total: 0, covered: 0, gaps: [], proposed: 0, needs_reconfirm: 0 }
@@ -99,6 +99,48 @@ describe('area order and the next action', () => {
     expect(nextAction({ areas: [left, clean], inbox: [], requirements: [], questions: [] })).toBeNull()
   })
 
+  const all = { total: 1, confirmed: 1, requirements: 1, sheets: 0, decisions: 0, rules: 0, patterns: 0 }
+  const ask = (a: string) => ({ session: `s-${a}`, area: a, ref: 'Q-1', kind: 'point' as const, title: 'Roof', why: '', blocks: 0 })
+
+  it('an area with an open question is not done, and is next', () => {
+    const v = { areas: [area('a', { items: all }), area('b', { items: all })], inbox: [ask('b')], requirements: [], questions: [] }
+    const waiting = new Map([['b', 1]])
+    expect(v.areas.map(a => areaState(a, waiting))).toEqual(['done', 'todo'])
+    const n = nextAction(v)!
+    expect([n.area.area, n.waiting, n.questions.map(q => q.ref)]).toEqual(['b', 0, ['Q-1']])
+  })
+
+  it('an answer the agent has to write up is neither done nor yours', () => {
+    const a = area('a', { items: all, answered_points: 1, open_questions: 1 })
+    expect(areaState(a, new Map())).toBe('quiet')
+    expect(areaState({ ...a, left_open: 0 }, new Map())).toBe('left')
+    const v = { areas: [a], inbox: [], requirements: [], questions: [] }
+    expect(nextAction(v)).toBeNull()
+    expect(whatRests(v, 'Nora Fields')).toMatchObject({ title: '1 answer for the agent to write up', to: 'document' })
+  })
+
+  it('an open question of the project keeps an area from being done, and says who it waits for', () => {
+    const a = area('a', { items: all, open_questions: 5, answered_points: 1, project_questions: ['Q1', 'Q2', 'Q3'] })
+    expect(areaState(a, new Map())).toBe('quiet')
+    const v = { inbox: [ask('a'), ask('b')], questions: [q('Q1', 'Nora Fields'), q('Q2', 'Theo Marsh'), q('Q3', 'Theo Marsh'), q('Q4', 'Theo Marsh')] }
+    expect(openWords(openIn(a, v, 'Nora Fields'))).toEqual([
+      { who: 'you', text: '2 questions for you' }, { who: 'other', text: '2 questions for Theo Marsh' }, { who: 'agent', text: '1 answer with its agent' },
+    ])
+    expect(openWords(openIn(area('b'), { inbox: [], questions: v.questions }, 'Nora Fields'))).toEqual([])
+  })
+
+  it('says what is open still and who it waits for, yours first', () => {
+    const done = area('a', { items: all })
+    const say = (areas: ProjectArea[], questions: ProjectQuestion[], inbox: ReturnType<typeof ask>[] = []) => whatRests({ areas, questions, inbox }, 'Nora Fields').title
+    const theo = q('Q1', 'Theo Marsh')
+    expect(say([done], [q('Q2', 'Nora Fields'), theo])).toBe('1 project question for you')
+    expect(say([area('b', { items: all, hold_reason: 'x' })], [], [ask('b')])).toBe('What waits on you is in 1 held area')
+    expect(say([area('b', { items: all, left_open: 1 })], [theo])).toBe('1 closed area with something left open')
+    expect(say([done], [theo])).toBe('1 project question for Theo Marsh')
+    expect(say([done], [theo, q('Q3', "Ada O'Byrne")])).toBe('2 project questions for 2 people')
+    expect(say([done], [q('Q4', 'Theo Marsh', 'closed')])).toBe('Nothing waits on you in any area')
+  })
+
   it('has nothing next when every area is done or held', () => {
     const done = { total: 1, confirmed: 1, requirements: 1, sheets: 0, decisions: 0, rules: 0, patterns: 0 }
     expect(nextAction({ areas: [area('a', { items: done }), area('b', { hold_reason: 'x' })], inbox: [], requirements: [], questions: [] })).toBeNull()
@@ -135,7 +177,15 @@ describe('journey', () => {
     const g = gate({ ...v, questions: [q('Q1', 'Nora')] }, files, '/projects/trams')
     expect(g[0]).toMatchObject({ label: 'Every item confirmed', ok: false, blocks: true })
     expect(g.find(l => l.label.startsWith('Nothing treats'))).toMatchObject({ ok: false, blocks: false, detail: '1 warning: listed, they do not stop the export', to: '/projects/trams/blockers' })
-    expect(g.at(-1)).toMatchObject({ label: 'Open questions', ok: true, blocks: false })
+    expect(g.at(-1)).toMatchObject({ label: 'Open questions', ok: true, blocks: false, detail: '1 open: listed in 05, they do not stop the export' })
+    // An area's own count too, and one of the project counts once, however many areas it touches.
+    const say = (questions: ProjectQuestion[], ...areas: ProjectArea[]) => gate({ ...v, questions, areas }, files, '/p').at(-1)!
+    const own = area('a', { open_questions: 1, project_questions: [] })
+    const both = area('b', { open_questions: 2, project_questions: ['Q1'] })
+    expect(say([], own)).toMatchObject({ detail: '1 open in the areas, they do not stop the export', to: '/p', ok: true })
+    expect(say([q('Q1', 'Nora')], own, both, area('c', { open_questions: 1, project_questions: ['Q1'] }))).toMatchObject({ detail: '3 open: 1 listed in 05, 2 in the areas, they do not stop the export', to: '/p/blockers' })
+    expect(say([], area('a', { left_open: 1 }))).toMatchObject({ detail: '1 left open at close', to: '/p' })
+    expect(say([], area('a'))).toMatchObject({ detail: 'none', to: null })
   })
   it('still blocks on a link pinned to an older revision', () => {
     const g = gate({ ...v, check: { ...clean, ok: false, newer_revisions: [{ from: 'a/D-1', key: 'K', pinned: 1, now: 2 }] } }, files, '/projects/trams')
