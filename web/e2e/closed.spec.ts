@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
 import { agent, desk, developerPage, expect, test } from './desk'
 
@@ -11,7 +11,7 @@ const post = async (page: Page, path: string, data: object) => {
   const r = await page.request.post(path, { data, headers: { origin: desk.url } })
   expect(r.status(), await r.text()).toBe(200)
 }
-const picture = (page: Page | Locator, name: string) => process.env.PICTURES ? page.screenshot({ path: `${process.env.PICTURES}/${name}.png` }) : null
+const picture = (page: Page, name: string) => process.env.PICTURES ? page.screenshot({ path: `${process.env.PICTURES}/${name}.png` }) : null
 
 /** Two areas. In `stops` all is confirmed but one question, and it is closed. In `timetables` a requirement waits. */
 async function project(page: Page, slug: string, title: string) {
@@ -169,7 +169,12 @@ test('an open question keeps a file of the document from being ready, and every 
   await expect.soft(open('areas/stops.md')).toHaveText(LEFT)
   await expect.soft(open('README.md')).toHaveText(`1 open question · ${LEFT}`)
   await expect.soft(page.locator('[data-gate="Open questions"]')).toContainText(`1 open in the areas, they do not stop the export · ${LEFT}`)
-  await picture(page.getByTestId('gate'), 'gate')
+  if (process.env.PICTURES) {
+    await page.getByTestId('gate').scrollIntoViewIfNeeded()
+    await page.mouse.wheel(0, 2000)
+    await expect(page.locator('[data-gate="Open questions"]')).toBeInViewport({ ratio: 1 })
+    await picture(page, 'gate')
+  }
   await expect.soft(page.getByTestId('preview').locator('.draft')).toHaveText('Draft: 1 open question.')
   for (const path of ['README.md', 'areas/stops.md', 'areas/timetables.md']) await expect.soft(file(path)).not.toHaveClass(/ready/)
   await expect.soft(file('01-scope-and-baseline.md')).toHaveClass(/ready/)
@@ -305,5 +310,35 @@ test('the overview says what is open and who it waits for, also when every item 
   await expect.soft(row('stops')).not.toContainText('for you')
   await expect.soft(row('stops')).not.toContainText('confirmed')
   await expect.soft(row('stops').getByTestId('open-questions')).toHaveText('1')
+  await page.context().close()
+})
+
+test('the list of files never lies over the export gate or under the top bar (DEV-1951)', async ({ browser }) => {
+  const page = await developerPage(browser)
+  await project(page, 'closed-gate', 'Eighth Tram Timetable')
+  const gate = page.getByTestId('gate')
+  for (const [width, height] of [[1280, 600], [1280, 800], [800, 800], [1440, 900], [1500, 800]] as const) {
+    await page.setViewportSize({ width, height })
+    await page.goto('/projects/closed-gate/document?file=areas/stops.md')
+    await expect(gate).toBeVisible()
+    // In steps, as a reader scrolls.
+    const covered = await page.evaluate(async () => {
+      const at = (id: string) => document.querySelector(`[data-test="${id}"]`)!.getBoundingClientRect()
+      const bar = document.querySelector('header')!
+      const out: string[] = []
+      const end = document.documentElement.scrollHeight - innerHeight
+      for (let y = 0; y < end + 60; y += 60) {
+        scrollTo(0, y)
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+        const [list, gate, top] = [at('outline'), at('gate'), bar.getBoundingClientRect().bottom]
+        if (list.right > gate.left && list.bottom > gate.top) out.push(`gate at ${y}`)
+        // It may leave with its row, but does not stay half under the bar while the row is there.
+        const row = document.querySelector('[data-test="outline"]')!.parentElement!.getBoundingClientRect()
+        if (list.top < top - 1 && row.bottom > list.bottom + 1) out.push(`bar at ${y}`)
+      }
+      return out
+    })
+    expect.soft(covered, `${width}x${height}`).toEqual([])
+  }
   await page.context().close()
 })

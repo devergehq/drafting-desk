@@ -55,6 +55,8 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
       <p v-if="files === null" class="state panel">Rendering the document…</p>
       <p v-else-if="!files.length" class="state panel">This desk can't preview the document: it needs Drafting Desk 0.7.1 or later. <code>{{ cmd }}</code> still writes it.</p>
       <div v-else class="doc">
+        <!-- A box of their own: the list stays in view beside the preview, and never over the gate below. -->
+        <div class="files">
         <nav class="panel outline" aria-label="Files" data-test="outline">
           <header class="ph">
             <h2>{{ ready }} of {{ files.length }} files ready</h2>
@@ -88,6 +90,7 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
           <div v-if="mode === 'rendered'" class="md" @click="follow" v-html="html" />
           <pre v-else class="raw">{{ selected.markdown }}</pre>
         </article>
+        </div>
 
         <aside class="panel gate" data-test="gate">
           <h2>Export gate</h2>
@@ -117,12 +120,13 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
 .head h1, .head p { margin: 0 }
 .state { padding: 24px; margin: 0 }
 .state.error { color: var(--gap) }
-.doc { display: grid; grid-template-columns: 280px minmax(0, 1fr) 320px; gap: 12px; align-items: start }
+.doc { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 12px; align-items: start }
+.files { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 12px; align-items: start; min-width: 0 }
 .ph { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 14px 6px; flex-wrap: wrap }
 .ph h2 { font-size: 14px; margin: 0 }
 .small { font-size: 12px }
 .pad { padding: 8px 14px 12px; margin: 0 }
-.outline { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto }
+.outline { position: sticky; top: calc(var(--top) + 12px); max-height: calc(100vh - var(--top) - 24px); overflow: auto }
 .group { display: grid; gap: 2px; padding: 4px 8px }
 .group h3 { margin: 8px 6px 4px }
 .file { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 7px; padding: 6px 8px; cursor: pointer; font: 13px var(--body); color: var(--ink) }
@@ -157,7 +161,7 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
 .md :deep(td:first-child) { white-space: nowrap }
 .md :deep(code) { font-family: var(--mono); font-size: 12.5px }
 .raw { margin: 0; padding: 12px 18px 18px; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere }
-.gate { padding: 14px; display: grid; gap: 8px; position: sticky; top: 12px }
+.gate { padding: 14px; display: grid; gap: 8px; position: sticky; top: calc(var(--top) + 12px) }
 .gate h2 { margin: 0; font-size: 15px }
 .gate p { margin: 0 }
 .okline { color: var(--accept) }
@@ -173,6 +177,6 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
 .cmd code { background: var(--panel-2); padding: 6px 8px; border-radius: 6px; font-size: 12px; overflow-wrap: anywhere }
 .cmd .btn { justify-self: start }
 .alink { color: var(--agent); text-decoration: none }
-@media (max-width: 1440px) { .doc { grid-template-columns: 240px minmax(0, 1fr) } .gate { grid-column: 1 / -1; position: static } }
-@media (max-width: 760px) { .doc { grid-template-columns: minmax(0, 1fr) } .outline { position: static; max-height: none } }
+@media (max-width: 1440px) { .doc { grid-template-columns: minmax(0, 1fr) } .files { grid-template-columns: 240px minmax(0, 1fr) } .gate { position: static } }
+@media (max-width: 760px) { .files { grid-template-columns: minmax(0, 1fr) } .outline { position: static; max-height: none } }
 </style>
