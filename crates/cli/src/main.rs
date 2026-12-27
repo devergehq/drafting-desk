@@ -1269,7 +1269,7 @@ fn run(
             developer,
             ..
         } => {
-            if millryte.from_another_mac() {
+            if millryte.on_another_mac() {
                 return Err(Fail::Message(
                     "`serve` cannot be run from another Mac. Your own Mac has the page.".into(),
                 ));
@@ -1293,7 +1293,7 @@ fn run(
     }
     if let Cmd::Linear(LinearCmd::Refresh { files, out, .. }) = &cli.cmd {
         // It would make a folder here and print this Mac's paths, for an agent on another one.
-        if millryte.from_another_mac() && (files.is_empty() || out.is_some()) {
+        if millryte.on_another_mac() && (files.is_empty() || out.is_some()) {
             return Err(Fail::Message("From another Mac, `linear refresh` needs --file, and takes no --out. `linear show --area` names the tickets: get them there, then record them with `linear refresh --file`.".into()));
         }
     }

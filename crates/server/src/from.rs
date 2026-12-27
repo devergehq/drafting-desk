@@ -29,34 +29,43 @@ tokio::task_local! {
     pub static FROM: From;
 }
 
-/// This Mac, if it has the records of several: from the start line, or from `mac.json`, which is
-/// read again each time. An error says why no store may be used here.
+/// This Mac by `mac.json`, if it has the records of several. An error says why no store may be
+/// used here.
+fn by_file(file: &Option<PathBuf>) -> Result<Option<Mac>, String> {
+    file.as_ref().map_or(Ok(None), |f| caller::this_mac(f))
+}
+
+/// The same, or by the start line where `mac.json` is not read. That file is read again each time,
+/// so its name is the newer one.
 pub fn this_mac(started: &Option<Mac>, file: &Option<PathBuf>) -> Result<Option<Mac>, String> {
-    let found = match file {
-        Some(f) => caller::this_mac(f)?,
-        None => None,
-    };
-    Ok(started.clone().or(found))
+    match (by_file(file)?, started) {
+        (Some(f), Some(s)) if f.id != s.id => Err(
+            "The start line and Millryte's mac.json name two different Macs. Nothing was done."
+                .into(),
+        ),
+        (found, started) => Ok(found.or(started.clone())),
+    }
 }
 
 /// Who asks, or the refusal of a request that does not say it clearly.
-pub fn who(state: &AppState, headers: &HeaderMap) -> Result<Option<Caller>, Response<Body>> {
+pub fn who(state: &AppState, headers: &HeaderMap) -> Result<Option<Caller>, Box<Response<Body>>> {
     let mac = this_mac(&state.mac, &state.mac_file)
-        .map_err(|e| problem(StatusCode::SERVICE_UNAVAILABLE, &e))?;
+        .map_err(|e| Box::new(problem(StatusCode::SERVICE_UNAVAILABLE, &e)))?;
     let mut said = headers.get_all(HEADER).iter();
     let caller = match (said.next(), said.next()) {
         (None, _) => return Ok(mac.map(Caller::on)),
         (Some(one), None) => one
             .to_str()
             .map_err(|e| e.to_string())
-            .and_then(Caller::read),
+            .and_then(Caller::read)
+            .and_then(|c| c.held_against(by_file(&state.mac_file)?.as_ref())),
         _ => Err("it stands there twice".into()),
     };
     caller.map(Some).map_err(|why| {
-        problem(
+        Box::new(problem(
             StatusCode::BAD_REQUEST,
             &format!("Millryte-Caller cannot be used ({why}). Nothing was done."),
-        )
+        ))
     })
 }
 

@@ -653,3 +653,170 @@ fn without_a_mac_json_nothing_is_noted_whatever_the_folder_says() {
         Some(drafting_desk_store::schema::SCHEMA_VERSION)
     );
 }
+
+/// What an id may not look like.
+fn bad_ids() -> [String; 6] {
+    [
+        "x".into(),
+        "".into(),
+        "a".repeat(63),
+        "a".repeat(65),
+        TOWER.to_uppercase(),
+        format!("{}g", "a".repeat(63)),
+    ]
+}
+
+#[test]
+fn an_id_of_another_form_is_refused_in_each_of_the_three_places() {
+    let h = Home::new();
+    let list = |c: &mut Command| c.args(["session", "list"]).output().unwrap();
+    for id in bad_ids() {
+        has_the_records(&h, &id, "Tower");
+        refused(&list(&mut h.desk()), 78, "is not the key of a Mac");
+        has_the_records(&h, TOWER, "Tower");
+        let mut who = caller(1);
+        who["mac"] = json!(id);
+        refused(
+            &list(h.desk().env("MILLRYTE_CALLER", who.to_string())),
+            78,
+            "is not the key of a Mac",
+        );
+        let mac = json!({"id": id, "name": "Tower"});
+        let mut s = Served::start(&h, &format!(r#","changes":true,"mac":{mac}"#));
+        assert_eq!(ended(&mut s.child, 10 * SEC).code(), Some(64), "{id}");
+    }
+}
+
+#[test]
+fn here_is_true_for_the_mac_in_mac_json_and_for_no_other() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    let say = |here: bool, mac: &str, safe: bool| {
+        let mut who = caller(1);
+        who["here"] = json!(here);
+        who["mac"] = json!(mac);
+        let mut c = h.desk();
+        c.env("MILLRYTE_CALLER", who.to_string())
+            .current_dir(h.dir.path());
+        if safe {
+            c.env("MILLRYTE_SAFE_MODE", "1");
+        }
+        c.args(["say", "--session", &h.slug, "Hello"])
+            .output()
+            .unwrap()
+    };
+    let before = std::fs::read(&h.db).unwrap();
+    refused(&say(true, LAPTOP, false), 78, "true for another Mac");
+    refused(&say(false, TOWER, false), 78, "false for this Mac");
+    assert_eq!(std::fs::read(&h.db).unwrap(), before);
+    assert!(Store::open(&h.db)
+        .unwrap()
+        .old_rows_mac()
+        .unwrap()
+        .is_none());
+    said(&say(true, TOWER, false));
+    said(&say(false, LAPTOP, false));
+    for (here, mac) in [
+        (true, TOWER),
+        (false, LAPTOP),
+        (true, LAPTOP),
+        (false, TOWER),
+    ] {
+        said(&say(here, mac, true));
+    }
+}
+
+#[test]
+fn the_newest_name_of_this_mac_is_the_one_in_mac_json() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    let mac = json!({"id": TOWER, "name": "Tower"});
+    let s = Served::start(&h, &format!(r#","changes":true,"mac":{mac}"#));
+    assert_eq!(s.health()["old_rows_mac"], TOWER);
+    has_the_records(&h, TOWER, "Attic");
+    let name = || {
+        let v = said(
+            &h.desk()
+                .args(["session", "show", &h.slug])
+                .output()
+                .unwrap(),
+        );
+        v["writers"]["session"]["mac_name"].clone()
+    };
+    assert_eq!(name(), "Attic");
+    // The server still has the old name in its start line, and notes this Mac again here.
+    let mut s = s;
+    s.say(r#"{"changes":false}"#);
+    assert!(soon(10 * SEC, || s.health()["changes"] == false));
+    s.say(r#"{"changes":true}"#);
+    assert!(soon(10 * SEC, || s.health()["changes"] == true));
+    assert_eq!(name(), "Attic");
+    // The launcher may still say the old one.
+    let mut who = caller(1);
+    who["here"] = json!(true);
+    who["mac"] = json!(TOWER);
+    who["mac_name"] = json!("Tower");
+    let mut c = h.desk();
+    c.args(["session", "show", &h.slug])
+        .env("MILLRYTE_CALLER", who.to_string());
+    let v = said(&c.output().unwrap());
+    assert_eq!(v["writers"]["session"]["mac_name"], "Attic");
+}
+
+/// How a copy is checked before the records move to a Mac, which is still a joined one then.
+#[test]
+fn a_copy_is_checked_in_safe_mode_and_stays_as_it_was() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    said(&h.desk().args(["session", "list"]).output().unwrap());
+    let joined = json!({"format": 1, "role": "joined", "id": LAPTOP, "name": "Laptop", "records": {"id": TOWER, "name": "Tower"}});
+    mac_json(&h, &joined.to_string());
+    let folder = h.path("copy");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::copy(&h.db, folder.join("desk.db")).unwrap();
+    let files = || -> Vec<(PathBuf, Vec<u8>)> {
+        let all = std::fs::read_dir(&folder)
+            .unwrap()
+            .map(|f| f.unwrap().path());
+        let mut all: Vec<_> = all
+            .map(|p| (p.clone(), std::fs::read(p).unwrap()))
+            .collect();
+        all.sort();
+        all
+    };
+    let before = files();
+    let mac = json!({"id": LAPTOP, "name": "Laptop"});
+    let mut c = h.desk();
+    c.env("DRAFTING_DESK_DB", folder.join("desk.db"))
+        .env("MILLRYTE_SAFE_MODE", "1");
+    let mut s = Served::with(c, &format!(r#","changes":false,"mac":{mac}"#));
+    assert_eq!(s.health()["old_rows_mac"], TOWER);
+    s.child.stdin.take();
+    assert_eq!(ended(&mut s.child, 10 * SEC).code(), Some(0));
+    assert!(files() == before, "the copy was changed");
+    assert!(!h.path(".drafting-desk").exists());
+}
+
+#[test]
+fn while_changes_are_off_no_mac_is_noted_and_then_it_is() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    let mut s = Served::start(&h, r#","changes":false"#);
+    assert_eq!(s.health()["old_rows_mac"], Value::Null);
+    s.say(r#"{"changes":true}"#);
+    assert!(soon(10 * SEC, || s.health()["old_rows_mac"] == TOWER));
+}
+
+#[test]
+fn a_start_line_that_names_another_mac_than_mac_json_is_refused() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    let mac = json!({"id": LAPTOP, "name": "Laptop"});
+    let mut s = Served::start(&h, &format!(r#","changes":true,"mac":{mac}"#));
+    assert_eq!(ended(&mut s.child, 10 * SEC).code(), Some(78));
+    assert!(Store::open(&h.db)
+        .unwrap()
+        .old_rows_mac()
+        .unwrap()
+        .is_none());
+}

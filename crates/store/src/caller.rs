@@ -147,6 +147,23 @@ impl Caller {
         }
     }
 
+    /// Held against this Mac's own `mac.json`, where it has the records: `here` is true for this
+    /// Mac and for no other. A wrong one could be noted for all old rows for good. The name there
+    /// is the newest one of this Mac.
+    pub fn held_against(mut self, records: Option<&Mac>) -> Said<Caller> {
+        let Some(mac) = records else { return Ok(self) };
+        if self.here != (self.mac.id == mac.id) {
+            return Err(match self.here {
+                true => "`here` is true for another Mac than this one".into(),
+                false => "`here` is false for this Mac".into(),
+            });
+        }
+        if self.here && mac.name.is_some() {
+            self.mac.name.clone_from(&mac.name);
+        }
+        Ok(self)
+    }
+
     /// Whether the user's decisions may come from this Mac. It never replaces their sign-in.
     pub fn may_sign_off(&self) -> bool {
         self.here || self.sign_off

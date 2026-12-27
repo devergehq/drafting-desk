@@ -237,6 +237,9 @@ pub fn serve(
     let state = AppState::new(cfg, Some(started.own), tokens, started.mac);
     let state = Arc::new(state.map_err(Failed::Store)?);
     state.changes.store(started.changes, Ordering::SeqCst);
+    if started.changes {
+        state.note_this_mac().map_err(Failed::Store)?;
+    }
 
     let (stop, stopped) = watch::channel(false);
     let stop = Arc::new(stop);
@@ -281,6 +284,11 @@ pub fn serve(
 fn heard(state: &Weak<AppState>, v: &Value, trial: bool) {
     let Some(state) = state.upgrade() else { return };
     if let Some(changes) = v["changes"].as_bool().filter(|_| !trial) {
+        if changes {
+            // Started without changes, it is still to be noted. If it cannot be done now, the next
+            // change does it.
+            let _ = state.note_this_mac();
+        }
         state.changes.store(changes, Ordering::SeqCst);
     }
     if let Some(ticket) = v["open"].as_str() {

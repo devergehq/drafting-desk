@@ -425,7 +425,7 @@ test.describe.serial('Drafting Desk, end to end', () => {
       await expect(about.getByTestId('about-session')).toHaveText('Kitchen orders as a list of cards')
       await expect(about).toContainText(D4272)
       await expect(about).toContainText('DEV-4272')
-      await expect(about).toContainText('v17')
+      await expect(about).toContainText('v18')
       await expect(about).toContainText(`127.0.0.1:${desk.port}`)
       await expect(about.getByTestId('about-store')).toHaveText(realpathSync(seededDb()))
       await page.keyboard.press('Escape')

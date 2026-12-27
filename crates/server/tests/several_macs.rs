@@ -373,3 +373,19 @@ fn without_a_mac_json_the_page_gets_nothing_new_and_nothing_is_noted() {
     assert!(desk["messages"][1].get("mac_name").is_none());
     assert_eq!(d.rows().last(), Some(&("written", 0)));
 }
+
+#[test]
+fn a_header_is_held_against_mac_json() {
+    let d = Desk::new(true);
+    let path = format!("/api/sessions/{}/messages", d.slug);
+    let before = d.rows();
+    let post = |here: bool, mac: char| {
+        let mut who = laptop(true);
+        who["here"] = json!(here);
+        who["mac"] = json!(mac.to_string().repeat(64));
+        d.post(Some(&who), &path, r#"{"body":"x"}"#).0
+    };
+    assert_eq!((post(true, '3'), post(false, 'c')), (400, 400));
+    assert_eq!(d.rows(), before);
+    assert_eq!((post(true, 'c'), post(false, '3')), (200, 200));
+}

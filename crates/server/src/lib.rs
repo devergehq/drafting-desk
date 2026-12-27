@@ -158,17 +158,22 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl AppState {
+    /// Note the Mac that rows without a Mac belong to. Before anything is answered: a page server
+    /// that nobody uses has to do it too. Not while changes are off, which leaves the store as it is.
+    fn note_this_mac(&self) -> Result<(), StoreError> {
+        match from::this_mac(&self.mac, &self.mac_file).map_err(StoreError::Invalid)? {
+            Some(mac) => lock(&self.store).note_mac(&mac, true),
+            None => Ok(()),
+        }
+    }
+
     fn new(
         cfg: Config,
         own: Option<String>,
         tokens: Vec<Token>,
         mac: Option<Mac>,
     ) -> Result<AppState, StoreError> {
-        let mut store = Store::open(&cfg.db)?;
-        // Before anything is answered. A page server that nobody uses has to note it too.
-        if let Some(mac) = from::this_mac(&mac, &cfg.mac_file).map_err(StoreError::Invalid)? {
-            store.note_mac(&mac, true)?;
-        }
+        let store = Store::open(&cfg.db)?;
         let lists = Lists {
             store: Store::open(&cfg.db)?,
             sessions: None,
@@ -302,12 +307,9 @@ pub fn router(cfg: Config) -> Result<Router, StoreError> {
         value: cfg.token.clone(),
         until: None,
     };
-    Ok(routes(Arc::new(AppState::new(
-        cfg,
-        None,
-        vec![token],
-        None,
-    )?)))
+    let state = AppState::new(cfg, None, vec![token], None)?;
+    state.note_this_mac()?;
+    Ok(routes(Arc::new(state)))
 }
 
 fn routes(state: Arc<AppState>) -> Router {
@@ -510,7 +512,7 @@ async fn guard(
     }
     let who = match from::who(&state, req.headers()) {
         Ok(who) => who,
-        Err(no) => return no,
+        Err(no) => return *no,
     };
     let acts = req.method() != Method::GET && req.method() != Method::HEAD;
     if req.method() == Method::POST {

@@ -26,15 +26,16 @@ pub struct Millryte {
 /// The folder of a call from another Mac, which holds every file it brought.
 static CALL_FOLDER: OnceLock<PathBuf> = OnceLock::new();
 
+fn unclear(why: String) -> Fail {
+    Fail::Coded(
+        EX_CONFIG,
+        format!("MILLRYTE_CALLER cannot be used ({why}), so there is no telling who calls. Nothing was done."),
+    )
+}
+
 impl Millryte {
     /// Read `MILLRYTE_CALLER`. One that is there and is not understood is refused.
     pub fn find() -> Result<Millryte, Fail> {
-        let unclear = |why: String| {
-            Fail::Coded(
-                EX_CONFIG,
-                format!("MILLRYTE_CALLER cannot be used ({why}), so there is no telling who calls. Nothing was done."),
-            )
-        };
         let said = match std::env::var("MILLRYTE_CALLER") {
             Ok(raw) => Some(Caller::read(&raw).map_err(unclear)?),
             Err(std::env::VarError::NotPresent) => None,
@@ -49,7 +50,7 @@ impl Millryte {
         Ok(Millryte { file, said })
     }
 
-    pub fn from_another_mac(&self) -> bool {
+    pub fn on_another_mac(&self) -> bool {
         self.said.as_ref().is_some_and(|c| !c.here)
     }
 
@@ -60,8 +61,8 @@ impl Millryte {
             Some(f) => this_mac(f).map_err(|e| Fail::Coded(EX_CONFIG, e))?,
             None => None,
         };
-        if self.said.is_some() {
-            return Ok(self.said.clone());
+        if let Some(said) = self.said.clone() {
+            return said.held_against(mac.as_ref()).map(Some).map_err(unclear);
         }
         Ok(mac.map(|mac| {
             let session = ["ALLELE_SESSION_ID", "CLAUDE_CODE_SESSION_ID"]
