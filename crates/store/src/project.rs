@@ -106,6 +106,10 @@ pub struct AreaView {
     /// open. `needs_you` and `open_points` are 0 then, and the inbox has nothing from it: an
     /// answer would be refused.
     pub left_open: Option<usize>,
+    /// Its questions that no decision settles yet: also one that is answered and not written up,
+    /// and also while the session is closed. For [`PreviewFile::ready`].
+    #[serde(skip)]
+    pub unsettled: usize,
     pub rules: usize,
     pub decisions: usize,
     pub sheets: usize,
@@ -140,6 +144,11 @@ pub struct PreviewFile {
     /// items (rulings, open questions, traceability) counts 0 of 0 and is ready.
     pub items_total: usize,
     pub items_confirmed: usize,
+    /// For a file that describes a whole area, or all of them: questions that nothing settles yet.
+    pub open_questions: usize,
+    /// The same for closed areas: their [`AreaView::left_open`].
+    pub left_open: usize,
+    /// All items confirmed, no open question, and nothing left open.
     pub ready: bool,
 }
 
@@ -1961,6 +1970,11 @@ impl Store {
                 needs_you: asks(d.counts.needs_you),
                 open_points: asks(d.points.iter().filter(|x| x.needs_you()).count()),
                 left_open: closed.then_some(d.counts.needs_you),
+                unsettled: d
+                    .points
+                    .iter()
+                    .filter(|x| x.needs_you() || x.state == crate::desk::PointState::Answered)
+                    .count(),
                 rules: p
                     .decisions
                     .iter()
@@ -2158,12 +2172,15 @@ impl Store {
             .into_iter()
             .map(|(path, markdown)| {
                 let (items_total, items_confirmed) = file_items(&path, &packages);
+                let (open_questions, left_open) = file_open(&path, &v.areas);
                 PreviewFile {
-                    ready: items_confirmed == items_total,
+                    ready: items_confirmed == items_total && open_questions + left_open == 0,
                     path,
                     markdown,
                     items_total,
                     items_confirmed,
+                    open_questions,
+                    left_open,
                 }
             })
             .collect())
@@ -2308,6 +2325,24 @@ fn file_items(path: &str, packages: &[Package]) -> (usize, usize) {
         }
     }
     (total, confirmed)
+}
+
+/// What is open in the areas a file describes as a whole: questions, and what closed areas left open.
+/// The other files show single items of an area, and only those count for them.
+fn file_open(path: &str, areas: &[AreaView]) -> (usize, usize) {
+    let area_file = path
+        .strip_prefix("areas/")
+        .and_then(|f| f.strip_suffix(".md"));
+    if area_file.is_none() && path != "README.md" {
+        return (0, 0);
+    }
+    areas
+        .iter()
+        .filter(|a| area_file.is_none_or(|f| f == a.area))
+        .fold((0, 0), |(open, left), a| match a.left_open {
+            Some(n) if n > 0 => (open, left + n),
+            _ => (open + a.unsettled, left),
+        })
 }
 
 /// The same words in the same order, whitespace aside.

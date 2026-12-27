@@ -1,6 +1,6 @@
 //! The project view's counts, the export preview, and questions answered or raised in the dashboard.
 
-use drafting_desk_store::project::{split_req, Question, Ruling};
+use drafting_desk_store::project::{split_req, PreviewFile, Question, Ruling};
 use drafting_desk_store::*;
 
 fn store() -> Store {
@@ -480,4 +480,92 @@ fn a_held_area_says_what_was_left_open_too() {
         r.contains("| held: Waits on the depot; 2 left open at close |"),
         "{r}"
     );
+}
+
+fn choose(s: &mut Store, slug: &str, q: &str, option: &str) {
+    let hash = s
+        .desk(slug)
+        .unwrap()
+        .points
+        .iter()
+        .find(|p| p.reference == q)
+        .unwrap()
+        .content_hash
+        .clone();
+    s.developer_says(
+        slug,
+        DeveloperMessage::Choice {
+            point: q.into(),
+            option: option.into(),
+            hash,
+            note: String::new(),
+        },
+    )
+    .unwrap();
+}
+
+fn file(s: &Store, path: &str) -> PreviewFile {
+    let all = s.preview_project("trams").unwrap();
+    all.into_iter().find(|f| f.path == path).unwrap()
+}
+
+#[test]
+fn an_open_question_keeps_the_files_about_its_area_from_being_ready() {
+    let mut s = store();
+    let a = area(&mut s, "data");
+    area(&mut s, "sync");
+    let k1 = key(&mut s, &a, "K-1");
+    confirm(&mut s, &a, &[&k1]);
+    assert!(file(&s, "areas/data.md").ready);
+    let q = ask(&mut s, &a);
+    for path in ["README.md", "areas/data.md"] {
+        let f = file(&s, path);
+        assert_eq!((f.items_confirmed, f.items_total), (1, 1), "{path}");
+        assert_eq!(
+            (f.ready, f.open_questions, f.left_open),
+            (false, 1, 0),
+            "{path}"
+        );
+    }
+    // Another area, and a file of single items, do not wait for it.
+    assert!(file(&s, "areas/sync.md").ready);
+    assert!(file(&s, "01-scope-and-baseline.md").ready);
+    // Answered, it is not written up yet. Then the decision has to be confirmed.
+    choose(&mut s, &a, &q, "A");
+    assert!(!file(&s, "areas/data.md").ready);
+    let d = decision(&mut s, &a, &[&k1], rule("INV-01"), vec![]).unwrap();
+    s.resolve_point(&a, &q, &d).unwrap();
+    let f = file(&s, "areas/data.md");
+    assert_eq!((f.ready, f.open_questions), (false, 0));
+    confirm(&mut s, &a, &[&d]);
+    assert!(file(&s, "areas/data.md").ready);
+    assert!(file(&s, "README.md").ready);
+}
+
+#[test]
+fn what_a_closed_area_left_open_keeps_its_files_from_being_ready() {
+    let mut s = store();
+    let a = area(&mut s, "data");
+    let k1 = key(&mut s, &a, "K-1");
+    confirm(&mut s, &a, &[&k1]);
+    let q = ask(&mut s, &a);
+    let close = |s: &mut Store| s.close_session(&a, Outcome::Shipped, "", "dev").unwrap();
+    close(&mut s);
+    for path in ["README.md", "areas/data.md"] {
+        let f = file(&s, path);
+        assert_eq!(
+            (f.ready, f.open_questions, f.left_open),
+            (false, 0, 1),
+            "{path}"
+        );
+    }
+    // The number is the area's own.
+    let v = s.project_view("trams").unwrap();
+    assert_eq!(v.areas[0].left_open, Some(1));
+    // Answered and never written up: nothing is left for the developer, and still it is not settled.
+    s.reopen_session(&a, "dev").unwrap();
+    choose(&mut s, &a, &q, "A");
+    close(&mut s);
+    let f = file(&s, "areas/data.md");
+    assert_eq!((f.ready, f.open_questions, f.left_open), (false, 1, 0));
 }

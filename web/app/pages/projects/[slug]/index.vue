@@ -194,7 +194,7 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
             <p v-else-if="!files.length" class="faint">This desk can't preview the document yet.</p>
             <template v-else>
               <p class="big"><b>{{ files.filter(f => f.ready).length }}</b> of {{ files.length }} files ready</p>
-              <p class="faint small">A file is ready when every item it shows is confirmed. Export stays on the CLI.</p>
+              <p class="faint small">A file is ready when every item it shows is confirmed and no question of its area is open. Export stays on the CLI.</p>
             </template>
             <NuxtLink :to="`/projects/${slug}/document`" class="btn">Open the document →</NuxtLink>
           </section>

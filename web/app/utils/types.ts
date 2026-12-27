@@ -451,7 +451,7 @@ export interface ProjectArea {
 export interface ItemCounts { total: number, confirmed: number, requirements: number, sheets: number, decisions: number, rules: number, patterns: number }
 
 /** One file `project export` would write, rendered now (GET /api/projects/{slug}/preview). */
-export interface PreviewFile { path: string, markdown: string, items_total: number, items_confirmed: number, ready: boolean }
+export interface PreviewFile { path: string, markdown: string, items_total: number, items_confirmed: number, /** 0.23.7, of the areas it describes as a whole. */ open_questions?: number, left_open?: number, ready: boolean }
 
 export interface ProjectRequirement {
   key: string
