@@ -5,15 +5,23 @@
 //! whoever says hello for a link and writes down all it is sent. The requirement is the
 //! tests' own where the link should arrive, and the real one where it should not: nothing
 //! here can be signed as the real app.
+//!
+//! The copy, the job's file and its log are in a folder in the home folder and not in TMPDIR:
+//! launchd gives a job no access to an external drive. A second process removes the folder and
+//! the jobs once this one has ended, also when it was killed.
 
 #[cfg(not(target_os = "macos"))]
-fn main() {}
+fn main() {
+    println!("NOT CHECKED: the sign-in link. This test needs macOS.");
+}
 
 #[cfg(target_os = "macos")]
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["receive", service, log, want] => mac::receive(service, log, want),
+        ["keep", folder] => mac::keep(folder.as_ref()),
+        ["wait-to-be-killed"] => mac::wait_to_be_killed(),
         // `cargo test -- --list` and filters: this file is one test.
         ["--list", ..] => println!("the_link_reaches_the_app_only: test"),
         _ => mac::checks(),
@@ -23,9 +31,11 @@ fn main() {
 #[cfg(target_os = "macos")]
 mod mac {
     use std::ffi::{c_char, c_void, CStr, CString};
-    use std::io::Write;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::os::unix::fs::DirBuilderExt;
+    use std::os::unix::process::CommandExt;
     use std::path::{Path, PathBuf};
-    use std::process::Command;
+    use std::process::{Child, Command, Stdio};
     use std::time::{Duration, Instant};
 
     use block2::{Block, RcBlock};
@@ -55,6 +65,8 @@ mod mac {
 
     const LINK: &str = "http://drafting-desk.localhost:7000/#auth=THE-SECRET";
     const APP: &str = "drafting-desk.test.app";
+    /// Followed by the process id of the test: `~/drafting-desk-test-link.<pid>`.
+    const FOLDER: &str = "drafting-desk-test-link.";
 
     fn is(o: Obj, kind: &'static c_void) -> bool {
         unsafe { xpc_get_type(o) == std::ptr::from_ref(kind) }
@@ -132,6 +144,138 @@ mod mac {
         format!("gui/{}", unsafe { libc::getuid() })
     }
 
+    /// Whether launchd still knows the job.
+    fn is_loaded(label: &str) -> bool {
+        Command::new("/bin/launchctl")
+            .args(["print", &format!("{}/{label}", domain())])
+            .output()
+            .is_ok_and(|o| o.status.success())
+    }
+
+    fn end(label: &str) {
+        let _ = Command::new("/bin/launchctl")
+            .args(["bootout", &format!("{}/{label}", domain())])
+            .output();
+    }
+
+    /// Until `done`, for ten seconds at most. Whether it was.
+    fn wait_for(done: impl Fn() -> bool) -> bool {
+        let start = Instant::now();
+        while !done() {
+            if start.elapsed() > Duration::from_secs(10) {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        true
+    }
+
+    /// The process id in the name of a folder that a test made. None for anything else, and for
+    /// a link to a folder.
+    fn made_by(folder: &Path) -> Option<i32> {
+        let pid = folder.file_name()?.to_str()?.strip_prefix(FOLDER)?;
+        let pid = pid.parse().ok().filter(|p: &i32| *p > 0)?;
+        let real = std::fs::symlink_metadata(folder).ok()?.is_dir();
+        real.then_some(pid)
+    }
+
+    /// The folder and the jobs whose files are in it. The folder stays while a job does, so
+    /// that a later run can still find the job.
+    fn remove(folder: &Path) -> Result<(), String> {
+        made_by(folder).ok_or(format!("not a folder of this test: {}", folder.display()))?;
+        let labels: Vec<String> = std::fs::read_dir(folder)
+            .map_err(|e| e.to_string())?
+            .filter_map(|f| Some(f.ok()?.file_name().to_str()?.strip_suffix(".plist")?.into()))
+            .collect();
+        for label in &labels {
+            // More than once: a killed test's `launchctl bootstrap` may still be at work.
+            let gone = wait_for(|| {
+                end(label);
+                !is_loaded(label)
+            });
+            if !gone {
+                return Err(format!("the job {label} does not end"));
+            }
+        }
+        std::fs::remove_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        for label in &labels {
+            end(label);
+        }
+        Ok(())
+    }
+
+    /// Make the folder, say so, and remove it once the test has ended: its end of the pipe
+    /// closes then, however it ended.
+    pub fn keep(folder: &Path) {
+        // What killed tests have left, if this process was killed with them. A process id may
+        // be another program's by now; then the folder waits for a later run.
+        for old in std::fs::read_dir(folder.parent().unwrap()).unwrap() {
+            let old = old.unwrap().path();
+            let ended = |pid| unsafe { libc::kill(pid, 0) } != 0;
+            if made_by(&old).is_some_and(ended) {
+                if let Err(why) = remove(&old) {
+                    eprintln!("left by an earlier run: {why}");
+                }
+            }
+        }
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(folder)
+            .unwrap();
+        // Nobody may be there to read this any more. Then the next line ends at once.
+        let _ = writeln!(std::io::stdout(), "made");
+        let _ = std::io::stdin().read_to_end(&mut Vec::new());
+        if let Err(why) = remove(folder) {
+            let _ = writeln!(std::io::stderr(), "still there: {why}");
+            std::process::exit(1);
+        }
+    }
+
+    /// The folder for the jobs. Gone when dropped, and when this process is killed.
+    struct Folder {
+        path: PathBuf,
+        keeper: Child,
+    }
+
+    impl Folder {
+        fn new() -> Folder {
+            let home = std::env::var_os("HOME").expect("HOME to be set");
+            let home = PathBuf::from(home).canonicalize().unwrap();
+            let path = home.join(format!("{FOLDER}{}", std::process::id()));
+            let mut keeper = Command::new(std::env::current_exe().unwrap())
+                .arg("keep")
+                .arg(&path)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                // A group of its own, so Ctrl-C ends the test and not the one that cleans up.
+                .process_group(0)
+                .spawn()
+                .unwrap();
+            let mut said = String::new();
+            BufReader::new(keeper.stdout.take().unwrap())
+                .read_line(&mut said)
+                .unwrap();
+            assert_eq!(said, "made\n", "no folder {}", path.display());
+            Folder { path, keeper }
+        }
+
+        /// As at every end, and it has to have worked.
+        fn close(mut self) {
+            assert!(self.end(), "not removed: {}", self.path.display());
+        }
+
+        fn end(&mut self) -> bool {
+            drop(self.keeper.stdin.take());
+            self.keeper.wait().is_ok_and(|s| s.success()) && !self.path.exists()
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            self.end();
+        }
+    }
+
     /// A temporary launchd job that owns the service. Gone when dropped, also after a panic.
     struct Job {
         label: String,
@@ -143,7 +287,8 @@ mod mac {
             let label = format!("drafting-desk.test.{}.{name}", std::process::id());
             let (log, plist) = (
                 dir.join(format!("{name}.log")),
-                dir.join(format!("{name}.plist")),
+                // Named after the job, so whoever finds the folder can end it.
+                dir.join(format!("{label}.plist")),
             );
             let args: String = [
                 program.to_str().unwrap(),
@@ -189,16 +334,12 @@ mod mac {
 
     impl Drop for Job {
         fn drop(&mut self) {
-            let service = format!("{}/{}", domain(), self.label);
-            let _ = Command::new("/bin/launchctl")
-                .args(["bootout", &service])
-                .output();
+            end(&self.label);
         }
     }
 
-    pub fn checks() {
-        let dir = tempfile::tempdir().unwrap();
-        let dir = dir.path().canonicalize().unwrap();
+    /// The program that the jobs run.
+    fn make_app(dir: &Path) -> PathBuf {
         let app = dir.join("app");
         std::fs::copy(std::env::current_exe().unwrap(), &app).unwrap();
         run(
@@ -212,6 +353,45 @@ mod mac {
                 app.to_str().unwrap(),
             ],
         );
+        app
+    }
+
+    /// A test with a folder and a job, for `a_killed_test_leaves_nothing`.
+    pub fn wait_to_be_killed() {
+        let folder = Folder::new();
+        let app = make_app(&folder.path);
+        let job = Job::new(&folder.path, "killed", &app, "T1");
+        println!("{}", job.label);
+        // Also ends if the one that should kill it has ended.
+        let _ = std::io::stdin().read_to_end(&mut Vec::new());
+    }
+
+    fn a_killed_test_leaves_nothing() {
+        let mut test = Command::new(std::env::current_exe().unwrap())
+            .arg("wait-to-be-killed")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+        let folder = home.join(format!("{FOLDER}{}", test.id()));
+        let mut label = String::new();
+        BufReader::new(test.stdout.take().unwrap())
+            .read_line(&mut label)
+            .unwrap();
+        let label = label.trim();
+        assert!(is_loaded(label) && folder.exists(), "no job {label:?}");
+        test.kill().unwrap();
+        test.wait().unwrap();
+        assert!(wait_for(|| !folder.exists()), "{}", folder.display());
+        assert!(!is_loaded(label), "{label}");
+        println!("ok  a killed test leaves no folder and no job");
+    }
+
+    pub fn checks() {
+        let folder = Folder::new();
+        let dir = folder.path.clone();
+        let app = make_app(&dir);
         let ours = format!("identifier \"{APP}\"");
         let send = |job: &Job, requirement: &str, seconds: u64| {
             let r = send_to(
@@ -289,5 +469,8 @@ mod mac {
         .unwrap_err();
         assert!(why.contains("requirement"), "{why}");
         println!("ok  no service, or a requirement macOS cannot read, sends nothing");
+
+        a_killed_test_leaves_nothing();
+        folder.close();
     }
 }
