@@ -4,6 +4,7 @@ import { asksYou, pointsFor, sectionLabel, threadFor } from '~/utils/board'
 import type { Scope } from '~/utils/board'
 import { railOrder } from '~/utils/focus'
 import { inFlight, trails } from '~/utils/trail'
+import type { Opened } from '~/utils/trail'
 import { plainText } from '~/utils/markdown'
 
 // Docked on the right of the Board and the Workbook: what it is tied to, what the agent said
@@ -41,6 +42,13 @@ function ask(point: string) {
 
 // Every choice in flight, pinned above the thread so it never scrolls away.
 const flying = computed(() => s.desk.value && s.pkg.value ? inFlight(trails(s.desk.value, s.pkg.value)) : [])
+// What is open in each card: kept while the choice is in flight, also while the cards are folded.
+const opened = new Map<string, Opened>()
+function openedIn(ref: string): Opened {
+  if (!opened.has(ref)) opened.set(ref, reactive({ shown: false, toggled: null }))
+  return opened.get(ref)!
+}
+watch(() => flying.value.map(t => t.point.ref), (now) => { for (const ref of opened.keys()) if (!now.includes(ref)) opened.delete(ref) })
 const flight = ref<HTMLElement | null>(null)
 // When the list is capped, say so: a fade on the edge and "+N more ↓" for the trails below it.
 const below = ref(0)
@@ -101,11 +109,34 @@ const writing = computed(() => useDrafts().has(s.draftKey('panel')))
 const unfolded = ref(false)
 watch(writing, (w) => { if (!w) unfolded.value = false })
 const folded = computed(() => !focus.value && writing.value && !unfolded.value && points.value.length > 0)
+
+// The most the composer may take: what the header, the folded questions and the thread's own room
+// leave. The lists give way before it does. In a very low window it then scrolls inside itself, and
+// Send stays in the panel, which cuts off what does not fit.
+const THREAD = 96
+const panel = ref<HTMLElement | null>(null)
+const header = ref<HTMLElement | null>(null)
+const fold = ref<HTMLElement | null>(null)
+const room = ref<number | null>(null)
+function measureRoom() {
+  const [p, h] = [panel.value, header.value]
+  if (!p || !h) return
+  const style = getComputedStyle(p)
+  const gaps = (style.gridTemplateRows.split(' ').length - 1) * parseFloat(style.rowGap)
+  room.value = Math.floor(p.clientHeight - parseFloat(style.paddingBottom) - gaps - h.offsetHeight - (fold.value?.offsetHeight ?? 0) - THREAD)
+}
+let roomObserver: ResizeObserver | undefined
+onMounted(() => {
+  roomObserver = new ResizeObserver(measureRoom)
+  for (const e of [panel.value, header.value]) if (e) roomObserver.observe(e)
+})
+onUnmounted(() => roomObserver?.disconnect())
+watch([fold, focus], measureRoom, { flush: 'post' })
 </script>
 
 <template>
-  <aside class="agent-panel panel" :class="{ focus }" data-test="agent-panel" :data-mode="focus ? 'focus' : 'docked'">
-    <header class="ah">
+  <aside ref="panel" class="agent-panel panel" :style="{ '--thread': `${THREAD}px` }" :class="{ focus }" data-test="agent-panel" :data-mode="focus ? 'focus' : 'docked'">
+    <header ref="header" class="ah">
       <div class="r1">
         <h2>Agent</h2>
         <template v-if="focus">
@@ -127,7 +158,7 @@ const folded = computed(() => !focus.value && writing.value && !unfolded.value &
         <button v-if="foldable" class="eyebrow agentc ffold" data-test="in-flight-fold" :aria-expanded="!flightFolded" @click="flightOpen = !flightOpen">In flight · {{ flying.length }}<template v-if="flightFolded && waiting"> · {{ waiting }} waiting on you</template> · {{ flightFolded ? 'show' : 'fold' }}</button>
         <p v-else class="eyebrow agentc">In flight · {{ flying.length }}</p>
         <template v-if="!flightFolded">
-          <TrailCard v-for="t in flying" :key="t.point.ref" :trail="t" :open="flying.length === 1" />
+          <TrailCard v-for="t in flying" :key="t.point.ref" :trail="t" :open="flying.length === 1" :opened="openedIn(t.point.ref)" />
         </template>
       </section>
       <button v-if="below > 0" class="more mono" data-test="in-flight-more" @click="moreDown">+{{ below }} more ↓</button>
@@ -156,7 +187,7 @@ const folded = computed(() => !focus.value && writing.value && !unfolded.value &
     </div>
 
     <!-- Docked: the questions strip above the composer, folded to one line while you write. -->
-    <button v-else-if="folded" class="fold mono" data-test="asks-folded" @click="unfolded = true">
+    <button v-else-if="folded" ref="fold" class="fold mono" data-test="asks-folded" @click="unfolded = true">
       <template v-if="s.closed.value">{{ points.length }} left open at close · show</template>
       <template v-else>{{ points.length }} question{{ points.length === 1 ? '' : 's' }} for you · folded while you write · show</template>
     </button>
@@ -171,13 +202,13 @@ const folded = computed(() => !focus.value && writing.value && !unfolded.value &
         <PointCard v-if="expanded === p.ref" :point="p" />
       </template>
     </div>
-    <Composer class="comp" :section="section" :ref-id="scope.kind === 'point' ? scope.ref : null" :placeholder="`${placeholder} (Shift-Enter for a new line)`" takes-drafts draft-key="panel" />
+    <Composer class="comp" :room="room" :section="section" :ref-id="scope.kind === 'point' ? scope.ref : null" :placeholder="`${placeholder} (Shift-Enter for a new line)`" takes-drafts draft-key="panel" />
   </aside>
 </template>
 
 <style scoped>
 /* The thread keeps room for a message. The lists above and below it scroll in what is left. */
-.agent-panel { display: grid; grid-template-areas: "h" "f" "t" "a" "c"; grid-template-rows: auto auto minmax(96px, 1fr) auto auto; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0 var(--inset) var(--inset); height: calc(100vh - var(--top) - var(--said, 0px) - 28px); position: sticky; top: calc(var(--top) + 14px); overflow: hidden }
+.agent-panel { display: grid; grid-template-areas: "h" "f" "t" "a" "c"; grid-template-rows: auto auto minmax(var(--thread), 1fr) auto auto; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0 var(--inset) var(--inset); height: calc(100vh - var(--top) - var(--said, 0px) - 28px); position: sticky; top: calc(var(--top) + 14px); overflow: hidden }
 .ah { grid-area: h; margin: 0 calc(-1 * var(--inset)); padding: 12px 14px; background: linear-gradient(180deg, var(--agent-soft), transparent); border-bottom: 1px solid var(--line); display: grid; gap: 6px }
 .scroll { grid-area: t; overflow-y: auto; display: grid; gap: 14px; align-content: start; padding: 4px 2px }
 .asks, .fold { grid-area: a }
@@ -207,9 +238,9 @@ const folded = computed(() => !focus.value && writing.value && !unfolded.value &
 .small { font-size: 12.5px }
 
 /* Focus: thread and composer on the left, the questions rail on the right. */
-.agent-panel.focus { grid-template-areas: "h h" "f r" "t r" "c r"; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: auto auto minmax(96px, 1fr) auto; column-gap: 0 }
+.agent-panel.focus { grid-template-areas: "h h" "f r" "t r" "c r"; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: auto auto minmax(var(--thread), 1fr) auto; column-gap: 0 }
 .focus .scroll, .focus .comp, .focus .flightbox { margin-right: 14px }
 .rail { grid-area: r; display: grid; gap: 6px; align-content: start; overflow-y: auto; border-left: 1px solid var(--line); padding: 4px 0 0 14px; margin-bottom: calc(-1 * var(--inset)) }
 .rail .pt { white-space: normal }
-@media (max-width: 1100px) { .agent-panel.focus { grid-template-areas: "h" "f" "t" "r" "c"; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(96px, 1fr) auto auto } .rail { border-left: 0; padding-left: 0; max-height: 35vh } }
+@media (max-width: 1100px) { .agent-panel.focus { grid-template-areas: "h" "f" "t" "r" "c"; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(var(--thread), 1fr) auto auto } .rail { border-left: 0; padding-left: 0; max-height: 35vh } }
 </style>

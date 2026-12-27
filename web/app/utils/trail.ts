@@ -12,6 +12,9 @@ export type Stage = 'writing' | 'rewriting' | 'waiting' | 'done'
 
 export interface Stop { key: 'choice' | 'writeup' | 'confirm', title: string, detail: string, owner: Owner }
 
+/** What is open in a trail's card: the write-up, and the form of "That's not why" (null: not touched). */
+export interface Opened { shown: boolean, toggled: boolean | null }
+
 export interface Trail {
   point: Point
   /** The live write-up: the decision resolving the point, or the one that superseded it. */

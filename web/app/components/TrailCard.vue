@@ -2,7 +2,7 @@
 import { confirmPlan } from '~/utils/decisions'
 import { plainText } from '~/utils/markdown'
 import { clock, switchable } from '~/utils/trail'
-import type { Trail } from '~/utils/trail'
+import type { Opened, Trail } from '~/utils/trail'
 
 // One Choose → Confirm trail: your choice, the agent's write-up, your confirm, each with
 // its owner. When the write-up is in, it opens under the last stop so it is read before it
@@ -10,7 +10,9 @@ import type { Trail } from '~/utils/trail'
 // with a note and never reopens the choice. Until the write-up lands, the choice can change.
 // `open`: show the write-up under the last stop. With several in flight each starts
 // folded to one line that opens it, so every trail stays in view.
-const props = withDefaults(defineProps<{ trail: Trail, open?: boolean }>(), { open: true })
+// `opened`: what is open in the card. The panel keeps it, since the card leaves the page when it folds.
+const props = withDefaults(defineProps<{ trail: Trail, open?: boolean, opened: Opened }>(), { open: true })
+const { shown, toggled } = toRefs(props.opened)
 const s = useSession()
 const t = computed(() => props.trail)
 const plan = computed(() => s.pkg.value && t.value.decision && t.value.stage === 'waiting' ? confirmPlan(s.pkg.value, { kind: 'decision', item: t.value.decision }) : null)
@@ -18,7 +20,6 @@ const others = computed(() => switchable(t.value))
 // The words are kept until they are sent, and the form is open while it holds some.
 // Once they write in it, it stays, also when it is emptied.
 const note = useDraft(() => s.draftKey(`not-why:${t.value.decision?.ref}`))
-const toggled = ref<boolean | null>(null)
 const writing = computed(() => toggled.value ?? !!note.value.trim())
 // In one step, and not beside a `v-model`: the page is drawn between two listeners, so an emptied
 // box would go for a moment, and the cursor with it.
@@ -26,7 +27,7 @@ function write(text: string) {
   toggled.value = true
   note.value = text
 }
-const shown = ref(props.open || writing.value)
+if (props.open || writing.value) shown.value = true
 watch(() => props.open, (o) => { if (o) shown.value = true })
 useUnsent(() => writing.value && !!note.value.trim())
 const OWNER: Record<string, string> = { agents: 'Agent\'s', waiting: 'Waiting on you' }

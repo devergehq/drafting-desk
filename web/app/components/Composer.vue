@@ -6,7 +6,8 @@ import type { Had } from '~/utils/once'
 // path; the agent reads it with `drafting-desk inbox` and answers here.
 // It grows a row at a time to COMPOSER_ROWS, then scrolls inside itself. What is
 // typed is kept until it is sent, under `draftKey`, or else under what it is about.
-const props = withDefaults(defineProps<{ section: string, refId?: string | null, placeholder: string, withNotYet?: boolean, takesDrafts?: boolean, draftKey?: string | null }>(), { refId: null, withNotYet: false, takesDrafts: false, draftKey: null })
+// `room`: the most height all of this may take, where that is less than eight rows need.
+const props = withDefaults(defineProps<{ section: string, refId?: string | null, placeholder: string, withNotYet?: boolean, takesDrafts?: boolean, draftKey?: string | null, room?: number | null }>(), { refId: null, withNotYet: false, takesDrafts: false, draftKey: null, room: null })
 const s = useSession()
 const { signInHow, answered } = useDesk()
 const drafts = useDrafts()
@@ -15,6 +16,19 @@ const text = useDraft(key)
 useUnsent(() => !!text.value.trim())
 const lines = computed(() => text.value ? text.value.split('\n').length : 0)
 const box = ref<HTMLTextAreaElement | null>(null)
+const all = ref<HTMLElement | null>(null)
+/** What `room` leaves for the text: all but the frame, the line below, and the question above. */
+const textRoom = ref<number | null>(null)
+function measure() {
+  if (all.value && box.value) textRoom.value = props.room === null ? null : props.room - (all.value.offsetHeight - box.value.offsetHeight)
+}
+let observer: ResizeObserver | undefined
+onMounted(() => {
+  observer = new ResizeObserver(measure)
+  observer.observe(all.value!)
+})
+onUnmounted(() => observer?.disconnect())
+watch(() => props.room, measure, { flush: 'post' })
 // Enter presses this button, so it is judged as one press like any other.
 const go = ref<HTMLButtonElement | null>(null)
 
@@ -62,13 +76,13 @@ function answer(again: boolean) {
 </script>
 
 <template>
-  <div class="composer">
+  <div ref="all" class="composer">
     <AskAgain v-if="had && had.words === text && s.developer.value" :busy="s.busy.value" @again="answer(true)" @once="answer(false)" />
     <form class="box" @submit.prevent="send">
       <textarea
         ref="box" v-model="text" rows="1" :placeholder="s.developer.value ? placeholder : s.closed.value ? 'Closed: reopen the session to write to the agent.' : `Read-only: ${signInHow} to write.`"
         :disabled="!s.developer.value" data-test="composer" :aria-label="placeholder"
-        :style="{ '--rows': COMPOSER_ROWS }"
+        :style="{ '--rows': COMPOSER_ROWS, '--room': textRoom === null ? undefined : `${textRoom}px` }"
         @keydown.enter.exact.prevent="go?.click()"
       />
       <button v-if="props.withNotYet === true" type="button" class="btn quiet" :disabled="!s.developer.value" :data-busy="s.busy.value || null" data-test="not-yet" v-signs:not-yet="`${section} ${refId}`" @click="s.notYet(section, refId ?? null)">Not yet</button>
@@ -85,7 +99,7 @@ function answer(again: boolean) {
 .composer { display: grid; gap: 6px }
 .box { display: flex; align-items: flex-end; gap: 6px; border: 1px solid var(--line-strong); background: var(--panel-2); border-radius: var(--radius); padding: 6px 6px 6px 12px }
 /* Grows with what is typed, a row at a time, to --rows rows; then it scrolls. */
-textarea { flex: 1; border: 0; background: transparent; font: inherit; line-height: 1.45; resize: none; min-height: 28px; max-height: calc(var(--rows) * 1lh + 8px); overflow-y: auto; padding: 4px 0; color: var(--ink); field-sizing: content }
+textarea { flex: 1; border: 0; background: transparent; font: inherit; line-height: 1.45; resize: none; min-height: 28px; max-height: min(calc(var(--rows) * 1lh + 8px), var(--room, 100vh)); overflow-y: auto; padding: 4px 0; color: var(--ink); field-sizing: content }
 textarea:focus { outline: none }
 .send { border: 0; background: transparent; color: var(--agent); cursor: pointer; padding: 6px; border-radius: 6px }
 .send:disabled, .send[data-busy] { color: var(--faint); cursor: not-allowed }
