@@ -3,7 +3,7 @@ import type { Sent } from '~/components/EditsList.vue'
 import { agreedText, answeredText, asksEdit, editChangedText, notByKey, refList, refusedFor, waitingEdits } from '~/utils/changes'
 import type { Change } from '~/utils/changes'
 import { plainText } from '~/utils/markdown'
-import { isOpenQuestion, KIND_LABEL, safeUrl } from '~/utils/project'
+import { isOpenQuestion, KIND_LABEL, leftOpen, safeUrl } from '~/utils/project'
 import { answeredBy, areaOrder, areaState, waitingByArea, checksFor, PASSES, reviewItems, sectionFor, sendBackBody, waitingOn } from '~/utils/projectView'
 import type { Pass, ReviewItem } from '~/utils/projectView'
 import type { LinearSource } from '~/utils/linear'
@@ -60,7 +60,9 @@ let timer: ReturnType<typeof setInterval> | undefined
 onMounted(() => { timer = setInterval(loadPkg, 8000) })
 onUnmounted(() => clearInterval(timer))
 
-const items = computed<ReviewItem[]>(() => pkg.value && v.value && pkg.value.session.slug === area.value?.slug ? reviewItems(pkg.value, v.value) : [])
+/** Closed, the area refuses every answer: nothing is offered here, and its session still shows it all. */
+const closed = computed(() => area.value?.left_open != null)
+const items = computed<ReviewItem[]>(() => pkg.value && v.value && pkg.value.session.slug === area.value?.slug && !closed.value ? reviewItems(pkg.value, v.value) : [])
 const byPass = computed(() => {
   const m = new Map<Pass, ReviewItem[]>(PASSES.map(p => [p.key, []]))
   for (const it of items.value) m.get(it.pass)!.push(it)
@@ -181,7 +183,7 @@ async function answerChange(c: Change, agreed: boolean, note: string): Promise<b
 provide(CHANGES, { slug: computed(() => area.value?.slug ?? ''), pkg, developer, busy, answerChange, unsaved, keepKey: ref => `${wordsOf(area.value?.slug ?? '', ref)}keep` })
 // Many edits of confirmed requirements at once: see components/EditsList.vue.
 const editsOpen = ref(false)
-const edits = computed(() => pkg.value && loaded.value ? waitingEdits(pkg.value) : [])
+const edits = computed(() => pkg.value && loaded.value && !closed.value ? waitingEdits(pkg.value) : [])
 watch(() => area.value?.slug, () => { editsOpen.value = false })
 async function agreeToEdits(these: Change[]): Promise<Sent> {
   const from = area.value!.slug
@@ -473,8 +475,8 @@ const nextArea = computed(() => strip.value.find(a => a.area !== areaKey.value &
           <span class="eyebrow">Area review · {{ area.area }}</span>
           <h1>{{ plainText(area.title) }}</h1>
         </div>
-        <p class="faint">
-          <template v-if="area.items">{{ area.items.confirmed }} of {{ area.items.total }} confirmed · </template>{{ items.length }} wait on you<template v-if="confirmedHere"> · {{ confirmedHere }} confirmed this visit</template>
+        <p class="faint" data-test="review-count">
+          <template v-if="area.items">{{ area.items.confirmed }} of {{ area.items.total }} confirmed · </template><template v-if="closed">{{ leftOpen(area.left_open!) }}</template><template v-else>{{ items.length }} wait on you</template><template v-if="confirmedHere"> · {{ confirmedHere }} confirmed this visit</template>
           · <NuxtLink :to="`/sessions/${area.slug}`" class="alink">open the area's session</NuxtLink>
         </p>
       </section>

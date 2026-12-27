@@ -46,6 +46,8 @@ pub struct ProjectSummary {
     pub title: String,
     pub areas: usize,
     pub needs_you: usize,
+    /// Summed over the closed areas: [`AreaView::left_open`].
+    pub left_open: usize,
     pub keys: KeyCounts,
 }
 
@@ -100,6 +102,10 @@ pub struct AreaView {
     pub covered: usize,
     pub needs_you: usize,
     pub open_points: usize,
+    /// Set while the area's session is closed, and then what would need the developer were it
+    /// open. `needs_you` and `open_points` are 0 then, and the inbox has nothing from it: an
+    /// answer would be refused.
+    pub left_open: Option<usize>,
     pub rules: usize,
     pub decisions: usize,
     pub sheets: usize,
@@ -1076,6 +1082,7 @@ impl Store {
                     title: v.project.title,
                     areas: v.areas.len(),
                     needs_you: v.areas.iter().map(|a| a.needs_you).sum(),
+                    left_open: v.areas.iter().filter_map(|a| a.left_open).sum(),
                     keys: v.keys,
                 })
             })
@@ -1942,6 +1949,8 @@ impl Store {
                     });
                 }
             }
+            let closed = p.session.closed.is_some();
+            let asks = |n: usize| if closed { 0 } else { n };
             areas.push(AreaView {
                 slug: session.clone(),
                 title: p.session.title.clone(),
@@ -1949,8 +1958,9 @@ impl Store {
                 hold_reason: p.session.hold_reason.clone(),
                 keys: area_keys,
                 covered: area_covered,
-                needs_you: d.counts.needs_you,
-                open_points: d.points.iter().filter(|x| x.needs_you()).count(),
+                needs_you: asks(d.counts.needs_you),
+                open_points: asks(d.points.iter().filter(|x| x.needs_you()).count()),
+                left_open: closed.then_some(d.counts.needs_you),
                 rules: p
                     .decisions
                     .iter()
@@ -1967,6 +1977,13 @@ impl Store {
                 links_in: links_in.get(&area).copied().unwrap_or(0),
             });
         }
+        // A closed session refuses every answer, so nothing in it asks for one.
+        let closed: HashSet<&str> = areas
+            .iter()
+            .filter(|a| a.left_open.is_some())
+            .map(|a| a.slug.as_str())
+            .collect();
+        inbox.retain(|i| !closed.contains(i.session.as_str()));
         inbox.sort_by(|a, b| b.blocks.cmp(&a.blocks).then(a.order.cmp(&b.order)));
         let check = self.check_from(
             &packages.iter().map(|(p, _)| p).collect::<Vec<_>>(),
@@ -2298,6 +2315,23 @@ fn same_words(a: &str, b: &str) -> bool {
     a.split_whitespace().eq(b.split_whitespace())
 }
 
+/// Where an area stands, for the export's table.
+fn area_status(a: &AreaView) -> String {
+    let left = a
+        .left_open
+        .filter(|n| *n > 0)
+        .map(|n| format!("{n} left open at close"));
+    let held = a
+        .hold_reason
+        .as_ref()
+        .map(|h| format!("held: {}", one_line(h)));
+    match (held, left) {
+        (Some(h), Some(l)) => format!("{h}; {l}"),
+        (Some(one), None) | (None, Some(one)) => one,
+        (None, None) => format!("{} need you", a.needs_you),
+    }
+}
+
 fn area_of(p: &Package) -> String {
     p.session
         .area
@@ -2530,10 +2564,7 @@ fn render_project(v: &ProjectView, packages: &[Package]) -> Vec<(String, String)
             a.rules,
             a.decisions,
             a.sheets,
-            match &a.hold_reason {
-                Some(h) => format!("held: {}", one_line(h)),
-                None => format!("{} need you", a.needs_you),
-            }
+            area_status(a)
         ));
     }
     if !v.check.ok {

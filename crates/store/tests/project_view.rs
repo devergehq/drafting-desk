@@ -377,3 +377,107 @@ fn a_raised_question_needs_an_area_and_keys_of_the_project() {
         ("VERSIONS-Q1", vec!["K-1".to_string()])
     );
 }
+
+fn ask(s: &mut Store, slug: &str) -> String {
+    let option = |label: &str, title: &str| PointOption {
+        label: label.into(),
+        title: title.into(),
+        summary: String::new(),
+        cost: String::new(),
+        undo: String::new(),
+    };
+    let point = NewPoint {
+        label: "1".into(),
+        kind: PointKind::Question,
+        section: "backend".into(),
+        title: "Roof".into(),
+        question: "Which roof?".into(),
+        context: String::new(),
+        options: vec![option("A", "Glass"), option("B", "Steel")],
+        requirements: vec!["R-1".into()],
+    };
+    s.add_point(slug, point).unwrap()
+}
+
+/// `data` with a question and a rule still open, `sync` with a rule. Closes `data`.
+fn closed_with_two_open(hold: Option<&str>) -> (Store, String) {
+    let mut s = store();
+    let a = area_held(&mut s, "data", hold);
+    let b = area(&mut s, "sync");
+    let k1 = key(&mut s, &a, "K-1");
+    let k2 = key(&mut s, &b, "K-2");
+    decision(&mut s, &a, &[&k1], rule("INV-01"), vec![]).unwrap();
+    decision(&mut s, &b, &[&k2], rule("INV-02"), vec![]).unwrap();
+    confirm(&mut s, &a, &[&k1]);
+    confirm(&mut s, &b, &[&k2]);
+    ask(&mut s, &a);
+    s.close_session(&a, Outcome::Shipped, "", "dev").unwrap();
+    (s, a)
+}
+
+fn inbox(s: &Store) -> Vec<String> {
+    let v = s.project_view("trams").unwrap();
+    let mut all: Vec<_> = v
+        .inbox
+        .iter()
+        .map(|i| format!("{}/{}", i.area, i.reference))
+        .collect();
+    all.sort();
+    all
+}
+
+fn readme(s: &Store) -> String {
+    s.preview_project("trams").unwrap().remove(0).markdown
+}
+
+#[test]
+fn a_closed_area_asks_nothing_and_says_what_was_left_open() {
+    let (s, _) = closed_with_two_open(None);
+    // Only what can be answered.
+    assert_eq!(inbox(&s), ["sync/D-1"]);
+    let v = s.project_view("trams").unwrap();
+    let counts: Vec<_> = v
+        .areas
+        .iter()
+        .map(|a| (a.area.as_str(), a.needs_you, a.open_points, a.left_open))
+        .collect();
+    assert_eq!(counts, [("data", 0, 0, Some(2)), ("sync", 1, 0, None)]);
+    let p = s.list_projects().unwrap().remove(0);
+    assert_eq!((p.needs_you, p.left_open), (1, 2));
+    let r = readme(&s);
+    assert!(r.contains("| 2 left open at close |"), "{r}");
+    assert!(r.contains("| 1 need you |"), "{r}");
+}
+
+#[test]
+fn a_reopened_area_asks_again() {
+    let (mut s, a) = closed_with_two_open(None);
+    s.reopen_session(&a, "dev").unwrap();
+    assert_eq!(inbox(&s), ["data/D-1", "data/Q-1", "sync/D-1"]);
+    let v = s.project_view("trams").unwrap();
+    assert_eq!((v.areas[0].needs_you, v.areas[0].left_open), (2, None));
+    let p = s.list_projects().unwrap().remove(0);
+    assert_eq!((p.needs_you, p.left_open), (3, 0));
+    assert!(readme(&s).contains("| 2 need you |"));
+}
+
+#[test]
+fn a_closed_area_with_nothing_left_says_so_with_a_zero() {
+    let mut s = store();
+    let a = area(&mut s, "data");
+    let k1 = key(&mut s, &a, "K-1");
+    confirm(&mut s, &a, &[&k1]);
+    s.close_session(&a, Outcome::Shipped, "", "dev").unwrap();
+    assert_eq!(s.project_view("trams").unwrap().areas[0].left_open, Some(0));
+    assert!(!readme(&s).contains("left open"));
+}
+
+#[test]
+fn a_held_area_says_what_was_left_open_too() {
+    let (s, _) = closed_with_two_open(Some("Waits on the depot"));
+    let r = readme(&s);
+    assert!(
+        r.contains("| held: Waits on the depot; 2 left open at close |"),
+        "{r}"
+    );
+}

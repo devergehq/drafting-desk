@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { plainText } from '~/utils/markdown'
-import { isOpenQuestion } from '~/utils/project'
+import { isOpenQuestion, leftOpen } from '~/utils/project'
 import { areaOrder, areaState, blockers, waitingByArea, isAgentConflict, currentStage, duration, itemTotals, journey, nextAction, PASS_LABEL, PASSES, passCounts, readingMinutes } from '~/utils/projectView'
 import type { PassCounts } from '~/utils/projectView'
 import { linearTotals, readAt } from '~/utils/linear'
@@ -26,6 +26,7 @@ const stateOf = (a: Parameters<typeof areaState>[0]) => areaState(a, waiting.val
 const counts = computed(() => v.value ? passCounts(v.value) : null)
 const totals = computed(() => v.value ? itemTotals(v.value.areas) : { total: 0, confirmed: 0 })
 const left = computed(() => totals.value.total - totals.value.confirmed)
+const closedLeft = computed(() => (v.value?.areas ?? []).reduce((n, a) => n + (a.left_open ?? 0), 0))
 const b = computed(() => v.value ? blockers(v.value.questions, developerName.value) : null)
 const readyFiles = computed(() => files.value?.length ? `${files.value.filter(f => f.ready).length}/${files.value.length}` : undefined)
 
@@ -134,7 +135,8 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
                       <span v-else-if="stateOf(a) === 'done'" class="tag ok">confirmed</span>
                       <span v-else-if="stateOf(a) === 'quiet'" class="tag" title="Not confirmed, but nothing here waits on you: it is empty, or its agent is still writing">with its agent</span>
                       <span v-else-if="a === next?.area" class="tag open">next</span>
-                      <span v-else class="tag">to review</span>
+                      <span v-else-if="stateOf(a) !== 'left'" class="tag">to review</span>
+                      <span v-if="a.left_open" class="tag" data-test="left-open">{{ leftOpen(a.left_open) }}</span>
                     </td>
                   </tr>
                 </tbody>
@@ -147,6 +149,7 @@ const pct = (a: number, b: number) => b ? `${Math.min(100, (100 * a) / b)}%` : '
           <section class="panel card" data-test="plan">
             <h2>What is left</h2>
             <p class="big"><b>{{ left }}</b> of {{ totals.total }} items to confirm</p>
+            <p v-if="closedLeft" class="faint small">{{ leftOpen(closedLeft) }}</p>
             <ul class="planlist">
               <li v-for="p in plan" :key="p.label">
                 <span><b>{{ p.n }}</b> {{ p.label.toLowerCase() }}<span class="faint sub">{{ p.hint }}</span></span>

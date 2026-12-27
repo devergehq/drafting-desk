@@ -8,7 +8,7 @@ import projectJson from '../fixtures/project.json'
 import sessionsJson from '../fixtures/sessions.json'
 import { canConfirm, traceMatrix } from '../app/utils/desk'
 import {
-  areaLine, breadcrumb, checkLists, checkSummary, groupByProject, inboxLink, inboxName, isOpenQuestion, keyParts, linkChip,
+  areaLine, breadcrumb, checkLists, checkSummary, groupByProject, inboxLink, inboxName, isOpenQuestion, keyParts, leftOpen, linkChip,
   projectLine, questionsByOwner, refArea, refChip, registerTab, requirementOrigin, safeUrl,
 } from '../app/utils/project'
 import type { Decision, Link, Package, ProjectSummary, ProjectView, Requirement, SessionSummary } from '../app/utils/types'
@@ -61,6 +61,10 @@ describe('project words', () => {
   it('says the home page line, with and without a summary', () => {
     expect(projectLine(4, { summary: projects[0]! })).toBe('4 areas · 10 keys: 5 as spec, 1 varied, 2 open, 2 held · 6 need you')
     expect(projectLine(1, { summary: null })).toBe('1 area')
+    // What closed areas left open is said beside what can still be answered, and only if there is any.
+    expect(projectLine(4, { summary: { ...projects[0]!, needs_you: 0, left_open: 2 } })).toMatch(/ · 0 need you · 2 left open at close$/)
+    expect(projectLine(4, { summary: { ...projects[0]!, left_open: 0 } })).toMatch(/6 need you$/)
+    expect(leftOpen(1)).toBe('1 left open at close')
   })
 
   it('says what an area tile holds, and that a held area keeps its keys open', () => {
