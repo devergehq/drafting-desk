@@ -314,19 +314,21 @@ for (const mode of ['docked', 'focus'] as const) {
       // In one column the panel stands below the page.
       await page.getByTestId('agent-panel').evaluate(e => e.scrollIntoView({ block: 'end' }))
       if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/${mode}-${at}.png` })
-      const inside = (id: string) => page.getByTestId(id).evaluate((e) => {
-        const [r, p] = [e.getBoundingClientRect(), e.closest('.agent-panel')!.getBoundingClientRect()]
-        return Math.round(p.bottom - r.bottom)
+      // The box gets its height a frame or more after the window has its size.
+      await expect.poll(async () => ({
+        'the line below the box is inside the panel': await page.getByTestId('composer-hint').evaluate(e => e.getBoundingClientRect().bottom <= e.closest('.agent-panel')!.getBoundingClientRect().bottom),
+        'the top and the bottom of Send can be clicked': await page.getByTestId('send').evaluate((e) => {
+          const r = e.getBoundingClientRect()
+          return [r.top + 3, r.bottom - 3].every(y => e.contains(document.elementFromPoint(r.left + r.width / 2, y)))
+        }),
+        'there is a line to write in': await box.evaluate(e => e.clientHeight >= 28),
+        'the conversation keeps its room': await height(page, 'agent-thread') >= 95,
+      }), { message: at, timeout: 3000 }).toEqual({
+        'the line below the box is inside the panel': true,
+        'the top and the bottom of Send can be clicked': true,
+        'there is a line to write in': true,
+        'the conversation keeps its room': true,
       })
-      await expect.poll(() => inside('composer'), { message: `${at}: the box ends above the panel's edge`, timeout: 3000 }).toBeGreaterThanOrEqual(0)
-      expect.soft(await inside('composer-hint'), `${at}: and the line below it`).toBeGreaterThanOrEqual(0)
-      expect.soft(await page.getByTestId('send').evaluate((e) => {
-        const r = e.getBoundingClientRect()
-        const reached = (y: number) => e.contains(document.elementFromPoint(r.left + r.width / 2, y))
-        return [reached(r.top + 3), reached(r.bottom - 3)]
-      }), `${at}: Send, its top and its bottom`).toEqual([true, true])
-      expect.soft(await box.evaluate(e => e.clientHeight), `${at}: a line to write in`).toBeGreaterThanOrEqual(28)
-      expect.soft(await height(page, 'agent-thread'), `${at}: the conversation`).toBeGreaterThanOrEqual(95)
     }
     await expect(box).toHaveValue(nine)
     await page.context().close()
