@@ -76,6 +76,24 @@ describe('what the reader was shown', () => {
     s.told(s.changed([item('1', 'd')]))
     expect(s.changed([item('1', 'd')])).toEqual([])
   })
+  it('counts the notes beside a decision only while it waits: they go with the yes', () => {
+    const s = new Shown()
+    const page = {}
+    const know = (hash: string, waits: boolean) => { s.know([{ ...item(hash), waits }]); s.show(page, [item(hash)]) }
+    know('1+n', true)
+    know('1', false)
+    // Also for a list that stays as it was opened.
+    for (const h of ['1', '1+n']) expect(s.changed([item(h)])).toEqual([])
+    know('2', false)
+    expect(names(s.changed([item('2')]))).toEqual(['A'])
+    s.told([item('2')])
+    // While it waits, a note that came, went or says something else is a change.
+    for (const h of ['2+n', '2+m', '2']) {
+      know(h, true)
+      expect(names(s.changed([item(h)]))).toEqual(['A'])
+      s.told([item(h)])
+    }
+  })
   it('is told once, also when the press was for the old words and the desk refused it', () => {
     const s = new Shown()
     const page = {}

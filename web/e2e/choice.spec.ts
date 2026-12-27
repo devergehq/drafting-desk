@@ -170,3 +170,83 @@ test('a page without the note confirms neither the decision nor all at once', as
   await expect.poll(() => statusOf(slug, 'D-2')).toBe('confirmed')
   await page.context().close()
 })
+
+// The note goes with the yes. Nobody changed the decision by that, and the page must not say so.
+interface Noted extends Item { noted_hash?: string }
+/** The developer agrees to it in another tab, with the note on the screen there. */
+async function elsewhere(page: Page, slug: string, ref: string) {
+  const d = (show(slug).decisions as Noted[]).find(x => x.ref === ref)!
+  const r = await page.request.post(`/api/sessions/${slug}/confirm`, { data: { items: [{ ref, hash: d.noted_hash }] }, headers: { origin: desk.url } })
+  expect(r.status()).toBe(200)
+  return { noted: d.noted_hash!, confirmed: (await r.json()).confirmed as string[] }
+}
+const heard = (page: Page, slug: string) => page.waitForResponse(r => new URL(r.url()).pathname === `/api/sessions/${slug}` && r.request().method() === 'GET')
+
+test('once it is confirmed, the first yes to what replaces it counts', async ({ browser }) => {
+  const page = await developerPage(browser)
+  const slug = await settled(page, 'then replaced')
+  decide(slug, 'Glass roofs', 'A: it is bright', '--supersedes', 'D-1')
+  await page.goto(decisions(slug, 'D-2'))
+  await expect(page.locator('[data-detail="D-2"]').getByTestId('other-choice').first()).toHaveText(OTHER)
+  await page.waitForTimeout(600)
+  await page.getByTestId('detail-confirm').click()
+  await expect.poll(() => statusOf(slug, 'D-2')).toBe('confirmed')
+  // The same page, and nothing loaded anew.
+  decide(slug, 'Steel roofs again', 'B: it lasts', '--supersedes', 'D-2')
+  await page.locator('[data-decision-row="D-3"]').click({ timeout: 15_000 })
+  const yes = page.locator('[data-detail="D-3"]').getByTestId('change-yes')
+  await expect(yes).toBeVisible()
+  await page.waitForTimeout(600)
+  await yes.click()
+  await expect(page.getByText('Confirmed D-3. It replaces D-2.').first()).toBeVisible()
+  expect(statusOf(slug, 'D-3')).toBe('confirmed')
+  await page.context().close()
+})
+
+test('all at once counts when one of them was confirmed in another tab', async ({ browser }) => {
+  const page = await developerPage(browser)
+  const slug = await settled(page, 'two tabs')
+  decide(slug, 'Glass roofs', 'A: it is bright', '--supersedes', 'D-1')
+  decide(slug, 'Benches', 'Oak')
+  await page.goto(`/sessions/${slug}?view=board`)
+  await page.getByTestId('review-all').click()
+  await expect(page.locator('[data-review-item="D-2"]').getByTestId('other-choice')).toHaveText(OTHER)
+  await elsewhere(page, slug, 'D-2')
+  // The page has heard of it, twice to be sure that the answer is not an older one.
+  await heard(page, slug)
+  await heard(page, slug)
+  await page.waitForTimeout(600)
+  await page.getByTestId('confirm-all').click()
+  await expect(page.getByText('All 2 are confirmed. 1 of them already was before this press.').first()).toBeVisible()
+  expect(statusOf(slug, 'D-3')).toBe('confirmed')
+  await page.context().close()
+})
+
+test('a press whose answer was lost says so when it is made again, and records nothing twice', async ({ browser }) => {
+  const page = await developerPage(browser)
+  const slug = await settled(page, 'lost')
+  decide(slug, 'Glass roofs', 'A: it is bright', '--supersedes', 'D-1')
+  decide(slug, 'Benches', 'Oak')
+  await page.goto(`/sessions/${slug}?view=board`)
+  await page.getByTestId('review-all').click()
+  await expect(page.locator('[data-review-item="D-2"]').getByTestId('other-choice')).toHaveText(OTHER)
+  await page.route(/\/confirm$/, async (r) => { await r.fetch(); await r.abort() }, { times: 1 })
+  await page.waitForTimeout(600)
+  await page.getByTestId('confirm-all').click()
+  await expect.poll(() => statusOf(slug, 'D-3')).toBe('confirmed')
+  await heard(page, slug)
+  await page.waitForTimeout(600)
+  await page.getByTestId('confirm-all').click()
+  await expect(page.getByText('All 2 are confirmed. They already were before this press.').first()).toBeVisible()
+  await page.context().close()
+
+  // And straight to the desk.
+  const again = await developerPage(browser)
+  const other = await settled(again, 'twice')
+  decide(other, 'Glass roofs', 'A: it is bright', '--supersedes', 'D-1')
+  const { noted, confirmed } = await elsewhere(again, other, 'D-2')
+  expect(confirmed).toEqual(['D-2'])
+  const r = await again.request.post(`/api/sessions/${other}/confirm`, { data: { items: [{ ref: 'D-2', hash: noted }] }, headers: { origin: desk.url } })
+  expect([r.status(), await r.json()]).toEqual([200, { confirmed: [] }])
+  await again.context().close()
+})

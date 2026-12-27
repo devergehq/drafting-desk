@@ -721,9 +721,8 @@ impl Store {
             let mut about = vec![old.clone()];
             about.extend(w.by.clone());
             for item in &about {
-                let now_is = pkg.hash_of(item);
-                let seen = a.seen.iter().find(|(r, _)| r == item).map(|(_, h)| h);
-                if now_is.is_none() || seen != now_is {
+                let seen = a.seen.iter().find(|(r, _)| r == item);
+                if !seen.is_some_and(|(_, h)| pkg.is_as_shown(item, h)) {
                     return Err(StoreError::Changed(item.clone()));
                 }
             }
@@ -882,25 +881,18 @@ impl crate::model::Package {
             .any(|(r, s)| r == reference && s == Status::Confirmed)
     }
 
-    /// The hash of a live item as the page shows it, with the notes beside a decision.
-    fn hash_of(&self, reference: &str) -> Option<&String> {
-        let live = |s: Status| s.is_live();
-        let r = self
-            .requirements
-            .iter()
-            .find(|r| r.reference == reference && live(r.status))
-            .map(|r| &r.content_hash);
-        let s = self
-            .sheets
-            .iter()
-            .find(|s| s.reference == reference && live(s.status))
-            .map(|s| &s.content_hash);
-        let d = self
-            .decisions
-            .iter()
-            .find(|d| d.reference == reference && live(d.status))
-            .map(|d| d.as_shown());
-        r.or(s).or(d)
+    /// Whether `seen` is the hash of this live item as the page shows it now.
+    fn is_as_shown(&self, reference: &str, seen: &str) -> bool {
+        let is = |r: &str, s: Status| r == reference && s.is_live();
+        let r = self.requirements.iter();
+        let s = self.sheets.iter();
+        let d = self.decisions.iter();
+        r.filter(|r| is(&r.reference, r.status))
+            .any(|r| r.content_hash == seen)
+            || s.filter(|s| is(&s.reference, s.status))
+                .any(|s| s.content_hash == seen)
+            || d.filter(|d| is(&d.reference, d.status))
+                .any(|d| d.is_as_shown(seen))
     }
 
     /// How many items wait on the developer, each once.

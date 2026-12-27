@@ -977,7 +977,7 @@ impl Store {
     /// * **What was seen is what is confirmed.** Each item may carry the content hash the
     ///   developer was shown. If the item has changed since (an agent revised it while
     ///   the page was open), the whole request is refused with [`StoreError::Changed`].
-    ///   The notes beside a decision belong to it: see [`Decision::as_shown`].
+    ///   The notes beside a decision belong to it: see [`Decision::is_as_shown`].
     /// * **Questions before answers.** A sheet or decision is confirmed only when every
     ///   live requirement it links to is confirmed, already or earlier in this request.
     ///   Requirements in the request are handled first.
@@ -1022,7 +1022,7 @@ impl Store {
         for (item, expected) in parsed {
             let reference = item.to_string();
             let mut replaces = None;
-            let mut noted = None;
+            let mut decision = None;
             let (kind, hash, status, links) = match item {
                 ItemRef::Requirement(_) => {
                     let r = find(&pkg.requirements, &reference, |r| &r.reference)?;
@@ -1036,7 +1036,7 @@ impl Store {
                 ItemRef::Decision(_) => {
                     let d = find(&pkg.decisions, &reference, |d| &d.reference)?;
                     replaces = d.replaces.as_ref();
-                    noted = d.noted_hash.as_ref();
+                    decision = Some(d);
                     (
                         "decision",
                         d.content_hash.clone(),
@@ -1046,7 +1046,7 @@ impl Store {
                 }
             };
             if let Some(expected) = expected {
-                if expected != noted.unwrap_or(&hash) {
+                if !decision.map_or(*expected == hash, |d| d.is_as_shown(expected)) {
                     return Err(StoreError::Changed(reference));
                 }
             }

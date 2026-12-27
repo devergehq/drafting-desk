@@ -393,9 +393,9 @@ pub struct Decision {
     /// while it waits for them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub other_choice: Vec<crate::OtherChoice>,
-    /// `content_hash` with the notes in `other_choice`: what a yes to this decision is for. Absent
-    /// without a note. It is compared and never stored, or a note would make what was confirmed
-    /// look changed.
+    /// What a yes to this decision is for: `content_hash`, a `+`, and the hash of the notes in
+    /// `other_choice`. Absent without a note. It is compared and never stored, or a note would
+    /// make what was confirmed look changed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub noted_hash: Option<String>,
     pub withdrawn_reason: Option<String>,
@@ -621,5 +621,14 @@ impl Decision {
     /// What the developer is shown to say yes to: its content, and the notes beside it.
     pub fn as_shown(&self) -> &String {
         self.noted_hash.as_ref().unwrap_or(&self.content_hash)
+    }
+
+    /// Whether `seen` is what counts now. The notes count while the decision waits. They go with
+    /// the yes, so afterwards only the words are compared.
+    pub fn is_as_shown(&self, seen: &str) -> bool {
+        if matches!(self.status, Status::Proposed | Status::NeedsReconfirm) {
+            return seen == self.as_shown();
+        }
+        seen.split('+').next() == Some(self.content_hash.as_str())
     }
 }

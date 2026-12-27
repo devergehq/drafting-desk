@@ -5,6 +5,15 @@ export interface Read { id: string, label: string, hash: string, changed?: strin
 /** What a press for this item is for: its words, and the notes that stand beside a decision. The
  *  server compares it with what counts now. */
 export const shownHash = (i: { content_hash: string, noted_hash?: string }): string => i.noted_hash ?? i.content_hash
+/** Its words alone: a hash with notes is the words, a `+`, and the notes. */
+export const contentOf = (hash: string): string => hash.split('+')[0]!
+/** Whether that is still what counts. The notes go with the yes to a decision, and nobody changed
+ *  it by that: they count only while it `waits`. */
+export const sameAsShown = (seen: string, now: string, waits = true): boolean =>
+  waits ? seen === now : contentOf(seen) === contentOf(now)
+
+/** What the desk says of an item: what it rests on, and whether it waits for a yes. */
+type Known = Read & { rests?: string[], waits?: boolean }
 
 /**
  * A press counts only for what the reader was shown, and what has not changed since (DEV-1711).
@@ -16,7 +25,7 @@ export const shownHash = (i: { content_hash: string, noted_hash?: string }): str
  */
 export class Shown {
   /** What it says now, as far as the page has heard, and what it rests on. */
-  private latest = new Map<string, Read & { rests?: string[] }>()
+  private latest = new Map<string, Known>()
   /** What the reader was last shown. */
   private last = new Map<string, string>()
   private on = new Map<object, Read[]>()
@@ -25,7 +34,7 @@ export class Shown {
   constructor(private state = new Map<string, 'here' | 'away'>()) {}
 
   /** The desk was read again. */
-  know(items: (Read & { rests?: string[] })[]) {
+  know(items: Known[]) {
     for (const i of items) this.latest.set(i.id, i)
   }
 
@@ -39,7 +48,8 @@ export class Shown {
     return [...all.values()]
   }
 
-  private stale = (i: Read) => (this.latest.get(i.id)?.hash ?? i.hash) !== i.hash
+  private same = (id: string, seen: string, now: string) => sameAsShown(seen, now, this.latest.get(id)?.waits)
+  private stale = (i: Read) => !this.same(i.id, i.hash, this.latest.get(i.id)?.hash ?? i.hash)
   private shows = (id: string) => [...this.on.values()].some(items => items.some(i => i.id === id))
 
   /** This part of the screen shows these. */
@@ -49,7 +59,7 @@ export class Shown {
       // A list that stays as it was opened still shows the old words.
       if (this.stale(i)) continue
       const before = this.last.get(i.id)
-      if (before !== undefined && before !== i.hash && !this.state.has(i.id)) this.state.set(i.id, this.shows(i.id) ? 'here' : 'away')
+      if (before !== undefined && !this.same(i.id, before, i.hash) && !this.state.has(i.id)) this.state.set(i.id, this.shows(i.id) ? 'here' : 'away')
       this.last.set(i.id, i.hash)
     }
     this.on.set(part, items)

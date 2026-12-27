@@ -285,3 +285,40 @@ fn thats_not_why_is_for_the_notes_that_were_shown() {
     changed(s.developer_says(&slug, not_why(words)), "D-2");
     s.developer_says(&slug, not_why(shown)).unwrap();
 }
+
+#[test]
+fn the_note_goes_with_the_yes_and_that_is_no_change() {
+    let (mut s, slug) = with_a_note();
+    s.confirm(&slug, "R-1", "developer").unwrap();
+    let (shown, words) = hashes(&s, &slug, "D-2");
+    let press = |h: &str| [("D-2".to_string(), Some(h.to_string()))];
+    let done = s.confirm_items(&slug, &press(&shown), "developer").unwrap();
+    assert_eq!(done, ["D-2"]);
+    // The same press again: it is confirmed, and nothing is recorded twice.
+    let again = s.confirm_items(&slug, &press(&shown), "developer").unwrap();
+    assert!(again.is_empty());
+    changed(
+        s.confirm_items(&slug, &press("other words"), "developer"),
+        "D-2",
+    );
+
+    // The answer to what would replace it, from a page that showed it with its note.
+    write(&mut s, &slug, "B", Some("D-2"));
+    let yes = |d2: &str| ChangeAnswer {
+        id: s.package(&slug).unwrap().decisions[1]
+            .waiting
+            .as_ref()
+            .unwrap()
+            .id,
+        agreed: true,
+        seen: vec![
+            ("D-2".into(), d2.into()),
+            ("D-3".into(), hashes(&s, &slug, "D-3").0),
+        ],
+        note: String::new(),
+    };
+    let (right, wrong) = (yes(&shown), yes(&shown.replace(&words, "other words")));
+    changed(s.answer_change(&slug, &wrong, "developer"), "D-2");
+    s.answer_change(&slug, &right, "developer").unwrap();
+    assert_eq!(status(&s, &slug, "D-3"), Status::Confirmed);
+}
