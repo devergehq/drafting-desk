@@ -23,9 +23,12 @@ const section = computed(() => props.scope.kind === 'section' ? props.scope.key 
 const list = ref<HTMLElement | null>(null)
 const expanded = computed({ get: () => s.asked.value, set: (v: string | null) => { s.asked.value = v } })
 
+// Which page this is. Not the text after "Tied to": that also changes when a question on the page is
+// settled, and the reader's open question and place in the thread would go with it.
+const page = computed(() => `${s.slug.value}:${section.value}`)
 // Follows new messages only at the bottom or after your own; never moved by a quiet poll.
-const { unseen, jump, atBottom } = useStickyScroll(list, () => thread.value, { scope: () => props.tie })
-watch(() => props.tie, () => { if (!focus.value) expanded.value = null })
+const { unseen, jump, atBottom } = useStickyScroll(list, () => thread.value, { scope: () => page.value })
+watch(page, () => { if (!focus.value) expanded.value = null })
 // What you have read, for next visit's marker.
 watch([atBottom, () => thread.value.length], () => {
   if (atBottom.value && thread.value.length) s.seen(Math.max(...thread.value.map(m => m.id)))
