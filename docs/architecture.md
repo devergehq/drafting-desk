@@ -453,7 +453,7 @@ Every command prints JSON. Exit 1 on an error, 3 for `coverage --strict` with ga
 | `ref add --session s [--section backend] path:line[-end] [--note …] [--point Q-n]` | Where something lives in the code, listed under the page's diagram. |
 | `sheet add … --section k` / `sheet place --session s S-n --section k` | Show a sheet on a section's page. |
 | `say --session s [--section k\|board] [--ref X-n] [--label "few words"] [--proposal "title" --touches a,b] "…"` | Post to the developer. **There is no way to post as the developer.** |
-| `inbox --session s [--wait] [--timeout n]` | What the developer wrote since the agent last looked, with a `next` hint each. Marks it read. With `--wait`, stamps the listening heartbeat while it waits. |
+| `inbox --session s [--wait] [--timeout n]` | What the developer wrote since the agent last looked, with a `next` hint each. Marks it read once the answer is written: if that fails, or nobody reads it for 2 seconds, it ends with 1 and everything stays unread. With `--wait`, stamps the listening heartbeat while it waits, and ends without taking a message when the program that started it, or the one above that, has ended. |
 | `mcp` | The agent tools over MCP, on standard input and output ([below](#the-agent-tools-mcp)). |
 | `activity --session s [--section k] [--item ref] "text"` / `--clear` | Says what the agent is doing, for the top bar. Optional; cleared by the next `say`. |
 

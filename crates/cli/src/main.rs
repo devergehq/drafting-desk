@@ -14,6 +14,7 @@
 
 mod lock;
 mod mcp;
+mod starter;
 mod store_path;
 
 use std::io::{IsTerminal, Read};
@@ -1116,39 +1117,86 @@ const EX_TEMPFAIL: u8 = 75;
 /// `serve --from-app`: the store is refused. The app does not try again.
 const EX_CONFIG: u8 = 78;
 
-/// One look of `inbox`: what to print and end with, or nothing while it still waits.
+/// How long the output of `inbox` may wait for its reader. The store is held meanwhile.
+const READ_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Write an answer whole, or fail. Never waits longer than [`READ_WITHIN`] for a reader.
+fn hand_out(v: &Value) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let until = std::time::Instant::now() + READ_WITHIN;
+    let text = serde_json::to_string_pretty(v)? + "\n";
+    let mut out = std::io::stdout().lock();
+    // A pipe that is ready takes this much at once. More could wait for ever.
+    for part in text.as_bytes().chunks(512) {
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        let mut ready = libc::pollfd {
+            fd: 1,
+            events: libc::POLLOUT,
+            revents: 0,
+        };
+        // SAFETY: one entry, as the count says.
+        if unsafe { libc::poll(&mut ready, 1, left.as_millis() as i32) } == 0 {
+            return Err(std::io::Error::other("nobody reads it"));
+        }
+        out.write_all(part)?;
+        out.flush()?;
+    }
+    Ok(())
+}
+
+/// One look of `inbox`. Whether it said something and is done, or still waits. What it says is
+/// written before the messages count as read. `starter` is who waits for it, with `--wait`.
 fn look(
     store: &mut Store,
     session: &str,
-    wait: bool,
+    starter: Option<&starter::Starter>,
     timed_out: bool,
-) -> Result<Option<Value>, StoreError> {
+) -> Result<bool, StoreError> {
+    let wait = starter.is_some();
+    let still_wanted = || {
+        match starter.is_some_and(|s| s.gone()) {
+        true => Err(StoreError::Invalid(
+            "The program that started this command has ended, so nobody is listening here. No message was taken.".into(),
+        )),
+        false => Ok(()),
+    }
+    };
+    still_wanted()?;
     store.unchanged()?;
     // Closed: say so at once, with whatever was still unread, and stop waiting.
     let closed = store.session(session)?.closed;
     if wait && closed.is_none() {
         store.heard_listening(session)?;
     }
-    let new = store.inbox(session)?;
-    if closed.is_none() && new.is_empty() && wait && !timed_out {
-        return Ok(None);
-    }
-    let desk = store.desk(session)?;
-    let items: Vec<Value> = new.iter().map(|m| inbox_item(m, &desk)).collect();
-    Ok(Some(match closed {
-        Some(c) => json!({
-            "session": session,
-            "closed": c,
-            "messages": items,
-            "timed_out": false,
-            "next": "The developer closed this session. It is read-only: stop listening, and make no more changes unless they reopen it.",
-        }),
-        None => json!({
-            "session": session,
-            "messages": items,
-            "timed_out": wait && new.is_empty(),
-        }),
-    }))
+    store.hand_out(session, |store, new| {
+        if closed.is_none() && new.is_empty() && wait && !timed_out {
+            return Ok(false);
+        }
+        // Again, because getting hold of the store can take a while.
+        still_wanted()?;
+        let desk = store.desk(session)?;
+        let items: Vec<Value> = new.iter().map(|m| inbox_item(m, &desk)).collect();
+        let said = match closed {
+            Some(c) => json!({
+                "session": session,
+                "closed": c,
+                "messages": items,
+                "timed_out": false,
+                "next": "The developer closed this session. It is read-only: stop listening, and make no more changes unless they reopen it.",
+            }),
+            None => json!({
+                "session": session,
+                "messages": items,
+                "timed_out": wait && new.is_empty(),
+            }),
+        };
+        hand_out(&said).map_err(|e| {
+            StoreError::Invalid(format!(
+                "The answer could not be written ({e}). What was unread stays unread."
+            ))
+        })?;
+        Ok(true)
+    })
 }
 
 impl From<StoreError> for Fail {
@@ -1570,6 +1618,7 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
             timeout,
         } => {
             let started = std::time::Instant::now();
+            let starter = wait.then(starter::Starter::find);
             let updated = || {
                 print(json!({
                     "session": session,
@@ -1581,7 +1630,7 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
             };
             loop {
                 let timed_out = timeout > 0 && started.elapsed().as_secs() >= timeout;
-                match look(&mut store, &session, wait, timed_out) {
+                match look(&mut store, &session, starter.as_ref(), timed_out) {
                     // A newer version upgraded the store while this one waited. A slow upgrade can
                     // land between any two steps of a look.
                     Err(StoreError::Upgraded) => {
@@ -1589,11 +1638,8 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
                         break;
                     }
                     Err(e) => return Err(e.into()),
-                    Ok(Some(said)) => {
-                        print(said);
-                        break;
-                    }
-                    Ok(None) => {}
+                    Ok(true) => break,
+                    Ok(false) => {}
                 }
                 let Some(lock) = &lock else {
                     std::thread::sleep(LOOK_AGAIN);
