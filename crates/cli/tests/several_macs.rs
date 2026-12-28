@@ -585,7 +585,7 @@ fn a_message_reaches_a_waiting_agent_once_and_again_only_if_it_was_lost() {
     // The first answer arrived.
     assert!(ids(&ask(2, &[], &[])).is_empty());
     // It did not: it comes again, also to one that waits, and then not a third time.
-    assert_eq!(ids(&ask(3, &[1], &["--wait"])), [m]);
+    assert_eq!(ids(&ask(3, &[1], &["--wait", "--timeout=20"])), [m]);
     let v = ask(4, &[1], &["--wait", "--timeout=2"]);
     assert_eq!((ids(&v).len(), &v["timed_out"]), (0, &json!(true)));
 }
@@ -602,16 +602,14 @@ fn a_command_that_waits_ends_when_the_records_have_moved() {
         c.args(["inbox", &session, "--wait"])
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        std::fs::create_dir_all(h.path("millryte")).unwrap();
         let journal = json!({"format": 1, "state": "none", "owner": "app", "swaps": 4,
             "stores": [{"tool": "drafting-desk", "from": 9, "to": 10}]});
-        std::fs::write(h.path("millryte/journal.json"), journal.to_string()).unwrap();
-        let lock = std::fs::File::create(h.path("millryte/lock")).unwrap();
+        std::fs::write(h.path(".millryte/journal.json"), journal.to_string()).unwrap();
+        let lock = std::fs::File::create(h.path(".millryte/lock")).unwrap();
         if locked {
             let fd = lock.as_raw_fd();
             assert_eq!(unsafe { libc::flock(fd, libc::LOCK_SH | libc::LOCK_NB) }, 0);
             c.env("MILLRYTE_LOCK_FD", fd.to_string())
-                .env("MILLRYTE_HOME", h.path("millryte"))
                 .env("MILLRYTE_SWAPS", "4");
             unsafe {
                 c.pre_exec(move || {
@@ -623,6 +621,11 @@ fn a_command_that_waits_ends_when_the_records_have_moved() {
         let c = Waits(Some(spawn(&mut c)));
         drop(lock);
         assert!(soon(10 * SEC, || listeners(&h) == ["Tower"]));
+        if locked {
+            // Between two looks it lets go of the store, which it does only if it took the lock over.
+            let shm = h.path("copy.db-shm");
+            assert!(soon(10 * SEC, || !shm.exists()), "it has no lock");
+        }
         let joined = json!({"format": 1, "role": "joined", "id": TOWER, "name": "Tower",
             "records": {"id": LAPTOP, "name": "Laptop"}, "macs": []});
         mac_json(&h, &joined.to_string());
