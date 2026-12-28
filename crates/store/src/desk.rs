@@ -1669,56 +1669,6 @@ impl Store {
         Ok(id)
     }
 
-    /// The developer's messages the agent has not read yet, oldest first. Reading marks
-    /// them read, which is how the dashboard knows the agent has seen them.
-    pub fn inbox(&mut self, slug: &str) -> Result<Vec<Message>> {
-        self.inbox_at(slug, now_secs())
-    }
-
-    /// [`Store::inbox`], reading at a given time. For tests.
-    #[doc(hidden)]
-    pub fn inbox_at(&mut self, slug: &str, secs: i64) -> Result<Vec<Message>> {
-        let unread = |s: &Store| -> Result<Vec<Message>> {
-            let all = s.desk(slug)?.messages.into_iter();
-            Ok(all
-                .filter(|m| m.author == Author::Developer && !m.read)
-                .collect())
-        };
-        let lost = self.working.as_ref().is_some_and(|w| !w.lost.is_empty());
-        if !lost && unread(self)?.is_empty() {
-            return Ok(Vec::new());
-        }
-        // Looked at again under the write lock: of two that ask at once, one gets a message.
-        let new = self.whole(|s| {
-            if let Some(w) = &s.working {
-                s.take_back(&w.mac, &w.lost)?;
-            }
-            let new = unread(s)?;
-            let at = crate::util::format_utc(secs);
-            for m in &new {
-                s.conn.execute(
-                    "INSERT INTO message_reads (message_id, read_at) VALUES (?1, ?2)",
-                    params![m.id, at],
-                )?;
-                if let Some((mac, call)) = s
-                    .working
-                    .as_ref()
-                    .and_then(|w| Some((&w.mac, w.call.as_ref()?)))
-                {
-                    s.conn.execute(
-                        "INSERT INTO reads_by_call (message_id, mac, call) VALUES (?1, ?2, ?3)",
-                        params![m.id, mac, call],
-                    )?;
-                }
-            }
-            Ok(new)
-        })?;
-        if let Some(w) = &mut self.working {
-            w.lost.clear();
-        }
-        Ok(new)
-    }
-
     /// Everything the dashboard shows around the package, worked out now.
     pub fn desk(&self, slug: &str) -> Result<Desk> {
         self.desk_at(slug, now_secs())
@@ -1744,7 +1694,7 @@ impl Store {
 
     /// The desk of a package that is already loaded, for the lists. It leaves out what they do
     /// not show: `activity`, and `closes`, the times it was closed or reopened.
-    pub(crate) fn desk_of(&self, pkg: &Package) -> Result<Desk> {
+    pub fn desk_of(&self, pkg: &Package) -> Result<Desk> {
         let c = &self.conn;
         let sid = session_id(c, &pkg.session.slug)?;
 

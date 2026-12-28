@@ -19,7 +19,7 @@ use drafting_desk_store::{Mac, StoreError};
 use serde_json::Value;
 use tokio::sync::watch;
 
-use crate::{link, routes, AppState, Config, Token, AGREEMENT, LINK_LIFE, TOOL};
+use crate::{from, link, routes, AppState, Config, Token, AGREEMENT, LINK_LIFE, TOOL};
 
 /// How long the request being answered may still take once the server is told to stop.
 const FINISH: Duration = Duration::from_secs(3);
@@ -211,6 +211,8 @@ impl axum::serve::Listener for Both {
 pub enum Failed {
     /// The store was refused or could not be opened.
     Store(StoreError),
+    /// No store may be opened here, or not for the Mac that the start line names.
+    NotHere(String),
     Io(std::io::Error),
 }
 
@@ -234,6 +236,9 @@ pub fn serve(
     // Only in the build the browser tests use, which have no app to be given a link by.
     let tokens = crate::e2e_token().map(|value| Token { value, until: None });
     let tokens = tokens.into_iter().collect();
+    // Before the store is opened, whether changes are on or off: the start line may not name
+    // another Mac than `mac.json`.
+    from::this_mac(&started.mac, &cfg.mac_file).map_err(Failed::NotHere)?;
     let state = AppState::new(cfg, Some(started.own), tokens, started.mac);
     let state = Arc::new(state.map_err(Failed::Store)?);
     state.changes.store(started.changes, Ordering::SeqCst);

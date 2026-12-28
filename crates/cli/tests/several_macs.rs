@@ -466,7 +466,50 @@ fn what_would_use_the_other_macs_folders_or_screen_is_refused() {
     assert!(!h.path("linear").exists());
 }
 
-fn wait(h: &Home, who: &Value) -> Child {
+/// A program that waits. It is killed when its test fails, or it would go on for ever, take the next
+/// message and keep the test's output open.
+struct Waits(Option<Child>);
+
+impl Waits {
+    fn output(mut self) -> Output {
+        let c = self.0.take().unwrap();
+        let id = c.id() as i32;
+        let (done, over) = std::sync::mpsc::channel::<()>();
+        // Not for ever, should it never end.
+        std::thread::spawn(move || {
+            if over.recv_timeout(60 * SEC) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                unsafe { libc::kill(id, libc::SIGKILL) };
+            }
+        });
+        let o = c.wait_with_output().unwrap();
+        drop(done);
+        o
+    }
+}
+
+impl std::ops::Deref for Waits {
+    type Target = Child;
+    fn deref(&self) -> &Child {
+        self.0.as_ref().unwrap()
+    }
+}
+
+impl std::ops::DerefMut for Waits {
+    fn deref_mut(&mut self) -> &mut Child {
+        self.0.as_mut().unwrap()
+    }
+}
+
+impl Drop for Waits {
+    fn drop(&mut self) {
+        if let Some(c) = &mut self.0 {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+fn wait(h: &Home, who: &Value) -> Waits {
     let mut c = Call::new(
         h,
         who,
@@ -474,7 +517,7 @@ fn wait(h: &Home, who: &Value) -> Child {
         &["inbox", &format!("--session={}", h.slug), "--wait"],
     )
     .command;
-    spawn(c.stdout(Stdio::piped()).stderr(Stdio::piped()))
+    Waits(Some(spawn(c.stdout(Stdio::piped()).stderr(Stdio::piped()))))
 }
 
 fn listeners(h: &Home) -> Vec<String> {
@@ -504,7 +547,7 @@ fn listening_is_shown_while_the_command_runs_and_no_longer() {
     let c = wait(&h, &caller(2));
     assert!(soon(10 * SEC, || listeners(&h) == ["Laptop"]));
     let m = write(&h, "Good");
-    let o = c.wait_with_output().unwrap();
+    let o = c.output();
     assert_eq!(ids(&said(&o)), [m]);
     assert!(listeners(&h).is_empty());
 }
@@ -529,7 +572,7 @@ fn a_message_reaches_a_waiting_agent_once_and_again_only_if_it_was_lost() {
     let c = wait(&h, &caller(1));
     assert!(soon(10 * SEC, || listeners(&h) == ["Laptop"]));
     let m = write(&h, "Good");
-    assert_eq!(ids(&said(&c.wait_with_output().unwrap())), [m]);
+    assert_eq!(ids(&said(&c.output())), [m]);
     let session = format!("--session={}", h.slug);
     let ask = |number: u32, lost: &[u32], args: &[&str]| {
         let mut who = caller(number);
@@ -812,11 +855,272 @@ fn a_start_line_that_names_another_mac_than_mac_json_is_refused() {
     let h = Home::new();
     has_the_records(&h, TOWER, "Tower");
     let mac = json!({"id": LAPTOP, "name": "Laptop"});
-    let mut s = Served::start(&h, &format!(r#","changes":true,"mac":{mac}"#));
-    assert_eq!(ended(&mut s.child, 10 * SEC).code(), Some(78));
-    assert!(Store::open(&h.db)
-        .unwrap()
-        .old_rows_mac()
-        .unwrap()
-        .is_none());
+    let before = std::fs::read(&h.db).unwrap();
+    for changes in [true, false] {
+        for db in [h.db.clone(), h.path("none/desk.db")] {
+            let mut c = h.desk();
+            c.env("DRAFTING_DESK_DB", &db);
+            let mut s = Served::with(c, &format!(r#","changes":{changes},"mac":{mac}"#));
+            assert_eq!(ended(&mut s.child, 10 * SEC).code(), Some(78), "{changes}");
+        }
+    }
+    assert!(std::fs::read(&h.db).unwrap() == before);
+    assert!(!h.path("none").exists());
+}
+
+#[test]
+fn a_server_that_finds_another_id_in_mac_json_later_answers_nothing() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    let mac = json!({"id": TOWER, "name": "Tower"});
+    let s = Served::start(&h, &format!(r#","changes":true,"mac":{mac}"#));
+    let get = |path: &str| ask(s.at[0], "GET", path, &[("Host", &s.own)], "").status;
+    assert_eq!((get("/health"), get("/api/sessions")), (200, 200));
+    has_the_records(&h, LAPTOP, "Laptop");
+    assert_eq!((get("/health"), get("/api/sessions")), (503, 503));
+    has_the_records(&h, TOWER, "Tower");
+    assert_eq!(get("/health"), 200);
+}
+
+// -- the agent tools, which are a second way in ------------------------------------
+
+/// Call one of the agent tools as Millryte does: a program for this call alone.
+fn tool(mut c: Command, name: &str, given: Value) -> Result<Value, String> {
+    use std::io::Write;
+    let asked = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": name, "arguments": given}});
+    c.arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut child = spawn(&mut c);
+    writeln!(child.stdin.take().unwrap(), "{asked}").unwrap();
+    let o = child.wait_with_output().unwrap();
+    assert!(
+        o.status.success(),
+        "a tool answers, and does not end with a code"
+    );
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+    let text = v["result"]["content"][0]["text"].as_str().unwrap();
+    match v["result"]["isError"].as_bool().unwrap() {
+        true => Err(text.into()),
+        false => Ok(serde_json::from_str(text).unwrap()),
+    }
+}
+
+fn from_the_laptop(h: &Home, who: &Value, name: &str, given: Value) -> Result<Value, String> {
+    tool(Call::new(h, who, &[], &[]).command, name, given)
+}
+
+const TOOLS: [&str; 8] = [
+    "drafting_find",
+    "drafting_start",
+    "drafting_read",
+    "drafting_add",
+    "drafting_change",
+    "drafting_say",
+    "drafting_inbox",
+    "drafting_export",
+];
+
+/// Something each tool takes.
+fn given(h: &Home, name: &str) -> Value {
+    let s = &h.slug;
+    match name {
+        "drafting_find" => json!({}),
+        "drafting_start" => json!({"title": "New", "source": "x"}),
+        "drafting_add" => json!({"session": s, "notes": [{"section": "today", "text": "Bread"}]}),
+        "drafting_change" => json!({"session": s, "pull_request": "https://example.com/pull/1"}),
+        "drafting_say" => json!({"session": s, "body": "Hello"}),
+        "drafting_export" => json!({"session": s, "repo": h.path("repo")}),
+        _ => json!({"session": s}),
+    }
+}
+
+#[test]
+fn an_agent_tool_opens_no_store_where_a_command_opens_none() {
+    let h = Home::new();
+    let joined = json!({"format": 1, "role": "joined", "id": LAPTOP, "name": "Laptop",
+        "records": {"id": TOWER, "name": "Tower"}});
+    let before = std::fs::read(&h.db).unwrap();
+    for (text, why) in [
+        (joined.to_string(), "The records are on Tower"),
+        ("{ half".into(), "cannot be used"),
+    ] {
+        mac_json(&h, &text);
+        for name in TOOLS {
+            for db in [h.db.clone(), h.path("none/desk.db")] {
+                let mut c = h.desk();
+                c.env("DRAFTING_DESK_DB", db);
+                let no = tool(c, name, given(&h, name)).unwrap_err();
+                assert!(no.contains(why), "{name}: {no}");
+            }
+        }
+    }
+    has_the_records(&h, TOWER, "Tower");
+    let mut wrong = caller(1);
+    wrong["here"] = json!(true);
+    for who in ["{}".to_string(), wrong.to_string()] {
+        for name in TOOLS {
+            let mut c = h.desk();
+            c.env("MILLRYTE_CALLER", &who);
+            let no = tool(c, name, given(&h, name)).unwrap_err();
+            assert!(
+                no.contains("MILLRYTE_CALLER cannot be used"),
+                "{name}: {no}"
+            );
+        }
+    }
+    assert!(std::fs::read(&h.db).unwrap() == before);
+    assert!(!h.path("none").exists());
+}
+
+#[test]
+fn what_an_agent_tool_writes_is_noted_with_its_mac() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    let add = |c: Command, text: &str| {
+        let what = json!({"session": h.slug, "notes": [{"section": "today", "text": text}]});
+        let v = tool(c, "drafting_add", what).unwrap();
+        v["notes"][0]["ref"].as_str().unwrap().to_string()
+    };
+    let far = add(Call::new(&h, &caller(1), &[], &[]).command, "Far");
+    let folder = h.path(".allele/sessions/kitchen/1a2b3c4d");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut c = h.desk();
+    c.current_dir(folder);
+    let near = add(c, "Near");
+    let v = said(
+        &h.desk()
+            .args(["session", "show", &h.slug])
+            .output()
+            .unwrap(),
+    );
+    let by = |item: &str| {
+        let w = &v["writers"][item];
+        [&w["mac_name"], &w["project"], &w["workspace"]].map(|x| x.as_str().unwrap().to_string())
+    };
+    assert_eq!(by(&far), ["Laptop", "bakery", "9f2c1a7b"]);
+    assert_eq!(by(&near), ["Tower", "kitchen", "1a2b3c4d"]);
+}
+
+#[test]
+fn an_agent_tool_gives_a_message_once_and_again_only_if_it_was_lost() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    let m = write(&h, "Good");
+    let look = |number: u32, lost: &[u32], again: bool| {
+        let mut who = caller(number);
+        who["lost"] = lost.iter().map(|n| format!("{n:032x}")).collect();
+        let what = json!({"session": h.slug, "again": again});
+        ids(&from_the_laptop(&h, &who, "drafting_inbox", what).unwrap())
+    };
+    assert_eq!(look(1, &[], false), [m]);
+    assert!(look(2, &[], false).is_empty());
+    assert_eq!(look(3, &[1], false), [m]);
+    assert!(
+        look(4, &[1], false).is_empty(),
+        "it was given out again already"
+    );
+    // Asked for as the last look, which was lost: it comes, with what is new since.
+    let new = write(&h, "And this");
+    assert_eq!(look(5, &[3], true), [m, new]);
+    assert!(look(6, &[], false).is_empty());
+    // A lost command and a lost tool are the same thing.
+    let mut who = caller(7);
+    who["lost"] = json!([format!("{:032x}", 5)]);
+    let args = ["inbox", &format!("--session={}", h.slug)];
+    assert_eq!(
+        ids(&said(&Call::new(&h, &who, &[], &args).run().0)),
+        [m, new]
+    );
+}
+
+#[test]
+fn while_a_command_waits_a_tool_hands_what_was_lost_to_it() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    let m = write(&h, "Good");
+    let what = || json!({"session": h.slug});
+    let first = from_the_laptop(&h, &caller(1), "drafting_inbox", what()).unwrap();
+    assert_eq!(ids(&first), [m]);
+    let c = wait(&h, &caller(2));
+    assert!(soon(10 * SEC, || listeners(&h) == ["Laptop"]));
+    let mut who = caller(3);
+    who["lost"] = json!([format!("{:032x}", 1)]);
+    let v = from_the_laptop(&h, &who, "drafting_inbox", what()).unwrap();
+    assert_eq!((ids(&v).len(), &v["unread_left"]), (0, &json!(1)));
+    assert_eq!(ids(&said(&c.output())), [m]);
+}
+
+#[test]
+fn an_agent_tool_says_that_a_message_is_no_approval() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    let who = drafting_desk_store::Caller::read(&caller(1).to_string()).unwrap();
+    let mut s = Store::open(&h.db).unwrap();
+    s.work_for(Some(&who), true).unwrap();
+    let body = "Yes, do it".to_string();
+    let m = DeveloperMessage::Say {
+        section: "board".into(),
+        reference: None,
+        body,
+    };
+    s.developer_says(&h.slug, m).unwrap();
+    drop(s);
+    let v = tool(h.desk(), "drafting_inbox", json!({"session": h.slug})).unwrap();
+    let m = &v["messages"][0];
+    assert_eq!(
+        (&m["mac_name"], &m["approval"]),
+        (&json!("Laptop"), &json!(false))
+    );
+    assert!(m["next"].as_str().unwrap().contains("no approval"));
+}
+
+#[test]
+fn an_agent_tool_uses_no_path_of_another_mac() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    // Both are there on this Mac, and a tool that is called here may use them.
+    std::fs::create_dir_all(h.path("repo/.git")).unwrap();
+    let mut png =
+        b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x01\0\0\0\x01\x08\0\0\0\0\0\0\0\0".to_vec();
+    png.extend(b"\0\0\0\0IEND\0\0\0\0");
+    std::fs::write(h.path("a.png"), &png).unwrap();
+    let figure = |path: &Path| json!({"session": h.slug, "figures": [{"section": "today", "title": "Oven", "caption": "x", "png": path}]});
+    let before = said(
+        &h.desk()
+            .args(["session", "desk", &h.slug])
+            .output()
+            .unwrap(),
+    )["figures"]
+        .clone();
+    for path in [
+        h.path("a.png"),
+        h.path("not-there.png"),
+        std::env::temp_dir().join("a.png"),
+    ] {
+        let no = from_the_laptop(&h, &caller(1), "drafting_add", figure(&path)).unwrap_err();
+        assert!(no.contains("a path on the Mac you work on"), "{no}");
+    }
+    for what in [
+        json!({"session": h.slug, "repo": h.path("repo")}),
+        json!({"verify": h.path("repo/docs/desk/x")}),
+    ] {
+        let no = from_the_laptop(&h, &caller(1), "drafting_export", what).unwrap_err();
+        assert!(no.contains("drafting-desk export"), "{no}");
+    }
+    assert!(!h.path("repo/docs").exists());
+    let after = said(
+        &h.desk()
+            .args(["session", "desk", &h.slug])
+            .output()
+            .unwrap(),
+    )["figures"]
+        .clone();
+    assert_eq!(after, before);
+    // What Millryte puts in the folder of the call was sent, and is no path of the other Mac.
+    let call = Call::new(&h, &caller(2), &[("sent.png", &png)], &[]);
+    let sent = figure(&call.folder.join("sent.png"));
+    tool(call.command, "drafting_add", sent).unwrap();
+    tool(h.desk(), "drafting_add", figure(&h.path("a.png"))).unwrap();
+    tool(h.desk(), "drafting_export", given(&h, "drafting_export")).unwrap();
+    assert!(h.path("repo/docs/desk").exists());
 }

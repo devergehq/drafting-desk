@@ -108,7 +108,6 @@ type PresenceRow = (
     Option<String>,
     Option<String>,
     Option<String>,
-    Option<String>,
 );
 
 impl Default for Activity {
@@ -168,6 +167,17 @@ impl Store {
         Ok(())
     }
 
+    /// When something was last heard listening on this session, whoever it was. The one place that
+    /// knows the two ways it is noted.
+    pub(crate) fn last_heard(&self, sid: i64) -> Result<Option<String>> {
+        Ok(self.conn.ask(
+            "SELECT max(at) FROM (SELECT listening_at AS at FROM presence WHERE session_id = ?1
+               UNION ALL SELECT heard_at FROM listeners WHERE session_id = ?1)",
+            [sid],
+            |r| r.get(0),
+        )?)
+    }
+
     /// The agent says what it is doing. Replaces any earlier line.
     pub fn set_activity(&mut self, slug: &str, a: NewActivity) -> Result<()> {
         self.set_activity_at(slug, a, now_secs())
@@ -199,8 +209,9 @@ impl Store {
             None | Some("") => None,
             Some(r) => Some(check_message_ref(self, slug, r)?),
         };
-        let sid = session_id(&self.conn, slug)?;
-        self.conn.execute(
+        let tx = crate::begin(&mut self.conn)?;
+        let sid = session_id(&tx, slug)?;
+        tx.execute(
             "INSERT INTO presence (session_id, activity, activity_section, activity_ref, activity_at)
              VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (session_id) DO UPDATE SET activity = excluded.activity,
@@ -208,13 +219,15 @@ impl Store {
                activity_at = excluded.activity_at",
             params![sid, text, section, reference, format_utc(secs)],
         )?;
-        Ok(())
+        tx.commit()
     }
 
     /// Clear the agent's line. Its next `say` does this too.
     pub fn clear_activity(&mut self, slug: &str) -> Result<()> {
-        let sid = session_id(&self.conn, slug)?;
-        clear_activity_row(&self.conn, sid)
+        let tx = crate::begin(&mut self.conn)?;
+        let sid = session_id(&tx, slug)?;
+        clear_activity_row(&tx, sid)?;
+        tx.commit()
     }
 
     /// The strip, worked out at `now` (seconds since the epoch) from a desk built at the
@@ -223,18 +236,17 @@ impl Store {
         let c = &self.conn;
         let presence: Option<PresenceRow> = c
             .ask(
-                "SELECT listening_at, activity, activity_section, activity_ref, activity_at
+                "SELECT activity, activity_section, activity_ref, activity_at
                  FROM presence WHERE session_id = ?1",
                 [sid],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
-        let (listening_at, line, line_section, line_ref, line_at) =
-            presence.unwrap_or((None, None, None, None, None));
+        let (line, line_section, line_ref, line_at) = presence.unwrap_or((None, None, None, None));
         // Timestamps share one fixed format, so they compare as strings.
         let fresh = format_utc(now - LISTENING_STALE_SECS);
         let heard = self.listeners(sid, &fresh)?;
-        let listening_at = listening_at.max(heard.first().map(|(_, at)| at.clone()));
+        let listening_at = self.last_heard(sid)?;
         let listening = listening_at.as_deref().is_some_and(|t| t >= fresh.as_str());
         let mut listeners: Vec<Writer> = Vec::new();
         for (w, _) in heard {

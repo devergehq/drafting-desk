@@ -33,6 +33,16 @@ fn unclear(why: String) -> Fail {
     )
 }
 
+impl Fail {
+    /// The words alone, for an agent's tool, which has no exit code.
+    pub fn words(self) -> String {
+        match self {
+            Fail::Message(why) | Fail::Coded(_, why) => why,
+            Fail::Exit(code) => format!("It ended with {code}."),
+        }
+    }
+}
+
 impl Millryte {
     /// Read `MILLRYTE_CALLER`. One that is there and is not understood is refused.
     pub fn find() -> Result<Millryte, Fail> {

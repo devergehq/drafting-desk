@@ -13,6 +13,7 @@
 //! before it runs. So a command added later is refused on a closed session by default.
 
 mod lock;
+mod mcp;
 mod several_macs;
 mod store_path;
 
@@ -208,6 +209,9 @@ enum Cmd {
         /// The exported directory, e.g. docs/desk/dev-1290-snooze or docs/solution/<slug>.
         dir: PathBuf,
     },
+    /// Serve the agent tools over MCP on standard input and output. A session's settings start
+    /// it, not a person. No tool confirms, chooses, answers or closes.
+    Mcp,
     /// Run the dashboard, where the developer reviews and confirms.
     Serve {
         #[arg(long, default_value_t = 7341)]
@@ -1201,6 +1205,7 @@ const SESSIONLESS: &[&str] = &[
     "session new",
     "session list",
     "verify",
+    "mcp",
     "serve",
     "project new",
     "project list",
@@ -1283,6 +1288,7 @@ fn run(
                 developer,
             );
         }
+        Cmd::Mcp => return Ok(mcp::run(cli.db)?),
         Cmd::Verify { dir } => {
             let report = verify(&dir)?;
             let ok = report.ok;
@@ -2234,7 +2240,7 @@ fn run(
             let m = store.linear_mirror(&project, area.as_deref())?;
             print(serde_json::to_value(m).unwrap_or_default());
         }
-        Cmd::Serve { .. } | Cmd::Verify { .. } => unreachable!(),
+        Cmd::Mcp | Cmd::Serve { .. } | Cmd::Verify { .. } => unreachable!(),
     }
     Ok(())
 }
@@ -2253,6 +2259,7 @@ fn serve_from_app(db: Option<PathBuf>, millryte: &Millryte) -> Result<(), Fail> 
     millryte.who()?;
     let db = store_path::choose(db).map_err(|e| Fail::Coded(EX_CONFIG, e))?;
     app::serve(started, db, developer_name(), millryte.file.clone()).map_err(|e| match e {
+        app::Failed::NotHere(why) => Fail::Coded(EX_CONFIG, why),
         app::Failed::Store(e @ StoreError::Newer { .. }) => Fail::Coded(EX_CONFIG, e.to_string()),
         app::Failed::Store(e) => e.into(),
         app::Failed::Io(e) => Fail::Message(format!("cannot serve: {e}")),
@@ -2342,7 +2349,12 @@ fn main() -> ExitCode {
         }
     };
     // Before a store is opened: who calls, if Millryte says it.
-    let done = Millryte::find().and_then(|millryte| run(cli, access, lock, &millryte));
+    // The agent tools ask for each call by themselves, because they answer and do not end.
+    let millryte = match cli.cmd {
+        Cmd::Mcp => Ok(Millryte::default()),
+        _ => Millryte::find(),
+    };
+    let done = millryte.and_then(|millryte| run(cli, access, lock, &millryte));
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(Fail::Exit(code)) => ExitCode::from(code),
@@ -2503,7 +2515,7 @@ mod tests {
     /// new command or option needs its line there, or its name in one of the two lists here.
     #[test]
     fn every_command_and_option_is_on_the_list_of_the_agreement() {
-        const LEFT_OFF: &[&str] = &["serve"];
+        const LEFT_OFF: &[&str] = &["serve", "mcp"];
         const OPTIONS_LEFT_OFF: &[&str] = &["linear refresh --workspace=", "linear refresh --out="];
         let mut theirs: Vec<String> = include_str!("../tests/agreement-lists.txt")
             .lines()

@@ -49,6 +49,10 @@ pub enum StoreError {
     #[error("{0}")]
     Invalid(String),
 
+    /// Which item of a list the error is about.
+    #[error("{0}: {1}")]
+    At(String, Box<StoreError>),
+
     #[error("database: {0}")]
     Sql(#[from] rusqlite::Error),
 

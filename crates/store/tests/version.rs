@@ -732,6 +732,21 @@ fn a_press_is_forgotten_after_a_week() {
     assert_eq!(left, "new-0000000000000 now-0000000000000");
 }
 
+fn question() -> project::Question {
+    project::Question {
+        reference: "OQ-1".into(),
+        question: "Why?".into(),
+        owner: String::new(),
+        state: "raised".into(),
+        answer: None,
+        answered_by: None,
+        answered_on: None,
+        ruling: None,
+        url: None,
+        keys: vec![],
+    }
+}
+
 /// Upgraded by a newer version after this one opened it: also what asks nothing first.
 #[test]
 fn an_open_store_takes_no_write_once_a_newer_version_upgraded_it() {
@@ -739,6 +754,7 @@ fn an_open_store_takes_no_write_once_a_newer_version_upgraded_it() {
     let db = dir.path().join("desk.db");
     let mut s = Store::open(&db).unwrap();
     let slug = s.create_session(idea("Kept")).unwrap().slug;
+    s.create_project("trams", "Trams", "", "").unwrap();
     let c = Connection::open(&db).unwrap();
     c.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
         .unwrap();
@@ -751,6 +767,24 @@ fn an_open_store_takes_no_write_once_a_newer_version_upgraded_it() {
     refused(s.create_session(idea("Too late")).err());
     refused(s.heard_listening(&slug).err());
     refused(s.confirm_items(&slug, &[], "dev").err());
+    refused(s.set_pr(&slug, "https://github.com/o/r/pull/1").err());
+    refused(s.mark_exported(&slug).err());
+    refused(s.clear_activity(&slug).err());
+    refused(
+        s.set_activity(
+            &slug,
+            NewActivity {
+                text: "Writing".into(),
+                section: None,
+                reference: None,
+            },
+        )
+        .err(),
+    );
+    refused(s.add_question("trams", question()).err());
+    refused(s.add_all(&slug, vec![]).err());
+    refused(s.change_all(&slug, Changes::default()).err());
+    refused(s.inbox_that_fits(&slug, |_, _| true).err());
     refused(
         s.once(Some("0123456789abcdef"), &place("say", &[]), "x", |_| {
             Ok("done".into())
