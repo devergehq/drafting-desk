@@ -3,11 +3,14 @@
 
 use std::path::PathBuf;
 
+use crate::several_macs::call_folder;
+
 /// What a tool has to know of the session that calls, beside who it is
 /// ([`crate::several_macs::Millryte::who`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Caller {
-    /// It works on another Mac. No path that it names is one of its own.
+    /// It works on another Mac. The only files of its own here are in `folder`, where Millryte put
+    /// them.
     pub elsewhere: bool,
     /// The folder it works in, with no link left in it.
     pub folder: PathBuf,
@@ -21,14 +24,19 @@ fn named(name: &str) -> Option<String> {
 }
 
 pub(super) fn find(elsewhere: bool) -> Result<Caller, String> {
-    let folder = std::env::current_dir()
-        .and_then(|f| f.canonicalize())
-        .map_err(|e| {
-            format!(
-                "Drafting Desk can't tell which folder this session works in ({e}). Nothing was \
+    let folder = match elsewhere {
+        true => call_folder()
+            .map(PathBuf::from)
+            .ok_or(std::io::Error::from(std::io::ErrorKind::NotFound)),
+        // Not opened: macOS could ask the user whether this program may, only to learn a path.
+        false => std::env::current_dir().and_then(|f| f.canonicalize()),
+    };
+    let folder = folder.map_err(|e| {
+        format!(
+            "Drafting Desk can't tell which folder this session works in ({e}). Nothing was \
                  done. Start the session again in a folder that exists."
-            )
-        })?;
+        )
+    })?;
     let real = |p: PathBuf| p.is_absolute().then(|| p.canonicalize().ok()).flatten();
     let temporary = [
         Some(PathBuf::from("/tmp")),
