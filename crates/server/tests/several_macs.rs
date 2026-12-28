@@ -106,7 +106,7 @@ impl Desk {
     fn ask(&self, method: &str, path: &str, headers: &str, body: &str) -> (u16, Value, String) {
         let mut s = TcpStream::connect(self.addr).unwrap();
         let at = format!("127.0.0.1:{}", self.addr.port());
-        write!(s, "{method} {path} HTTP/1.1\r\nHost: {at}\r\nOrigin: http://{at}\r\nContent-Type: application/json\r\nConnection: close\r\nCookie: {}\r\nContent-Length: {}\r\n{headers}\r\n{body}", self.cookie, body.len()).unwrap();
+        send(&mut s, &format!("{method} {path} HTTP/1.1\r\nHost: {at}\r\nOrigin: http://{at}\r\nContent-Type: application/json\r\nConnection: close\r\nCookie: {}\r\nContent-Length: {}\r\n{headers}\r\n{body}", self.cookie, body.len()));
         let mut raw = String::new();
         s.read_to_string(&mut raw).unwrap();
         let (head, body) = raw.split_once("\r\n\r\n").unwrap();
@@ -130,6 +130,12 @@ impl Desk {
         }
         all
     }
+}
+
+/// All at once. A request can be refused before its end has arrived, and what arrives after the
+/// server has closed would take the answer away.
+fn send(s: &mut TcpStream, request: &str) {
+    s.write_all(request.as_bytes()).unwrap();
 }
 
 fn header(who: Option<&Value>) -> String {
@@ -214,7 +220,7 @@ fn every_decision_is_refused_from_a_mac_without_the_right_and_only_those() {
         let stranger = format!("{}Cookie: none=1\r\n", header(Some(&laptop(true))));
         let mut s = TcpStream::connect(d.addr).unwrap();
         let at = format!("127.0.0.1:{}", d.addr.port());
-        write!(s, "POST {path} HTTP/1.1\r\nHost: {at}\r\nOrigin: http://{at}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 2\r\n{stranger}\r\n{{}}").unwrap();
+        send(&mut s, &format!("POST {path} HTTP/1.1\r\nHost: {at}\r\nOrigin: http://{at}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 2\r\n{stranger}\r\n{{}}"));
         let mut raw = String::new();
         s.read_to_string(&mut raw).unwrap();
         assert!(raw.starts_with("HTTP/1.1 401"), "{path}: {raw}");
