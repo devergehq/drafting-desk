@@ -15,6 +15,7 @@
 mod lock;
 mod mcp;
 mod several_macs;
+mod starter;
 mod store_path;
 
 use std::io::{IsTerminal, Read};
@@ -1135,40 +1136,93 @@ const EX_USAGE: u8 = 64;
 const EX_TEMPFAIL: u8 = 75;
 /// `serve --from-app`: the store is refused. The app does not try again.
 const EX_CONFIG: u8 = 78;
+/// `inbox --wait`: the agent that started it has ended. No message was taken.
+const EX_NOBODY_WAITS: u8 = 79;
 
-/// One look of `inbox`: what to print and end with, or nothing while it still waits.
+/// How long the output of `inbox` may wait for its reader. The store is held meanwhile.
+const READ_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Write an answer whole, or fail. Never waits longer than [`READ_WITHIN`] for a reader.
+fn hand_out(v: &Value) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let until = std::time::Instant::now() + READ_WITHIN;
+    let text = serde_json::to_string_pretty(v)? + "\n";
+    let mut out = std::io::stdout().lock();
+    // A pipe that is ready takes this much at once. More could wait for ever.
+    for part in text.as_bytes().chunks(512) {
+        loop {
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            let mut ready = libc::pollfd {
+                fd: 1,
+                events: libc::POLLOUT,
+                revents: 0,
+            };
+            // SAFETY: one entry, as the count says.
+            match unsafe { libc::poll(&mut ready, 1, left.as_millis() as i32) } {
+                0 => return Err(std::io::Error::other("nobody reads it")),
+                // SIGTERM is caught where Macs are joined, and says nothing about the reader.
+                -1 if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted => {
+                }
+                _ => break,
+            }
+        }
+        out.write_all(part)?;
+        out.flush()?;
+    }
+    Ok(())
+}
+
+/// One look of `inbox`. Whether it said something and is done, or still waits. What it says is
+/// written before the messages count as read. `starter` is the agent that waits for it, if one is known.
 fn look(
     store: &mut Store,
     session: &str,
     wait: bool,
+    starter: Option<&starter::Starter>,
     timed_out: bool,
-) -> Result<Option<Value>, StoreError> {
+) -> Result<bool, StoreError> {
+    let still_wanted = || match starter.is_some_and(|s| s.gone()) {
+        true => Err(StoreError::NobodyWaits),
+        false => Ok(()),
+    };
+    still_wanted()?;
     store.unchanged()?;
     // Closed: say so at once, with whatever was still unread, and stop waiting.
     let closed = store.session(session)?.closed;
     if wait && closed.is_none() {
         store.heard_listening(session)?;
     }
-    let new = store.inbox(session)?;
-    if closed.is_none() && new.is_empty() && wait && !timed_out {
-        return Ok(None);
-    }
-    let desk = store.desk(session)?;
-    let items: Vec<Value> = new.iter().map(|m| inbox_item(m, &desk)).collect();
-    Ok(Some(match closed {
-        Some(c) => json!({
-            "session": session,
-            "closed": c,
-            "messages": items,
-            "timed_out": false,
-            "next": "The developer closed this session. It is read-only: stop listening, and make no more changes unless they reopen it.",
-        }),
-        None => json!({
-            "session": session,
-            "messages": items,
-            "timed_out": wait && new.is_empty(),
-        }),
-    }))
+    store.hand_out(session, |store, new| {
+        if closed.is_none() && new.is_empty() && wait && !timed_out {
+            return Ok(false);
+        }
+        // Again, because getting hold of the store can take a while.
+        still_wanted()?;
+        let desk = store.desk(session)?;
+        let items: Vec<Value> = new.iter().map(|m| inbox_item(m, &desk)).collect();
+        let said = match closed {
+            Some(c) => json!({
+                "session": session,
+                "closed": c,
+                "messages": items,
+                "timed_out": false,
+                "next": "The developer closed this session. It is read-only: stop listening, and make no more changes unless they reopen it.",
+            }),
+            None => json!({
+                "session": session,
+                "messages": items,
+                "timed_out": wait && new.is_empty(),
+            }),
+        };
+        hand_out(&said).map_err(|e| {
+            StoreError::Invalid(format!(
+                "The answer could not be written ({e}). What was unread stays unread."
+            ))
+        })?;
+        // Whoever asked may have been killed while this was written, and a file takes everything.
+        still_wanted()?;
+        Ok(true)
+    })
 }
 
 impl From<StoreError> for Fail {
@@ -1619,6 +1673,7 @@ fn run(
             if ends {
                 several_macs::catch_sigterm();
             }
+            let starter = wait.then(starter::Starter::find).flatten();
             let updated = || {
                 print(json!({
                     "session": session,
@@ -1630,7 +1685,12 @@ fn run(
             };
             loop {
                 let timed_out = timeout > 0 && started.elapsed().as_secs() >= timeout;
-                match look(&mut store, &session, wait, timed_out) {
+                let looked = look(&mut store, &session, wait, starter.as_ref(), timed_out);
+                // It listens no more. Should this fail, the page stops saying so by itself.
+                if ends && !matches!(looked, Ok(false) | Err(StoreError::Upgraded)) {
+                    let _ = store.stop_listening();
+                }
+                match looked {
                     // Nothing was given out again yet. An end with 0 would tell Millryte that it was.
                     Err(StoreError::Upgraded)
                         if who.as_ref().is_some_and(|w| !w.lost.is_empty()) =>
@@ -1643,16 +1703,12 @@ fn run(
                         updated();
                         break;
                     }
-                    Err(e) => return Err(e.into()),
-                    Ok(Some(said)) => {
-                        // It listens no more. Should this fail, the page stops saying so by itself.
-                        if ends {
-                            let _ = store.stop_listening();
-                        }
-                        print(said);
-                        break;
+                    Err(e @ StoreError::NobodyWaits) => {
+                        return Err(Fail::Coded(EX_NOBODY_WAITS, e.to_string()))
                     }
-                    Ok(None) => {}
+                    Err(e) => return Err(e.into()),
+                    Ok(true) => break,
+                    Ok(false) => {}
                 }
                 if let Some(w) = &mut who {
                     w.lost.clear();
