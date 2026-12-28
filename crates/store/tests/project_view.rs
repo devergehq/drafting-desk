@@ -93,7 +93,7 @@ fn ruling(s: &mut Store, r: &str, keys: &[&str]) {
             who: "Nora".into(),
             decided_on: "2026-12-14".into(),
             quote: "so ruled".into(),
-            url: None,
+            url: Some(format!("https://example.com/{r}")),
             keys: keys.iter().map(|k| k.to_string()).collect(),
             source: "test".into(),
         },

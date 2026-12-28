@@ -10,6 +10,27 @@ between areas, a project page, a project check and a project export.
 This file is the contract between the store/CLI/server work and the dashboard and loader
 work. Change it first, then the code.
 
+## Who decided, and how the desk knows (schema v18)
+
+Who gave a ruling or an answer is a text, and an agent writes it. So the desk also notes the way it
+came in, which no text can change. It does so in the same write, with or without several Macs.
+
+| It came in | Noted as | Shown as |
+|---|---|---|
+| on the Blockers page, by the user | `page` | "answered on the page" |
+| by a command: `ruling add`, or a `question add` or `question set` that gives or changes an answer, who gave it, when, its ruling, or the state `answered` | `agent` | "brought in by an agent", "the agent says: …", and the source, or "no source given" |
+| before this was noted | nothing | "not recorded how". It is never guessed from the texts. |
+
+- The table `came_in` (`kind`, `item`, `by`, `agent`, `at`) is append-only, and the newest row counts. No
+  command and no agent tool can write `page`.
+- `ruling add` needs `--url`, a link to where it was decided. Without one, the agent asks the user with
+  `question add`, and their answer on the page records the ruling. An answer brought in with `question set`
+  needs none, but then says so.
+- `project show` has it as `came_in`, beside the records. `project check` lists what agents brought in
+  as `brought_in`, and does not count it as a problem.
+- The export has a column for it only if an agent brought in a ruling (`04-rulings.md`) or an answer
+  (`05-open-questions.md`). It names no Mac.
+
 ## Schema v10 (0.9.0): the Linear mirror
 
 Two new tables, nothing else changed, so an older binary on the same store is unaffected.
@@ -120,11 +141,11 @@ req add --session s --kind functional --origin ticket --text … \
 req amend --session s <R-n|KEY> --text … --reason … [--ruling RUL-98 | --cause spec]
 req intent --session s <R-n|KEY> --intent "one line"
 
-ruling add --project trams --ref RUL-98 --who "…" --date 2026-11-05 --quote "…" \
-    [--url …] [--keys "K1 K2"] [--source "…"]
-question add --project trams --ref QRY-0112 --question "…" --owner "…" [--state raised] \
-    [--url …] [--keys "K1 K2"]
-question set --project trams --ref QRY-0112 [--state answered] [--answer "…"] \
+ruling add RUL-98 --project trams --who "…" --date 2026-11-05 --quote "…" \
+    --url https://… [--key K1,K2] [--source "…"]   # without a link it is refused
+question add QRY-0112 --project trams --question "…" --owner "…" [--state raised] \
+    [--url …] [--key K1,K2]
+question set QRY-0112 --project trams [--state answered] [--answer "…"] \
     [--answered-by "…"] [--answered-on 2026-11-05] [--ruling RUL-100] [--owner …]
 question list --project trams / ruling list --project trams
 

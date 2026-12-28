@@ -4,7 +4,7 @@ import { agreedText, answeredText, asksEdit, editChangedText, notByKey, refList,
 import type { Change } from '~/utils/changes'
 import { isWaiting } from '~/utils/desk'
 import { plainText } from '~/utils/markdown'
-import { inboxLink, isOpenQuestion, KIND_LABEL, leftOpen, safeUrl } from '~/utils/project'
+import { inboxLink, isOpenQuestion, KIND_LABEL, leftOpen, safeUrl, whoText } from '~/utils/project'
 import { answeredBy, areaOrder, areaState, openIn, openWords, waitingByArea, checksFor, PASSES, reviewItems, sectionFor, sendBackBody, waitingOn } from '~/utils/projectView'
 import type { Pass, ReviewItem } from '~/utils/projectView'
 import type { LinearSource } from '~/utils/linear'
@@ -465,6 +465,8 @@ const confirmReason = computed(() => {
   return ''
 })
 
+/** How a ruling or an answer came in, by `ruling <ref>` and `question <ref>`. */
+const cameIn = (item: string) => v.value?.came_in?.[item]
 const ruling = (ref: string | null | undefined) => v.value?.rulings.find(r => r.ref === ref) ?? null
 const questionsOf = (it: ReviewItem) => (it.meta?.questions ?? []).map(ref => v.value?.questions.find(q => q.ref === ref)).filter(Boolean)
 const strip = computed(() => v.value ? areaOrder(v.value.areas, v.value.inbox) : [])
@@ -571,7 +573,8 @@ const nextArea = computed(() => strip.value.find(a => a.area !== areaKey.value &
               <h3>Revision {{ a.revision }}<template v-if="a.ruling">, by ruling <span class="mono">{{ a.ruling }}</span></template></h3>
               <template v-if="ruling(a.ruling)">
                 <blockquote>“<InlineText :text="ruling(a.ruling)!.quote" />”</blockquote>
-                <p class="faint small">{{ ruling(a.ruling)!.who }}, {{ ruling(a.ruling)!.decided_on }}<template v-if="safeUrl(ruling(a.ruling)!.url)"> · <a :href="safeUrl(ruling(a.ruling)!.url)!" target="_blank" rel="noopener noreferrer" class="alink">source</a></template></p>
+                <p class="faint small">{{ whoText(ruling(a.ruling)!.who, cameIn(`ruling ${a.ruling}`)) }}, {{ ruling(a.ruling)!.decided_on }}<template v-if="cameIn(`ruling ${a.ruling}`)?.by !== 'agent' && safeUrl(ruling(a.ruling)!.url)"> · <a :href="safeUrl(ruling(a.ruling)!.url)!" target="_blank" rel="noopener noreferrer" class="alink">source</a></template></p>
+                <BroughtIn :of="cameIn(`ruling ${a.ruling}`)" :url="ruling(a.ruling)!.url" />
               </template>
               <p v-if="a.reason" class="small">Why: <InlineText :text="a.reason" /></p>
             </div>
@@ -585,6 +588,7 @@ const nextArea = computed(() => strip.value.find(a => a.area !== areaKey.value &
                   <span class="faint small">{{ q!.owner }}</span>
                   <InlineText class="qtext" :text="q!.question" />
                   <span v-if="q!.answer" class="small">Answer: <InlineText :text="q!.answer" /></span>
+                  <BroughtIn :of="cameIn(`question ${q!.ref}`)" :url="q!.url" />
                 </li>
               </ul>
             </div>

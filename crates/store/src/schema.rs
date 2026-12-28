@@ -616,6 +616,21 @@ CREATE TABLE IF NOT EXISTS listeners (
     heard_at   TEXT NOT NULL,
     PRIMARY KEY (session_id, run)
 );
+-- How a ruling or the answer to a project's question came in, newest last. None: from before.
+CREATE TABLE IF NOT EXISTS came_in (
+    id    INTEGER PRIMARY KEY,
+    kind  TEXT NOT NULL CHECK (kind IN ('ruling', 'question')),
+    item  INTEGER NOT NULL,
+    by    TEXT NOT NULL CHECK (by IN ('page', 'agent')),
+    -- Only where several Macs are joined.
+    agent INTEGER REFERENCES agents(id),
+    at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS came_in_item ON came_in (kind, item);
+CREATE TRIGGER IF NOT EXISTS came_in_no_update BEFORE UPDATE ON came_in
+BEGIN SELECT RAISE(ABORT, 'how something came in is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS came_in_no_delete BEFORE DELETE ON came_in
+BEGIN SELECT RAISE(ABORT, 'how something came in is append-only'); END;
 "#;
 
 /// The version number the store holds, read through this connection.

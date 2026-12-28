@@ -5,13 +5,14 @@
 //! The contract is docs/project-mode.md.
 
 use crate::util::Ask as _;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::begin;
+use crate::came_in::{self, BroughtIn, By, CameIn, Kind};
 use crate::changes::{asks_here, Edited};
 use crate::error::{Result, StoreError};
 use crate::model::*;
@@ -260,6 +261,9 @@ pub struct ProjectCheck {
     pub unruled_amendments: Vec<UnruledAmendment>,
     pub open_but_settled: Vec<OpenButSettled>,
     pub duplicate_aliases: Vec<String>,
+    /// Rulings and answers that an agent brought in: a list to read, no problem.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub brought_in: Vec<BroughtIn>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -273,6 +277,10 @@ pub struct ProjectView {
     pub rules: Vec<RuleView>,
     pub inbox: Vec<InboxItem>,
     pub check: ProjectCheck,
+    /// How each ruling and each answer came in, by `ruling <ref>` and `question <ref>`: beside the
+    /// record and not in it.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub came_in: BTreeMap<String, CameIn>,
 }
 
 // ---------------------------------------------------------------------- import file
@@ -1124,13 +1132,22 @@ impl Store {
 
     // ------------------------------------------------------------------ registers
 
+    /// An agent brings a ruling in. It needs a source, and is marked as brought in by an agent.
     pub fn add_ruling(&mut self, project: &str, r: Ruling) -> Result<Ruling> {
-        let pid = project_id(&self.conn, project)?;
+        self.record_ruling(project, r, By::Agent)
+    }
+
+    fn record_ruling(&mut self, project: &str, r: Ruling, by: By) -> Result<Ruling> {
+        self.whole(|s| {
+        let pid = project_id(&s.conn, project)?;
         let reference = r.reference.trim();
         if reference.is_empty() {
             return Err(StoreError::Invalid("a ruling needs a ref".into()));
         }
-        self.conn
+        if by == By::Agent {
+            came_in::check_source(reference, r.url.as_deref())?;
+        }
+        s.conn
             .execute(
                 "INSERT INTO rulings (project_id, ref, who, decided_on, quote, url, keys, source, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -1154,7 +1171,9 @@ impl Store {
                 }
                 other => other.into(),
             })?;
+        s.note_came_in(Kind::Ruling, s.conn.last_insert_rowid(), by)?;
         Ok(r)
+        })
     }
 
     pub fn rulings(&self, project: &str) -> Result<Vec<Ruling>> {
@@ -1185,9 +1204,9 @@ impl Store {
             return Err(StoreError::Invalid("a question needs a ref".into()));
         }
         let at = now();
-        let tx = begin(&mut self.conn)?;
-        let pid = project_id(&tx, project)?;
-        tx
+        self.whole(|s| {
+        let pid = project_id(&s.conn, project)?;
+        s.conn
             .execute(
                 "INSERT INTO questions (project_id, ref, question, owner, state, answer, answered_by, answered_on, ruling, url, keys, created_at, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)",
@@ -1216,21 +1235,40 @@ impl Store {
                 }
                 other => other.into(),
             })?;
-        tx.commit()?;
-        self.question(project, &reference)
+        let id = s.conn.last_insert_rowid();
+        let q = s.question(project, &reference)?;
+        if came_in::is_answered(&q) {
+            s.note_came_in(Kind::Question, id, By::Agent)?;
+        }
+        Ok(q)
+        })
     }
 
+    /// An agent changes a question. An answer that it gives or changes is marked as brought in by
+    /// an agent.
     pub fn set_question(
         &mut self,
         project: &str,
         reference: &str,
         u: QuestionUpdate,
     ) -> Result<Question> {
-        let pid = project_id(&self.conn, project)?;
-        if let Some(s) = &u.state {
-            check_state(s)?;
+        self.change_question(project, reference, u, By::Agent)
+    }
+
+    fn change_question(
+        &mut self,
+        project: &str,
+        reference: &str,
+        u: QuestionUpdate,
+        by: By,
+    ) -> Result<Question> {
+        self.whole(|s| {
+        let pid = project_id(&s.conn, project)?;
+        if let Some(state) = &u.state {
+            check_state(state)?;
         }
-        let n = self.conn.execute(
+        let was = s.question(project, reference)?;
+        s.conn.execute(
             "UPDATE questions SET
                 question = coalesce(?3, question), owner = coalesce(?4, owner), state = coalesce(?5, state),
                 answer = coalesce(?6, answer), answered_by = coalesce(?7, answered_by),
@@ -1252,10 +1290,17 @@ impl Store {
                 now()
             ],
         )?;
-        if n == 0 {
-            return Err(StoreError::NotFound(format!("question {reference}")));
+        let is = s.question(project, reference)?;
+        if came_in::answer_differs(&was, &is) {
+            let id = s.conn.ask(
+                "SELECT id FROM questions WHERE project_id = ?1 AND ref = ?2",
+                params![pid, is.reference],
+                |r| r.get(0),
+            )?;
+            s.note_came_in(Kind::Question, id, by)?;
         }
-        self.question(project, reference)
+        Ok(is)
+        })
     }
 
     /// The developer answers a question from the dashboard. The answer is recorded on the
@@ -1287,7 +1332,7 @@ impl Store {
             if read.is_some_and(|(words, keys)| words != q.question || keys != q.keys) {
                 return Err(StoreError::Changed(q.reference));
             }
-            let ruling = s.add_ruling(
+            let ruling = s.record_ruling(
                 project,
                 Ruling {
                     reference: q.reference.clone(),
@@ -1298,8 +1343,9 @@ impl Store {
                     keys: q.keys.clone(),
                     source: "answered in the dashboard".into(),
                 },
+                By::Page,
             )?;
-            let q = s.set_question(
+            let q = s.change_question(
                 project,
                 &q.reference,
                 QuestionUpdate {
@@ -1310,6 +1356,7 @@ impl Store {
                     ruling: Some(ruling.reference.clone()),
                     ..Default::default()
                 },
+                By::Page,
             )?;
             Ok((q, ruling))
         })
@@ -2045,11 +2092,13 @@ impl Store {
             .collect();
         inbox.retain(|i| !closed.contains(i.session.as_str()));
         inbox.sort_by(|a, b| b.blocks.cmp(&a.blocks).then(a.order.cmp(&b.order)));
-        let check = self.check_from(
+        let mut check = self.check_from(
             &packages.iter().map(|(p, _)| p).collect::<Vec<_>>(),
             &rulings,
             &questions,
         );
+        let came_in = self.came_in(project_id(&self.conn, slug)?, &rulings, &questions)?;
+        check.brought_in = came_in::brought_in(&came_in, &rulings, &questions);
         let view = ProjectView {
             project,
             keys,
@@ -2060,6 +2109,7 @@ impl Store {
             rules,
             inbox,
             check,
+            came_in,
         };
         Ok((view, packages.into_iter().map(|(p, _)| p).collect()))
     }
@@ -2765,20 +2815,48 @@ fn render_project(v: &ProjectView, packages: &[Package]) -> Vec<(String, String)
     }
 
     // 04 rulings
-    let mut s = String::from("# Rulings\n\nSigned-off decisions the design rests on. Each variation cites one.\n\n| Ref | Who | Date | Keys | Quote |\n|---|---|---|---|---|\n");
+    // What an agent brought in is said beside it, in a column that is there only then.
+    let agent = |item: &str| v.check.brought_in.iter().any(|b| b.item.starts_with(item));
+    let how = |item: String, url: &Option<String>| {
+        let words = came_in::in_words(v.came_in.get(&item), url.as_deref());
+        format!(" {} |", one_line(&words))
+    };
+    let by_agent = agent("ruling ");
+    let mut s = String::from(
+        "# Rulings\n\nSigned-off decisions the design rests on. Each variation cites one.\n\n",
+    );
+    if by_agent {
+        s.push_str("Where an agent brought a ruling in, its words and who decided are what the agent wrote. The desk did not see that person decide.\n\n");
+    }
+    s.push_str("| Ref | Who | Date | Keys | Quote |");
+    s.push_str(if by_agent {
+        " Brought in |\n|---|---|---|---|---|---|\n"
+    } else {
+        "\n|---|---|---|---|---|\n"
+    });
     for x in &v.rulings {
+        let item = format!("ruling {}", x.reference);
+        let says = match v.came_in.get(&item) {
+            Some(c) if c.by == By::Agent => "the agent says: ",
+            _ => "",
+        };
         s.push_str(&format!(
-            "| {} | {} | {} | {} | {} |\n",
+            "| {} | {says}{} | {} | {} | {} |",
             one_line(&x.reference),
             one_line(&x.who),
             one_line(&x.decided_on),
             x.keys.join(" "),
             one_line(&x.quote)
         ));
+        if by_agent {
+            s.push_str(&how(item, &x.url));
+        }
+        s.push('\n');
     }
     files.push(("04-rulings.md".to_string(), s));
 
     // 05 open questions, by owner
+    let by_agent = agent("question ");
     let mut s = String::from("# Open questions\n\nGrouped by owner. A key held by an open question is designed to the spec text.\n\n");
     let mut owners: Vec<String> = v
         .questions
@@ -2795,8 +2873,13 @@ fn render_project(v: &ProjectView, packages: &[Package]) -> Vec<(String, String)
     owners.dedup();
     for o in owners {
         s.push_str(&format!(
-            "## {}\n\n| Ref | State | Question | Keys | Answer |\n|---|---|---|---|---|\n",
-            one_line(&o)
+            "## {}\n\n| Ref | State | Question | Keys | Answer |{}\n",
+            one_line(&o),
+            if by_agent {
+                " Answer brought in |\n|---|---|---|---|---|---|"
+            } else {
+                "\n|---|---|---|---|---|"
+            }
         ));
         for q in v.questions.iter().filter(|q| {
             (if q.owner.is_empty() {
@@ -2806,13 +2889,17 @@ fn render_project(v: &ProjectView, packages: &[Package]) -> Vec<(String, String)
             }) == o
         }) {
             s.push_str(&format!(
-                "| {} | {} | {} | {} | {} |\n",
+                "| {} | {} | {} | {} | {} |",
                 one_line(&q.reference),
                 q.state,
                 one_line(&q.question),
                 q.keys.join(" "),
                 one_line(q.answer.as_deref().unwrap_or(""))
             ));
+            if by_agent {
+                s.push_str(&how(format!("question {}", q.reference), &q.url));
+            }
+            s.push('\n');
         }
         s.push('\n');
     }

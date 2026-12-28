@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+use crate::came_in::By;
 use crate::error::{Result, StoreError};
 use crate::project::project_id;
 use crate::util::{format_utc, now, now_secs};
@@ -131,6 +132,9 @@ pub struct Register {
     pub state: String,
     /// Who must answer, or who ruled.
     pub who: String,
+    /// An agent brought the ruling or the answer in, so `who` is what that agent wrote.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub by_agent: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -474,23 +478,28 @@ impl Store {
     }
 
     fn registers(&self, project: &str) -> Result<HashMap<String, Register>> {
-        let mut m: HashMap<String, Register> = self
-            .rulings(project)?
+        let (rulings, questions) = (self.rulings(project)?, self.questions(project)?);
+        let id = crate::project::project_id(&self.conn, project)?;
+        let came = self.came_in(id, &rulings, &questions)?;
+        let by_agent = |item: String| came.get(&item).is_some_and(|c| c.by == By::Agent);
+        let mut m: HashMap<String, Register> = rulings
             .into_iter()
             .map(|r| {
                 let reg = Register {
                     kind: "ruling",
                     state: "decided".into(),
                     who: r.who,
+                    by_agent: by_agent(format!("ruling {}", r.reference)),
                 };
                 (r.reference, reg)
             })
             .collect();
         // An answered question may share its ref with the ruling it became. The ruling says who
         // decided; a question still open under that ref is the one that matters.
-        for q in self.questions(project)? {
+        for q in questions {
             let settled = m.contains_key(&q.reference) && q.state == "answered";
             if !settled {
+                let by_agent = by_agent(format!("question {}", q.reference));
                 let who = q.answered_by.unwrap_or(q.owner);
                 m.insert(
                     q.reference,
@@ -498,6 +507,7 @@ impl Store {
                         kind: "question",
                         state: q.state,
                         who,
+                        by_agent,
                     },
                 );
             }

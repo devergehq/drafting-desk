@@ -2,7 +2,7 @@
 // Words, groupings and links the project page, the home page and the session views share.
 // Pure, so the unit tests can hold it.
 
-import type { DecisionKind, InboxItem, ItemRef, Link, ProjectCheck, ProjectQuestion, ProjectSummary, Requirement, Session, SessionSummary, SpecStatus } from './types'
+import type { BroughtInItem, CameIn, DecisionKind, InboxItem, ItemRef, Link, ProjectCheck, ProjectQuestion, ProjectSummary, Requirement, Session, SessionSummary, SpecStatus } from './types'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
@@ -141,6 +141,14 @@ export function linkChip(l: Link): Chip {
   }
 }
 
+/** Who decided. From an agent it is what the agent wrote, and is never shown as more. */
+export function whoText(who: string | null | undefined, came: CameIn | undefined): string {
+  return came?.by === 'agent' ? `the agent says: ${who?.trim() || 'nobody named'}` : who ?? ''
+}
+
+const broughtInText = (b: BroughtInItem): string =>
+  [b.item, whoText(b.agent_says, { by: 'agent' }), b.source ?? 'no source given', b.mac_name].filter(Boolean).join(' · ')
+
 export interface CheckList { key: keyof Omit<ProjectCheck, 'ok'>, label: string, rows: string[] }
 
 /** Each list the project check returns, as lines a person reads. Empty lists stay, as "none". */
@@ -153,13 +161,14 @@ export function checkLists(c: ProjectCheck): CheckList[] {
     { key: 'unruled_amendments', label: 'Variations with no ruling', rows: c.unruled_amendments.map(a => `${a.key} r${a.revision}`) },
     { key: 'open_but_settled', label: 'Open, but treated as settled', rows: c.open_but_settled.map(o => `${o.key} · ${o.question} · settled by ${o.by}`) },
     { key: 'duplicate_aliases', label: 'Aliases used twice', rows: c.duplicate_aliases },
+    ...c.brought_in?.length ? [{ key: 'brought_in' as const, label: 'Brought in by an agent, to read', rows: c.brought_in.map(broughtInText) }] : [],
   ]
 }
 
 /** What the check found, in words. An open question treated as settled is a warning, not a problem. */
 export function checkSummary(c: ProjectCheck): string {
   const warnings = c.open_but_settled.length
-  const n = checkLists(c).reduce((a, l) => a + l.rows.length, 0) - warnings
+  const n = checkLists(c).reduce((a, l) => a + l.rows.length, 0) - warnings - (c.brought_in?.length ?? 0)
   const problems = c.ok && n === 0 ? 'No problems' : plural(n, 'problem')
   return warnings ? `${problems}, ${plural(warnings, 'warning')}` : problems
 }

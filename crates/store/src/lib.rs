@@ -22,6 +22,7 @@
 pub mod activity;
 mod batch;
 pub mod caller;
+pub mod came_in;
 mod changes;
 pub mod desk;
 pub mod error;

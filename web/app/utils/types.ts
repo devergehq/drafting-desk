@@ -522,6 +522,12 @@ export interface ProjectRule { alias: string | null, ref: string, area: string, 
 /** `ref` is the item's own ref (Q-n for a point); `label` is a point's short label ("1a"), for display. */
 export interface InboxItem { session: string, area: string, ref: string, label?: string | null, kind: 'point' | 'requirement' | 'sheet' | 'decision', title: string, why: string, blocks: number }
 
+/** How a ruling or an answer came in: the user gave it on the page, or an agent brought it in. */
+export interface CameIn { by: 'page' | 'agent' | 'not_recorded', at?: string, mac_name?: string }
+
+/** One an agent brought in. `agent_says`: who decided, as the agent wrote it. */
+export interface BroughtInItem { item: string, agent_says: string | null, source: string | null, mac_name?: string }
+
 export interface ProjectCheck {
   ok: boolean
   /** Keys in a ruling or question that no area holds. */
@@ -532,11 +538,15 @@ export interface ProjectCheck {
   unruled_amendments: { key: string, revision: number }[]
   open_but_settled: { key: string, question: string, by: string }[]
   duplicate_aliases: string[]
+  /** A list to read, and no problem. */
+  brought_in?: BroughtInItem[]
 }
 
 export interface ProjectView {
   /** `ruling <ref>` and `question <ref>`. */
   writers?: Record<string, Written>
+  /** The same names, for each ruling and each question with an answer. */
+  came_in?: Record<string, CameIn>
   project: { slug: string, title: string, spec_ref: string, scope: string }
   keys: ProjectKeys & { confirmed: number }
   areas: ProjectArea[]
@@ -567,7 +577,7 @@ export interface LinearLink {
   note: string
   ticket: LinearTicket | null
   /** The desk's own record of the question or decision it names. */
-  register: { kind: 'question' | 'ruling', state: string, who: string } | null
+  register: { kind: 'question' | 'ruling', state: string, who: string, by_agent?: boolean } | null
 }
 
 export interface LinearArea { area: string, links: number, gaps: number, by_role: Partial<Record<LinearRole, number>>, tickets: number, with_state: number, imported_at: string | null, fetched_at: string | null }

@@ -259,6 +259,45 @@ fn what_the_right_allows_is_done() {
     assert_eq!(d.post(Some(&laptop(true)), &at("reopen"), "{}").0, 200);
 }
 
+/// Only this route notes that the user gave it, with and without several Macs.
+#[test]
+fn an_answer_on_the_page_is_noted_as_the_users() {
+    for joined in [false, true] {
+        let d = Desk::new(joined);
+        let who = joined.then(|| laptop(true));
+        let q = project::Question {
+            reference: "Q-1".into(),
+            question: "Which?".into(),
+            owner: "developer".into(),
+            state: "raised".into(),
+            answer: None,
+            answered_by: None,
+            answered_on: None,
+            ruling: None,
+            url: None,
+            keys: vec![],
+        };
+        let mut s = Store::open(&d.db()).unwrap();
+        s.add_question("bakery", q).unwrap();
+        let at = "/api/projects/bakery/questions/Q-1/answer";
+        let answer = json!({"answer": "The first", "question": "Which?", "keys": []}).to_string();
+        if joined {
+            assert_eq!(d.post(Some(&laptop(false)), at, &answer).0, 403);
+            assert!(s.project_view("bakery").unwrap().came_in.is_empty());
+        }
+        assert_eq!(d.post(who.as_ref(), at, &answer).0, 200);
+        let v = d
+            .ask("GET", "/api/projects/bakery", &header(who.as_ref()), "")
+            .1;
+        for item in ["question Q-1", "ruling Q-1"] {
+            let how = &v["came_in"][item];
+            assert_eq!(how["by"], "page", "{v}");
+            let mac = if joined { json!("Laptop") } else { Value::Null };
+            assert_eq!(how["mac_name"], mac);
+        }
+    }
+}
+
 #[test]
 fn a_message_is_free_and_no_approval_and_an_answer_that_stands_is_a_decision() {
     let d = Desk::new(true);

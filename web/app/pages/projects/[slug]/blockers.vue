@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { plainText } from '~/utils/markdown'
-import { safeUrl } from '~/utils/project'
+import { safeUrl, whoText } from '~/utils/project'
 import { blockers, chaseText, isAgentConflict, staleByTarget } from '~/utils/projectView'
 import type { ProjectQuestion } from '~/utils/types'
 
@@ -19,6 +19,8 @@ const holds = (q: ProjectQuestion) => q.keys.filter(k => openKeys.value.has(k)).
 const areasOf = (q: ProjectQuestion) => [...new Set(q.keys.map(k => v.value?.requirements.find(r => r.key === k)?.area).filter(Boolean) as string[])]
 const b = computed(() => v.value ? blockers(v.value.questions, developerName.value, holds) : null)
 const stale = computed(() => v.value ? staleByTarget(v.value.check) : [])
+/** Questions that left the lists because an agent recorded an answer, not because you gave one here. */
+const broughtIn = computed(() => v.value?.questions.filter(q => v.value!.came_in?.[`question ${q.ref}`]?.by === 'agent') ?? [])
 const held = computed(() => v.value?.areas.filter(a => a.hold_reason) ?? [])
 /** How many distinct questions the open-but-settled places lean on. */
 const settledOn = computed(() => new Set(v.value?.check.open_but_settled.map(o => o.question) ?? []).size)
@@ -138,6 +140,20 @@ const more = (o: string) => { const s = new Set(expanded.value); s.add(o); expan
           </table>
           <p v-if="!b.mine.length" class="faint empty">Nothing waits on you.</p>
         </div>
+      </section>
+
+      <section v-if="broughtIn.length" class="panel" data-test="brought-in">
+        <header class="ph">
+          <h2>Answers an agent brought in <span class="faint n">{{ broughtIn.length }}</span></h2>
+          <span class="faint small">Not answered here. Who decided is what the agent wrote: read the source, and tell the agent if one is wrong.</span>
+        </header>
+        <ul class="stale">
+          <li v-for="q in broughtIn" :key="q.ref" :data-question="q.ref">
+            <span class="mono qref">{{ q.ref }}</span> <InlineText :text="q.question" nolinks />
+            <span class="sub"><InlineText v-if="q.answer" :text="q.answer" nolinks /><i v-else class="faint">Marked as answered, without an answer</i></span>
+            <span class="sub"><span class="faint small">{{ [whoText(q.answered_by, v.came_in![`question ${q.ref}`]), q.answered_on].filter(Boolean).join(', ') }}</span> <BroughtIn :of="v.came_in![`question ${q.ref}`]" :url="q.url" /></span>
+          </li>
+        </ul>
       </section>
 
       <div class="cols">
