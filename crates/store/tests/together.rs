@@ -1,20 +1,29 @@
 //! Several programs write to one store at the same time, as agents do all day. Each waits
 //! its turn: none is told that the store is locked without having waited.
 
-use std::time::Instant;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use drafting_desk_store::project::Question;
 use drafting_desk_store::schema::BUSY;
 use drafting_desk_store::*;
 
+/// From here on nobody tries again. Only a store that is never free gets this far.
+const END: Duration = Duration::from_secs(120);
+
 /// One write. SQLite keeps no queue, so on a busy Mac one of eight that write without a pause can
 /// wait for all of [`BUSY`] and still not get its turn. Then it tries again, because that says
 /// how fast the disk is. One that is told so sooner has not waited, and that is the mistake.
 fn in_turn<T>(mut write: impl FnMut() -> Result<T>) -> Result<T> {
+    static BEGAN: OnceLock<Instant> = OnceLock::new();
+    let began = BEGAN.get_or_init(Instant::now);
     loop {
         let start = Instant::now();
         match write() {
-            Err(e) if start.elapsed() >= BUSY && e.to_string().contains("database is locked") => {}
+            Err(e)
+                if began.elapsed() < END
+                    && start.elapsed() >= BUSY
+                    && e.to_string().contains("database is locked") => {}
             done => return done,
         }
     }
