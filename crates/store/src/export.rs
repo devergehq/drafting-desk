@@ -243,10 +243,15 @@ pub(crate) fn put(
     let slug = place.name;
     at(Step::Ready);
     let desk = place.open()?;
-    // Anything but a folder in the package's place stays. Only a link may be replaced, and only by
-    // who follows links.
+    // Anything but a folder in the package's place stays. Only a link that leads somewhere may be
+    // replaced, and only by who follows links.
     if !(place.follow_links && desk.has_link(slug)?) {
         desk.has_folder(slug)?;
+    } else if !desk.has(slug) {
+        return Err(StoreError::Invalid(format!(
+            "`{}` is a link that leads nowhere, so nothing was written",
+            place.parent().join(slug).display()
+        )));
     }
     at(Step::Opened);
     let staging = format!(".{slug}.staging-{}", std::process::id());
