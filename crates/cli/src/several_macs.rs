@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use drafting_desk_store::caller::{mac_file, this_mac, Caller};
 use drafting_desk_store::util::safe_mode;
 
-use crate::{Fail, EX_CONFIG};
+use crate::{place, Fail, EX_CONFIG};
 
 /// How a program ends that was stopped with SIGTERM, as a shell would say it.
 pub const ENDED: u8 = 128 + 15;
@@ -52,8 +52,8 @@ impl Millryte {
             Err(e) => return Err(unclear(e.to_string())),
         };
         if said.as_ref().is_some_and(|c| !c.here) {
-            let folder = std::env::current_dir().and_then(|f| f.canonicalize());
-            let folder = folder.map_err(|e| unclear(format!("its folder: {e}")))?;
+            let folder = place::of_folder(Path::new("."))
+                .map_err(|e| unclear(format!("its folder: {e}")))?;
             CALL_FOLDER.get_or_init(|| folder);
         }
         let file = if safe_mode() { None } else { mac_file() };
@@ -84,10 +84,15 @@ impl Millryte {
     }
 }
 
+/// The folder of this call, if it comes from another Mac. [`Millryte::find`] has found it out.
+pub fn call_folder() -> Option<&'static Path> {
+    CALL_FOLDER.get().map(PathBuf::as_path)
+}
+
 /// Refuse a path that a call from another Mac names outside its own folder. Millryte sends
 /// contents and names paths in that folder only, so this is a second look at the same rule.
 pub fn may_touch(path: &Path) -> Result<(), String> {
-    let Some(folder) = CALL_FOLDER.get() else {
+    let Some(folder) = call_folder() else {
         return Ok(());
     };
     let at = path

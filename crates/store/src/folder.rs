@@ -77,6 +77,10 @@ impl Folder {
         Ok(self.kind(name)?.is_some())
     }
 
+    pub(crate) fn has_link(&self, name: &str) -> Result<bool> {
+        Ok(self.kind(name)? == Some(FileType::Symlink))
+    }
+
     /// Whether there is a folder of this name. Anything else of this name is refused.
     pub(crate) fn has_folder(&self, name: &str) -> Result<bool> {
         let at = || self.path.join(name).display().to_string();

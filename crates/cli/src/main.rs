@@ -14,6 +14,7 @@
 
 mod lock;
 mod mcp;
+mod place;
 mod several_macs;
 mod starter;
 mod store_path;

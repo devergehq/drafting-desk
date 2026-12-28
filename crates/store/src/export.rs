@@ -200,7 +200,9 @@ fn export_while(
     })?;
     at(Step::Ready);
     let desk = desk_of(repo, options.follow_links)?;
-    if !options.follow_links {
+    // Anything but a folder in the package's place stays. Only a link may be replaced, and only by
+    // who follows links.
+    if !(options.follow_links && desk.has_link(slug)?) {
         desk.has_folder(slug)?;
     }
     at(Step::Opened);

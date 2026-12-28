@@ -15,6 +15,7 @@ use drafting_desk_store::folder::Folder;
 use drafting_desk_store::MAX_FIGURE_BYTES;
 
 use super::caller::Caller;
+use crate::place::place;
 
 /// The bytes of a figure.
 pub(super) fn figure(path: &str, caller: &Caller) -> Result<Vec<u8>, String> {
@@ -89,26 +90,6 @@ fn open(real: &Path, caller: &Caller) -> std::io::Result<Option<File>> {
         .open(real)?;
     let is = place(&file)?;
     Ok(allowed(&is, caller).then_some(file))
-}
-
-/// Where an open file is, by the system's own account.
-#[cfg(target_os = "macos")]
-fn place(file: &File) -> std::io::Result<PathBuf> {
-    use std::os::fd::AsRawFd;
-    use std::os::unix::ffi::OsStringExt;
-    let mut to = vec![0u8; libc::PATH_MAX as usize];
-    // SAFETY: F_GETPATH writes at most PATH_MAX bytes, with a zero at the end.
-    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, to.as_mut_ptr()) } == -1 {
-        return Err(std::io::Error::last_os_error());
-    }
-    to.truncate(to.iter().position(|b| *b == 0).unwrap_or(to.len()));
-    Ok(std::ffi::OsString::from_vec(to).into())
-}
-
-#[cfg(not(target_os = "macos"))]
-fn place(file: &File) -> std::io::Result<PathBuf> {
-    use std::os::fd::AsRawFd;
-    std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))
 }
 
 /// The folder that the session works in, if it opens no more than itself. In `/`, in the home

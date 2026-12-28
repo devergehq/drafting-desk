@@ -1172,3 +1172,23 @@ fn an_export_that_cannot_be_written_leaves_the_one_before() {
     assert!(verify(&dir).unwrap().ok);
     assert_eq!(fs::read_dir(desk).unwrap().count(), 1);
 }
+
+#[test]
+fn a_plain_file_in_the_packages_place_is_refused_and_stays() {
+    let (s, slug) = filled_store();
+    let pkg = s.package(&slug).unwrap();
+    for follow_links in [false, true] {
+        let repo = tempfile::tempdir().unwrap();
+        let desk = repo.path().join("docs/desk");
+        fs::create_dir_all(&desk).unwrap();
+        fs::write(desk.join(&slug), "mine").unwrap();
+        let options = ExportOptions {
+            follow_links,
+            ..Default::default()
+        };
+        let no = export_with(&pkg, repo.path(), options).unwrap_err();
+        assert!(no.to_string().contains("is not a folder"), "{no}");
+        assert_eq!(fs::read_to_string(desk.join(&slug)).unwrap(), "mine");
+        assert_eq!(fs::read_dir(&desk).unwrap().count(), 1);
+    }
+}
