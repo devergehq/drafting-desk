@@ -493,10 +493,10 @@ Only as commands: rules, rulings, requirements from a spec, answers to a project
   answer says that too. The same change with another reason is a new question.
 - **A message counts as read only if all of it is in the answer.** Those that don't fit stay unread
   and are counted. `again` gives the ones that were marked last: read times are to the second, so
-  two looks within one second come back together. While `inbox --wait` listens, the tool takes none.
-- **Files.** A figure is a real PNG in the session's working folder, a temporary folder, or the home
-  folder without `~/Library` and without anything below a folder whose name begins with a dot. Links
-  are followed first. An export goes to `docs/desk/<session>/` of a git repository, through no link.
+  two looks within one second come back together. Older ones stay in `drafting_read`. While `inbox --wait` listens, the tool takes none.
+- **Files.** A figure is a real PNG in the session's working folder, a temporary folder (the
+  system's, or the one that `TMPDIR` or `CLAUDE_CODE_TMPDIR` names), or the home folder without `~/Library` and without anything below a folder whose name begins with a dot. Links
+  are followed first, and the opened file is asked where it is. An export goes to `docs/desk/<session>/` of a git repository, through no link.
   If it finds what looks like a key, the tool offers no way around.
 
 ## The API

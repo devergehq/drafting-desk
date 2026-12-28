@@ -83,11 +83,11 @@ fn done(name: &str, given: &Value, caller: &Caller, db: &Option<PathBuf>) -> Don
         Some(n) if n < 0 => return refuse("`from` must be 0 or more"),
         n => n.unwrap_or(0) as usize,
     };
-    Ok(fitting(&answer.to_string(), start))
+    Ok(fitting(name, &answer.to_string(), start))
 }
 
 /// The answer, or as much of it as fits, with where the rest begins.
-fn fitting(answer: &str, start: usize) -> String {
+fn fitting(name: &str, answer: &str, start: usize) -> String {
     let length = answer.chars().count();
     if start == 0 && length <= MOST {
         return answer.to_string();
@@ -96,7 +96,11 @@ fn fitting(answer: &str, start: usize) -> String {
     let end = (start + MOST).min(length);
     let part: String = answer.chars().skip(start).take(MOST).collect();
     let rest = if end < length {
-        format!("Read on with `from`: {end}.")
+        match name {
+            "drafting_read" => format!("Read on with `from`: {end}."),
+            "drafting_find" => "Name words in `text` to find fewer.".to_string(),
+            _ => "The rest is cut off. drafting_read has it.".to_string(),
+        }
     } else {
         "This is the end.".to_string()
     };
@@ -445,7 +449,11 @@ fn inbox(store: &mut Store, given: &Value) -> Done<Value> {
         answer["note"] = json!(
             "`drafting-desk inbox --wait` listens on this session and gets the messages, so none was taken."
         );
-    } else if taken.left > 0 && !flag(given, "again") {
+    } else if flag(given, "again") {
+        answer["note"] = json!(
+            "This is what the last look gave. Older messages are in drafting_read, part `messages`."
+        );
+    } else if taken.left > 0 {
         answer["note"] = json!("Call drafting_inbox once more for the ones that are left.");
     }
     if closed {

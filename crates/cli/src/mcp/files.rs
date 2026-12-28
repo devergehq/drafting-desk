@@ -1,9 +1,11 @@
 //! Which files the tools read and write, and no others.
 //!
-//! Read: one PNG for each figure, from the folder that the session works in, a temporary folder,
-//! or the home folder without what is hidden there. Written: `docs/desk/<session>/` in a git
+//! Read: one PNG for each figure, from the folder that the session works in, a temporary folder
+//! (the system's, or the one that `TMPDIR` or `CLAUDE_CODE_TMPDIR` names), or the home folder
+//! without what is hidden there. Written: `docs/desk/<session>/` in a git
 //! repository.
 
+use std::fs::File;
 use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
@@ -19,21 +21,19 @@ pub(super) fn figure(path: &str, caller: &Caller) -> Result<Vec<u8>, String> {
         return Err(format!("`{path}` is not a full path"));
     }
     let cannot = |e: std::io::Error| format!("cannot read `{path}`: {e}");
-    // Links are followed first: what counts is where the file really is.
-    let real = given.canonicalize().map_err(cannot)?;
-    if !allowed(&real, caller) {
-        return Err(format!(
+    let nowhere = || {
+        format!(
             "`{path}` is in no folder that figures are read from. Put it in your working folder, a \
              temporary folder or the home folder, but not in ~/Library or below a folder whose \
              name begins with a dot"
-        ));
+        )
+    };
+    // Links are followed first: what counts is where the file really is.
+    let real = given.canonicalize().map_err(cannot)?;
+    if !allowed(&real, caller) {
+        return Err(nowhere());
     }
-    // No link any more, should one have taken its place, and no waiting for a pipe.
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(&real)
-        .map_err(cannot)?;
+    let file = open(&real, caller).map_err(cannot)?.ok_or_else(nowhere)?;
     if !file.metadata().map_err(cannot)?.is_file() {
         return Err(format!("`{path}` is not a plain file"));
     }
@@ -49,6 +49,38 @@ pub(super) fn figure(path: &str, caller: &Caller) -> Result<Vec<u8>, String> {
         return Err(format!("`{path}` is not a PNG"));
     }
     Ok(bytes)
+}
+
+/// The file, if it is in an allowed folder. A folder on the way to it can have been exchanged
+/// for a link since the path was looked at, so the opened file itself is asked where it is.
+fn open(real: &Path, caller: &Caller) -> std::io::Result<Option<File>> {
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        // No link in the last place, and no waiting for a pipe.
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(real)?;
+    let is = place(&file)?;
+    Ok(allowed(&is, caller).then_some(file))
+}
+
+/// Where an open file is, by the system's own account.
+#[cfg(target_os = "macos")]
+fn place(file: &File) -> std::io::Result<PathBuf> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::OsStringExt;
+    let mut to = vec![0u8; libc::PATH_MAX as usize];
+    // SAFETY: F_GETPATH writes at most PATH_MAX bytes, with a zero at the end.
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, to.as_mut_ptr()) } == -1 {
+        return Err(std::io::Error::last_os_error());
+    }
+    to.truncate(to.iter().position(|b| *b == 0).unwrap_or(to.len()));
+    Ok(std::ffi::OsString::from_vec(to).into())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn place(file: &File) -> std::io::Result<PathBuf> {
+    use std::os::fd::AsRawFd;
+    std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))
 }
 
 fn allowed(file: &Path, caller: &Caller) -> bool {
@@ -160,4 +192,37 @@ pub(super) fn package(path: &str) -> Result<PathBuf, String> {
         ));
     }
     Ok(real)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As when a folder is exchanged for a link after its path was found to be allowed.
+    #[test]
+    fn a_folder_exchanged_for_a_link_opens_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().canonicalize().unwrap();
+        for folder in ["work/d", ".secret"] {
+            std::fs::create_dir_all(home.join(folder)).unwrap();
+            std::fs::write(home.join(folder).join("x.png"), folder).unwrap();
+        }
+        let caller = Caller {
+            project: None,
+            workspace: None,
+            session: None,
+            agent: None,
+            folder: home.join("work"),
+            home: Some(home.clone()),
+            temporary: vec![],
+        };
+        let path = home.join("work/d/x.png");
+        assert!(allowed(&path, &caller));
+        assert!(open(&path, &caller).unwrap().is_some());
+
+        std::fs::rename(home.join("work/d"), home.join("work/was")).unwrap();
+        std::os::unix::fs::symlink(home.join(".secret"), home.join("work/d")).unwrap();
+        assert!(allowed(&path, &caller), "by its name alone it still is");
+        assert!(open(&path, &caller).unwrap().is_none());
+    }
 }

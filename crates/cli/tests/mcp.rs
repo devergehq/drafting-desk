@@ -1467,6 +1467,46 @@ fn a_figure_is_read_from_the_allowed_places_only() {
     }
 }
 
+#[test]
+fn many_projects_are_counted_and_no_answer_names_an_argument_that_is_not_there() {
+    let home = Home::new();
+    for n in 0..53 {
+        let title = format!("Orders {n} {}", "x".repeat(150));
+        store(&home)
+            .create_project(&format!("p-{n}"), &title, "", "")
+            .unwrap();
+    }
+    let all = done(&home, "drafting_find", json!({}));
+    assert_eq!(all["projects"].as_array().unwrap().len(), 50);
+    assert_eq!(
+        all["projects_not_shown"],
+        "3 more projects. Name some words in `text`."
+    );
+    let one = done(&home, "drafting_find", json!({ "text": "orders 7 " }));
+    assert!(one["projects_not_shown"].is_null(), "{one}");
+
+    // Longer than one answer.
+    let long: Vec<_> = (0..1600)
+        .map(|n| json!({ "text": format!("It {n}"), "kind": "criterion", "origin": "agent" }))
+        .collect();
+    let given = json!({ "session": home.slug, "requirements": long });
+    let (said, failed) = call_by(session(&home), "drafting_add", given);
+    assert!(!failed && said.starts_with("Characters 0 to"), "{said}");
+    let head = said.lines().next().unwrap();
+    assert!(
+        head.ends_with("The rest is cut off. drafting_read has it."),
+        "{head}"
+    );
+}
+
+#[test]
+fn again_says_where_older_messages_are() {
+    let home = Home::new();
+    let again = json!({ "session": home.slug, "again": true });
+    let note = done(&home, "drafting_inbox", again)["note"].to_string();
+    assert!(note.contains("drafting_read"), "{note}");
+}
+
 /// The folder for temporary files comes from the session's environment. No value of it opens the
 /// home folder, or more.
 #[test]

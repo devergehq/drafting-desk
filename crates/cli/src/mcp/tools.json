@@ -649,7 +649,7 @@
     },
     "again": {
      "type": "boolean",
-     "description": "The last ones once more, if they did not reach you"
+     "description": "What your last look gave, once more, if it did not reach you. Older ones: drafting_read, part `messages`"
     }
    },
    "required": [

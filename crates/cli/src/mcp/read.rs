@@ -85,7 +85,7 @@ pub(super) fn find(store: &Store, given: &Value) -> Done<Value> {
             "gaps": s.coverage.gaps, "unread_messages": store.unread(&x.slug)?,
         })));
     }
-    let projects: Vec<Value> = store
+    let mut projects: Vec<Value> = store
         .list_projects()?
         .into_iter()
         .filter(|p| match &project {
@@ -94,7 +94,14 @@ pub(super) fn find(store: &Store, given: &Value) -> Done<Value> {
         })
         .map(lean)
         .collect();
+    let more_projects = projects.len().saturating_sub(SESSIONS);
+    projects.truncate(SESSIONS);
     let mut answer = json!({ "sessions": sessions, "projects": projects });
+    if more_projects > 0 {
+        answer["projects_not_shown"] = json!(format!(
+            "{more_projects} more projects. Name some words in `text`."
+        ));
+    }
     if more > 0 {
         answer["not_shown"] = json!(format!("{more} older ones. Name some words in `text`."));
     }

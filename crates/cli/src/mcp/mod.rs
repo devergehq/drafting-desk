@@ -20,7 +20,7 @@ use std::path::PathBuf;
 
 use serde_json::{json, Value};
 
-/// Shown to every session that connects, so it is short: under 1,350 characters.
+/// Shown to every session that connects, so it is short: under 1,280 characters.
 const INTRODUCTION: &str = include_str!("introduction.txt");
 
 /// The tools as a session is shown them, and as [`check`] holds a call to them.
