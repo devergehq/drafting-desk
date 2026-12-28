@@ -1,7 +1,8 @@
 //! Handing the developer's messages to the agent, each once, and once more on request.
 //!
 //! Which messages are unread and that they are read now is one transaction: two readers at the
-//! same moment never get the same message. Only what is handed out is marked.
+//! same moment never get the same message. Only what is handed out is marked, and for a command
+//! only once its output is written ([`Store::hand_out`]).
 
 use rusqlite::{params, OptionalExtension};
 
@@ -36,12 +37,35 @@ impl Store {
     /// [`Store::inbox`], reading at a given time. For tests.
     #[doc(hidden)]
     pub fn inbox_at(&mut self, slug: &str, secs: i64) -> Result<Vec<Message>> {
+        self.hand_out_at(slug, secs, |_, new| Ok(new.to_vec()))
+    }
+
+    /// Hand the unread messages to `give`, oldest first, and mark them read once it has given them
+    /// on. If it fails, they stay unread. The store is held meanwhile, so that no other look gives
+    /// them too: `give` must not wait long. Without an unread message it gets none, and nothing is held.
+    pub fn hand_out<T>(
+        &mut self,
+        slug: &str,
+        give: impl FnOnce(&Store, &[Message]) -> Result<T>,
+    ) -> Result<T> {
+        self.hand_out_at(slug, now_secs(), give)
+    }
+
+    fn hand_out_at<T>(
+        &mut self,
+        slug: &str,
+        secs: i64,
+        give: impl FnOnce(&Store, &[Message]) -> Result<T>,
+    ) -> Result<T> {
         // A waiting command looks more than once a second, and must not take the write lock for it.
         if self.unread(slug)? == 0 {
-            return Ok(vec![]);
+            return give(self, &[]);
         }
         let mut all = |_: &Message, _: &Desk| true;
-        self.whole(|s| Ok(s.take(slug, secs, &mut all)?.messages))
+        self.whole(|s| {
+            let new = s.take(slug, secs, &mut all)?.messages;
+            give(s, &new)
+        })
     }
 
     /// [`Store::inbox`] for an agent's tool. Nothing is taken while something listens. `fits` is

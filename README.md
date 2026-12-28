@@ -158,7 +158,8 @@ you ── drafting-desk serve ── dashboard: Board, Conversation, Workbook �
   `drafting-desk inbox`. It then changes the desk through the CLI and answers with
   `drafting-desk say`.
 - **Keep `drafting-desk inbox --session <slug> --wait` running in the background** (Claude
-  Code's `run_in_background`). It exits when you write something, which wakes the agent.
+  Code's `run_in_background`). It exits when you write something, which wakes the agent. It
+  also exits, and leaves your messages unread, when the agent that started it has ended.
   While it waits, the top bar shows the agent as listening; without it, the strip says
   **Not listening** and what you send waits in its queue.
 - **Optionally, use your own words** (all have fallbacks): `section set <key> --summary "…"`
