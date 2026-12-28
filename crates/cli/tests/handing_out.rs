@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::Instant;
 
@@ -360,10 +360,11 @@ fn a_lost_answer_counts_as_given_again_only_once_it_is_written() {
         .map(|_| write(&h, &"Bread ".repeat(20_000)))
         .collect();
     assert_eq!(laptop_looks(&h, 1, &[]), all);
+    // What is read, and the call that it is noted with.
     let marks = || -> Vec<(i64, String)> {
         let c = h.raw();
         let mut q = c
-            .prepare("SELECT message_id, call FROM reads_by_call ORDER BY message_id")
+            .prepare("SELECT message_id, call FROM message_reads JOIN reads_by_call USING (message_id) ORDER BY message_id")
             .unwrap();
         let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         rows.map(|r| r.unwrap()).collect()
@@ -387,6 +388,55 @@ fn a_lost_answer_counts_as_given_again_only_once_it_is_written() {
 
     assert_eq!(laptop_looks(&h, 3, &[1, 2]), all);
     assert!(laptop_looks(&h, 4, &[]).is_empty(), "and only once");
+}
+
+/// SIGTERM comes in the middle of the answer, because nobody listens on the other Mac any more. That
+/// says nothing about the reader here: one that is only slow gets all of it, and without one the
+/// command ends by itself, before the alarm that would end it, and everything is still owed.
+#[test]
+fn a_command_that_is_told_to_end_while_it_writes_still_goes_by_its_reader() {
+    for reads_on in [true, false] {
+        let h = Home::new();
+        joined(&h);
+        let all: Vec<i64> = (0..4)
+            .map(|_| write(&h, &"Bread ".repeat(20_000)))
+            .collect();
+        // macOS makes a pipe larger when a write finds it full. This one has grown already, so a
+        // write that does not wait for its reader is stuck.
+        let (mut out, mut writes) = std::io::pipe().unwrap();
+        writes.write_all(&[0; 65536]).unwrap();
+        out.read_exact(&mut [0; 65536]).unwrap();
+        let mut command = inbox(&h);
+        command
+            .arg("--wait")
+            .env("MILLRYTE_CALLER", from_the_laptop(1, &[]))
+            .stdout(writes)
+            .stderr(Stdio::piped());
+        let mut c = spawn(&mut command);
+        // It holds the writing end too.
+        drop(command);
+        let mut said = vec![0; 1];
+        out.read_exact(&mut said).unwrap();
+        // The pipe is full by then, and the command waits for its reader.
+        std::thread::sleep(SEC / 2);
+        unsafe { libc::kill(c.id() as i32, libc::SIGTERM) };
+        std::thread::sleep(SEC / 2);
+        if reads_on {
+            out.read_to_end(&mut said).unwrap();
+            assert_eq!(ended(&mut c, 5 * SEC).code(), Some(0));
+            let v: Value = serde_json::from_slice(&said).unwrap();
+            assert_eq!(v["messages"].as_array().unwrap().len(), all.len());
+            assert!(laptop_looks(&h, 2, &[]).is_empty(), "marked once");
+        } else {
+            // With a code of its own, and not ended by a signal.
+            assert_eq!(ended(&mut c, 5 * SEC).code(), Some(1));
+            let mut why = String::new();
+            let mut err = c.stderr.take().unwrap();
+            err.read_to_string(&mut why).unwrap();
+            assert!(why.contains("nobody reads it"), "{why}");
+            assert_eq!(laptop_looks(&h, 2, &[1]), all);
+        }
+    }
 }
 
 /// It waits for the store while its agent is killed. Then it gets the store, and a message is there.
