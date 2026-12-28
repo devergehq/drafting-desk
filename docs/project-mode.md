@@ -26,6 +26,9 @@ came in, which no text can change. It does so in the same write, with or without
 - `ruling add` needs `--url`, a link to where it was decided. Without one, the agent asks the user with
   `question add`, and their answer on the page records the ruling. An answer brought in with `question set`
   needs none, but then says so.
+- A question that the user answered on the page keeps the words and keys that they read. `question set
+  --question` and `--key` are refused for it, also after its state was changed, and say to add a question
+  with a new ref. This holds until an agent brings in another answer, which then is marked as the agent's.
 - `project show` has it as `came_in`, beside the records. `project check` lists what agents brought in
   as `brought_in`, and does not count it as a problem.
 - The export has a column for it only if an agent brought in a ruling (`04-rulings.md`) or an answer

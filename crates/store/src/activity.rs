@@ -245,8 +245,9 @@ impl Store {
         let (line, line_section, line_ref, line_at) = presence.unwrap_or((None, None, None, None));
         // Timestamps share one fixed format, so they compare as strings.
         let fresh = format_utc(now - LISTENING_STALE_SECS);
-        let heard = self.listeners(sid, &fresh)?;
-        let listening_at = self.last_heard(sid)?;
+        // At one moment, or one that begins between the two would listen without a name.
+        let (heard, listening_at) =
+            self.at_once(|s| Ok((s.listeners(sid, &fresh)?, s.last_heard(sid)?)))?;
         let listening = listening_at.as_deref().is_some_and(|t| t >= fresh.as_str());
         let mut listeners: Vec<Writer> = Vec::new();
         for (w, _) in heard {

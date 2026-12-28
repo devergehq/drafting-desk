@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use drafting_desk_store::came_in::By;
 use drafting_desk_store::*;
 use rusqlite::Connection;
 use serde_json::json;
@@ -100,7 +101,8 @@ impl Desk {
     }
 }
 
-const NEW_TABLES: [&str; 6] = [
+const NEW_TABLES: [&str; 7] = [
+    "came_in",
     "macs",
     "old_rows_mac",
     "agents",
@@ -308,6 +310,34 @@ fn of_two_that_ask_at_once_only_one_gets_a_message() {
     });
 }
 
+/// The page asks while listeners come and go: it never says "listening" and names nobody.
+#[test]
+fn whoever_is_shown_as_listening_has_a_name() {
+    let d = Desk::new();
+    let over = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|t| {
+        t.spawn(|| {
+            let mut a = d.by(&laptop('a', ""));
+            while !over.load(std::sync::atomic::Ordering::SeqCst) {
+                a.heard_listening(&d.slug).unwrap();
+                a.stop_listening().unwrap();
+            }
+        });
+        let s = d.open();
+        let start = std::time::Instant::now();
+        let mut seen = [0, 0];
+        let mut unnamed = 0;
+        while start.elapsed().as_secs() < 3 {
+            let a = s.desk(&d.slug).unwrap().activity;
+            seen[a.listening as usize] += 1;
+            unnamed += (a.listening == a.listeners.is_empty()) as u32;
+        }
+        over.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(unnamed, 0, "of {seen:?}");
+        assert!(seen[0] > 0 && seen[1] > 0, "both were seen: {seen:?}");
+    });
+}
+
 #[test]
 fn listening_is_shown_for_each_that_listens_and_ends_with_it() {
     let d = Desk::new();
@@ -354,29 +384,25 @@ fn an_export_names_no_mac_and_no_session() {
     assert!(read > 2);
 }
 
+/// From a store that 0.24.0 really made, with an answer from its page and rulings in it.
 #[test]
-fn a_version_17_store_keeps_every_row_and_a_copy_and_can_go_back() {
-    let d = Desk::new();
-    let db = d.dir.path().join("desk.db");
-    let mut s = d.open();
-    d.requirement(&mut s, "Bread at seven");
-    d.write(&mut s, "Good");
-    s.inbox(&d.slug).unwrap();
-    s.heard_listening(&d.slug).unwrap();
-    drop(s);
-    let drop_all: String = [
-        "listeners",
-        "reads_by_call",
-        "written",
-        "agents",
-        "old_rows_mac",
-        "macs",
-    ]
-    .map(|t| format!("DROP TABLE {t};"))
-    .concat();
-    d.raw()
-        .execute_batch(&format!("{drop_all} PRAGMA user_version = 17;"))
+fn a_store_of_0_24_0_keeps_every_row_and_a_copy_and_can_go_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("desk.db");
+    let raw = || Connection::open(&db).unwrap();
+    raw()
+        .execute_batch(include_str!("fixtures/store-0.24.0.sql"))
         .unwrap();
+    let has = |c: &Connection, table: &str| {
+        c.prepare("SELECT 1 FROM sqlite_master WHERE name = ?1")
+            .unwrap()
+            .exists([table])
+            .unwrap()
+    };
+    assert_eq!(schema::version(&raw()).unwrap(), 17);
+    for t in NEW_TABLES {
+        assert!(!has(&raw(), t), "{t} is new");
+    }
     let rows = |c: &Connection| -> Vec<String> {
         let names: Vec<String> = c
             .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
@@ -400,15 +426,32 @@ fn a_version_17_store_keeps_every_row_and_a_copy_and_can_go_back() {
         }
         all
     };
-    let before = rows(&d.raw());
-    assert!(before.len() > 4);
-    drop(d.open());
+    let before = rows(&raw());
+    assert_eq!(before.len(), 15);
+    let s = Store::open(&db).unwrap();
     assert_eq!(
         schema::version_at(&db).unwrap(),
         Some(schema::SCHEMA_VERSION)
     );
-    assert_eq!(rows(&d.raw()), before);
-    let copies: Vec<_> = std::fs::read_dir(d.dir.path())
+    assert_eq!(rows(&raw()), before);
+    for t in NEW_TABLES {
+        let n: i64 = raw()
+            .query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 0, "{t} is made, and empty");
+    }
+    let came_in = s.project_view("trams").unwrap().came_in;
+    let items: Vec<_> = came_in.keys().map(String::as_str).collect();
+    let expected = ["Q-1", "RUL-1", "RUL-2"].map(|r| format!("ruling {r}"));
+    let expected = [
+        vec!["question Q-1".into(), "question Q-2".into()],
+        expected.into(),
+    ]
+    .concat();
+    assert_eq!(items, expected);
+    assert!(came_in.values().all(|c| c.by == By::NotRecorded));
+
+    let copies: Vec<_> = std::fs::read_dir(dir.path())
         .unwrap()
         .map(|f| f.unwrap().path())
         .filter(|p| p.to_string_lossy().contains(".version-17-"))
@@ -416,6 +459,9 @@ fn a_version_17_store_keeps_every_row_and_a_copy_and_can_go_back() {
     assert_eq!(copies.len(), 1);
     let copy = Connection::open(&copies[0]).unwrap();
     assert_eq!((schema::version(&copy).unwrap(), rows(&copy)), (17, before));
+    for t in NEW_TABLES {
+        assert!(!has(&copy, t), "{t} is not in the copy");
+    }
 }
 
 #[test]

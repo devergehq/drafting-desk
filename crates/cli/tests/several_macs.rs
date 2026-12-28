@@ -5,13 +5,15 @@
 
 mod common;
 
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::Instant;
 
 use common::*;
-use drafting_desk_store::schema::version_at;
+use drafting_desk_store::schema::{version_at, SCHEMA_VERSION};
 use drafting_desk_store::{DeveloperMessage, Store};
 use serde_json::{json, Value};
 
@@ -588,6 +590,87 @@ fn a_message_reaches_a_waiting_agent_once_and_again_only_if_it_was_lost() {
     assert_eq!((ids(&v).len(), &v["timed_out"]), (0, &json!(true)));
 }
 
+/// The records move to another Mac while it waits. It must not take what is written here afterwards.
+#[test]
+fn a_command_that_waits_ends_when_the_records_have_moved() {
+    // By hand, and under the lock of Millryte's launcher: two ways to wait.
+    for locked in [false, true] {
+        let h = Home::new();
+        has_the_records(&h, TOWER, "Tower");
+        let session = format!("--session={}", h.slug);
+        let mut c = h.desk();
+        c.args(["inbox", &session, "--wait"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        std::fs::create_dir_all(h.path("millryte")).unwrap();
+        let journal = json!({"format": 1, "state": "none", "owner": "app", "swaps": 4,
+            "stores": [{"tool": "drafting-desk", "from": 9, "to": 10}]});
+        std::fs::write(h.path("millryte/journal.json"), journal.to_string()).unwrap();
+        let lock = std::fs::File::create(h.path("millryte/lock")).unwrap();
+        if locked {
+            let fd = lock.as_raw_fd();
+            assert_eq!(unsafe { libc::flock(fd, libc::LOCK_SH | libc::LOCK_NB) }, 0);
+            c.env("MILLRYTE_LOCK_FD", fd.to_string())
+                .env("MILLRYTE_HOME", h.path("millryte"))
+                .env("MILLRYTE_SWAPS", "4");
+            unsafe {
+                c.pre_exec(move || {
+                    libc::fcntl(fd, libc::F_SETFD, 0);
+                    Ok(())
+                });
+            }
+        }
+        let c = Waits(Some(spawn(&mut c)));
+        drop(lock);
+        assert!(soon(10 * SEC, || listeners(&h) == ["Tower"]));
+        let joined = json!({"format": 1, "role": "joined", "id": TOWER, "name": "Tower",
+            "records": {"id": LAPTOP, "name": "Laptop"}, "macs": []});
+        mac_json(&h, &joined.to_string());
+        // Longer than two looks.
+        std::thread::sleep(2 * SEC);
+        write(&h, "Good");
+        refused(&c.output(), 78, "The records are on Laptop");
+        assert_eq!(Store::open(&h.db).unwrap().unread(&h.slug).unwrap(), 1);
+    }
+}
+
+/// An upgrade lands before the lost messages are given out. An end with 0 would tell Millryte that
+/// they were, and they would never come again.
+#[test]
+fn a_look_that_meets_an_upgrade_still_owes_what_was_lost() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    let m = write(&h, "Good");
+    let session = format!("--session={}", h.slug);
+    let look = |number: u32, wait: &[&str]| {
+        let mut who = caller(number);
+        who["lost"] = json!([format!("{:032x}", 1)]);
+        let args = [&["inbox", &session][..], wait].concat();
+        let mut c = Call::new(&h, &who, &[], &args).command;
+        Waits(Some(spawn(c.stdout(Stdio::piped()).stderr(Stdio::piped()))))
+    };
+    assert_eq!(ids(&laptop(&h, 1, &[], &["inbox", &session])), [m]);
+    for (number, wait) in [(2, &["--wait"][..]), (3, &[])] {
+        let upgrade = h.raw();
+        upgrade.execute_batch("BEGIN IMMEDIATE").unwrap();
+        upgrade
+            .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
+        // It has opened the store as it was, and waits to write.
+        let mut c = look(number, wait);
+        std::thread::sleep(2 * SEC);
+        assert!(c.try_wait().unwrap().is_none(), "it ended too early");
+        upgrade.execute_batch("COMMIT").unwrap();
+        let o = c.output();
+        assert_eq!(o.status.code(), Some(75), "{o:?}");
+        assert!(o.stdout.is_empty());
+        let back = h.raw();
+        back.pragma_update(None, "user_version", SCHEMA_VERSION)
+            .unwrap();
+    }
+    assert_eq!(ids(&said(&look(4, &[]).output())), [m]);
+}
+
 #[test]
 fn an_agent_is_told_that_a_message_is_no_approval() {
     let h = Home::new();
@@ -1058,6 +1141,40 @@ fn again_after_a_lost_look_gives_the_lost_messages_and_not_older_ones() {
     assert_eq!(ids(&look(2, &[], false)), [two]);
     let v = look(3, &[2], true);
     assert_eq!((ids(&v), &v["unread_left"]), (vec![two], &json!(0)));
+}
+
+/// The lost number came with a look at another session, and that one arrived: this session's
+/// message is still owed, and `again` must not pass the one before it for the last.
+#[test]
+fn again_knows_what_a_look_at_another_session_took_back() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    let title = ["session", "new", "--title", "Stops", "--source-text", "x"];
+    let new = h.desk().args(title).output().unwrap();
+    let new: Value = serde_json::from_slice(&new.stdout).unwrap();
+    let other = new["slug"].as_str().unwrap().to_string();
+    let look = |number: u32, lost: &[u32], session: &str, again: bool| {
+        let mut who = caller(number);
+        who["lost"] = lost.iter().map(|n| format!("{n:032x}")).collect();
+        let what = json!({"session": session, "again": again});
+        from_the_laptop(&h, &who, "drafting_inbox", what).unwrap()
+    };
+    let one = write(&h, "One");
+    assert_eq!(ids(&look(1, &[], &h.slug, false)), [one]);
+    // Two looks within one second come back together.
+    std::thread::sleep(SEC + SEC / 10);
+    let two = write(&h, "Two");
+    assert_eq!(ids(&look(2, &[], &h.slug, false)), [two]);
+    assert!(ids(&look(3, &[2], &other, false)).is_empty());
+    let v = look(4, &[], &h.slug, true);
+    assert_eq!((ids(&v), &v["unread_left"]), (vec![two], &json!(0)));
+    // Given out: now it is the last look, and what comes after it does not change that.
+    write(&h, "Three");
+    let v = look(5, &[], &h.slug, true);
+    assert_eq!((ids(&v), &v["unread_left"]), (vec![two], &json!(1)));
+    // Its first call is over, also if that number should come once more.
+    let v = look(6, &[2], &h.slug, true);
+    assert_eq!((ids(&v), &v["unread_left"]), (vec![two], &json!(1)));
 }
 
 /// The lost answer had no message of this session: `again` still gives the last look.

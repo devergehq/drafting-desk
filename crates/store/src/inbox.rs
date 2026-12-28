@@ -48,20 +48,21 @@ impl Store {
     }
 
     /// Take back what this caller's lost answers had marked, as each look does first. Whether a
-    /// message of this session is unread again by it: a lost answer can also be one that marked
-    /// nothing, or messages of another session.
+    /// message of this session was taken back and not given out since, by this call or by any
+    /// before it: a look at another session takes back the messages of this one too.
     pub fn take_back_lost(&mut self, slug: &str) -> Result<bool> {
-        if !self.has_lost() {
-            return Ok(false);
+        if self.has_lost() {
+            self.whole(|s| s.take_back())?;
+            self.nothing_lost_now();
         }
-        // Counted inside the write, so what the user writes meanwhile is not taken for a lost one.
-        let back = self.whole(|s| {
-            let before = s.unread(slug)?;
-            s.take_back()?;
-            Ok(s.unread(slug)? > before)
-        })?;
-        self.nothing_lost_now();
-        Ok(back)
+        let sid = session_id(&self.conn, slug)?;
+        Ok(self.conn.ask(
+            "SELECT EXISTS (SELECT 1 FROM messages m JOIN reads_by_call c ON c.message_id = m.id
+             WHERE m.session_id = ?1
+               AND NOT EXISTS (SELECT 1 FROM message_reads r WHERE r.message_id = m.id))",
+            [sid],
+            |r| r.get(0),
+        )?)
     }
 
     /// Whether this caller has lost answers that were not taken back yet.
@@ -173,6 +174,9 @@ impl Store {
                 "INSERT INTO message_reads (message_id, read_at) VALUES (?1, ?2)",
                 params![m.id, at],
             )?;
+            // Whoever had it before, from now on only this look counts.
+            self.conn
+                .execute("DELETE FROM reads_by_call WHERE message_id = ?1", [m.id])?;
             if let Some(w) = &self.working {
                 if let Some(call) = &w.call {
                     self.conn.execute(

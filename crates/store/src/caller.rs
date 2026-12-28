@@ -426,7 +426,8 @@ impl Store {
     }
 
     /// Give out again what these calls read and never delivered. Only what the same Mac's calls
-    /// marked, and only while that mark stands.
+    /// marked, and only while that mark stands. The call stays noted with the message until it is
+    /// handed out again: that is how a later look knows that it is owed ([`Store::take_back_lost`]).
     pub(crate) fn take_back(&self) -> Result<()> {
         let Some(w) = &self.working else {
             return Ok(());
@@ -434,10 +435,6 @@ impl Store {
         for call in &w.lost {
             self.conn.execute(
                 "DELETE FROM message_reads WHERE message_id IN (SELECT message_id FROM reads_by_call WHERE mac = ?1 AND call = ?2)",
-                params![w.mac, call],
-            )?;
-            self.conn.execute(
-                "DELETE FROM reads_by_call WHERE mac = ?1 AND call = ?2",
                 params![w.mac, call],
             )?;
         }

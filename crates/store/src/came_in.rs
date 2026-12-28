@@ -8,10 +8,11 @@
 
 use std::collections::BTreeMap;
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension as _};
 use serde::Serialize;
 
 use crate::project::{Question, Ruling};
+use crate::util::Ask as _;
 use crate::{Result, Store, StoreError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -113,6 +114,21 @@ impl Store {
             ],
         )?;
         Ok(())
+    }
+
+    /// Whether the answer that stands now is the one that the user gave on the page.
+    pub(crate) fn answered_on_the_page(&self, project: &str, q: &Question) -> Result<bool> {
+        let by: Option<String> = self
+            .conn
+            .ask(
+                "SELECT c.by FROM came_in c JOIN questions q ON q.id = c.item
+                 JOIN projects p ON p.id = q.project_id
+                 WHERE c.kind = 'question' AND p.slug = ?1 AND q.ref = ?2 ORDER BY c.id DESC LIMIT 1",
+                params![project, q.reference],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(is_answered(q) && by.as_deref() == Some("page"))
     }
 
     /// How each ruling and each answer of a project came in, by `ruling <ref>` and `question <ref>`.

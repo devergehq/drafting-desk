@@ -159,6 +159,69 @@ fn an_answer_on_the_page_is_the_users_until_an_agent_changes_it() {
     assert_eq!(d.how("question Q1"), Some(By::Agent));
 }
 
+/// What the user answered is what they read. Another wording is another question.
+#[test]
+fn a_question_that_the_user_answered_keeps_its_words_and_keys() {
+    let words = || QuestionUpdate {
+        question: Some("May everything go?".into()),
+        ..Default::default()
+    };
+    let keys = || QuestionUpdate {
+        keys: Some(vec!["K9".into()]),
+        ..Default::default()
+    };
+    let with_an_answer = || QuestionUpdate {
+        answer: Some("No".into()),
+        ..words()
+    };
+    let mut d = desk();
+    d.asks("Q1", "raised", None);
+    // Until it is answered, an agent may still put it better.
+    d.set("Q1", keys());
+    d.set(
+        "Q1",
+        QuestionUpdate {
+            keys: Some(vec![]),
+            ..Default::default()
+        },
+    );
+    d.user_answers("Q1");
+    // Opened again, it is still the user's answer that stands there.
+    for state in ["answered", "raised"] {
+        d.set(
+            "Q1",
+            QuestionUpdate {
+                state: Some(state.into()),
+                ..Default::default()
+            },
+        );
+        let was = d.s.project_view("trams").unwrap();
+        for u in [words(), keys(), with_an_answer()] {
+            let e = d.s.set_question("trams", "Q1", u).unwrap_err().to_string();
+            assert!(e.contains("question Q1 on the page"), "{e}");
+            assert!(e.contains("`question add` with a new ref"), "{e}");
+        }
+        let is = d.s.project_view("trams").unwrap();
+        let json = |v| serde_json::to_value(v).unwrap();
+        assert_eq!(json(&is.questions), json(&was.questions));
+        assert_eq!(d.how("question Q1"), Some(By::Page));
+    }
+    // The same words again change nothing, and are no reason to refuse the rest.
+    d.set(
+        "Q1",
+        QuestionUpdate {
+            question: Some("Which one?".into()),
+            keys: Some(vec![]),
+            owner: Some("Somebody".into()),
+            ..Default::default()
+        },
+    );
+    // An answer that an agent brought in was never the user's word for these words.
+    d.asks("Q2", "answered", Some("The second"));
+    d.set("Q2", words());
+    assert_eq!(d.how("question Q2"), Some(By::Agent));
+}
+
 #[test]
 fn a_question_that_an_agent_adds_as_answered_is_marked_too() {
     let mut d = desk();

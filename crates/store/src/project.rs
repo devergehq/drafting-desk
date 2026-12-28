@@ -1245,14 +1245,27 @@ impl Store {
     }
 
     /// An agent changes a question. An answer that it gives or changes is marked as brought in by
-    /// an agent.
+    /// an agent. While the answer is the one that the user gave on the page, the question stays as
+    /// they read it: its words and its keys, which [`Store::answer_question`] compares too.
     pub fn set_question(
         &mut self,
         project: &str,
         reference: &str,
         u: QuestionUpdate,
     ) -> Result<Question> {
-        self.change_question(project, reference, u, By::Agent)
+        self.whole(|s| {
+            let was = s.question(project, reference)?;
+            let reworded = u.question.as_ref().is_some_and(|q| *q != was.question)
+                || u.keys.as_ref().is_some_and(|k| keys_text(k) != keys_text(&was.keys));
+            if reworded && s.answered_on_the_page(project, &was)? {
+                return Err(StoreError::Invalid(format!(
+                    "the user answered question {} on the page, so its words and keys stay as they read them. \
+                     Nothing was changed. Ask the new wording as a question of its own: `question add` with a new ref",
+                    was.reference
+                )));
+            }
+            s.change_question(project, reference, u, By::Agent)
+        })
     }
 
     fn change_question(

@@ -602,6 +602,7 @@ BEGIN SELECT RAISE(ABORT, 'who wrote something is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS written_no_delete BEFORE DELETE ON written
 BEGIN SELECT RAISE(ABORT, 'who wrote something is append-only'); END;
 -- Which call from another Mac marked a message as read, so that a lost answer can be given again.
+-- A message that is here and unread was taken back, and nobody has it.
 CREATE TABLE IF NOT EXISTS reads_by_call (
     message_id INTEGER PRIMARY KEY REFERENCES messages(id),
     mac        TEXT NOT NULL,
