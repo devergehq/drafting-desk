@@ -499,7 +499,7 @@ Only as commands: rules, rulings, requirements from a spec, answers to a project
 - **Files.** A figure is a real PNG in the session's working folder, a temporary folder (the
   system's, or the one that `TMPDIR` or `CLAUDE_CODE_TMPDIR` names), or the home folder without `~/Library` and without anything below a folder whose name begins with a dot. Links
   are followed first, and the opened file is asked where it is. An export goes to `docs/desk/<session>/` of a git repository, through no link.
-  `crates/store/src/folder.rs` holds the folders open: all writing, exchanging and deleting is done in the folder that was opened, whatever is at its path by then. The command `export` follows a link that is there when it starts, and writes in the same way.
+  `crates/store/src/folder.rs` holds the folders open: all writing, exchanging and deleting is done in the folder that was opened, whatever is at its path by then. The commands `export` and `project export` follow a link that is there when they start, and write in the same way.
   If it finds what looks like a key, the tool offers no way around.
 
 ## The API

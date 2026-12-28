@@ -15,6 +15,8 @@ use crate::begin;
 use crate::came_in::{self, BroughtIn, By, CameIn, Kind};
 use crate::changes::{asks_here, Edited};
 use crate::error::{Result, StoreError};
+use crate::export::{put, Place, Step};
+use crate::folder::Folder;
 use crate::model::*;
 use crate::util::{hash_fields, now};
 use crate::Store;
@@ -2302,6 +2304,17 @@ impl Store {
         repo: &Path,
         accept_findings: Option<&str>,
     ) -> Result<ProjectExport> {
+        self.export_project_while(slug, repo, accept_findings, |_| {})
+    }
+
+    /// The same, and a test can do something in between.
+    pub(crate) fn export_project_while(
+        &self,
+        slug: &str,
+        repo: &Path,
+        accept_findings: Option<&str>,
+        at: impl FnMut(Step),
+    ) -> Result<ProjectExport> {
         let v = self.project_view(slug)?;
         let mut packages = Vec::new();
         for s in self.area_slugs(slug)? {
@@ -2324,20 +2337,15 @@ impl Store {
         let (files, accepted) = crate::export::checked(accept_findings, &record, |accepted| {
             solution_files(&v, &packages, accepted)
         })?;
-        let dir = repo.join("docs").join("solution").join(&v.project.slug);
-        let staging = repo
-            .join("docs")
-            .join("solution")
-            .join(format!(".{}.staging", v.project.slug));
-        if staging.exists() {
-            std::fs::remove_dir_all(&staging)?;
-        }
-        std::fs::create_dir_all(staging.join("areas"))?;
-        crate::export::write_all(&files, &staging)?;
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
-        std::fs::rename(&staging, &dir)?;
+        std::fs::create_dir_all(repo)?;
+        let place = Place {
+            repo: &Folder::open(repo)?,
+            within: "solution",
+            name: &v.project.slug,
+            // As with the command for a session's package.
+            follow_links: true,
+        };
+        let dir = put(&place, &files, at)?;
         Ok(ProjectExport {
             dir,
             files: files.len(),

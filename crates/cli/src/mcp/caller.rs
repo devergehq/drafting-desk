@@ -29,7 +29,8 @@ pub(super) fn find(elsewhere: bool) -> Result<Caller, String> {
             .map(PathBuf::from)
             .ok_or(std::io::Error::from(std::io::ErrorKind::NotFound)),
         // Not opened: macOS could ask the user whether this program may, only to learn a path.
-        false => std::env::current_dir().and_then(|f| f.canonicalize()),
+        // The system's own answer has no link in it. Its path is not followed a second time.
+        false => std::env::current_dir(),
     };
     let folder = folder.map_err(|e| {
         format!(
