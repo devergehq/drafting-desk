@@ -884,6 +884,7 @@ fn verify_names_what_changed_in_a_project_export() {
 fn verify_names_a_link_in_a_project_export() {
     let repo = tempfile::tempdir().unwrap();
     let dir = project_export(repo.path());
+    fs::create_dir(dir.join("areas")).unwrap();
     std::os::unix::fs::symlink("nowhere", dir.join("areas/away")).unwrap();
     let v = verify(&dir).unwrap();
     assert_eq!((v.ok, v.links), (false, vec!["areas/away".to_string()]));
@@ -1171,6 +1172,32 @@ fn an_export_that_cannot_be_written_leaves_the_one_before() {
     assert!(failed.is_err());
     assert!(verify(&dir).unwrap().ok);
     assert_eq!(fs::read_dir(desk).unwrap().count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_that_leads_nowhere_in_the_packages_place_is_refused_and_stays() {
+    let (mut s, slug) = filled_store();
+    s.create_project("trams", "Trams", "", "").unwrap();
+    let pkg = s.package(&slug).unwrap();
+    for at in [format!("docs/desk/{slug}"), "docs/solution/trams".into()] {
+        let repo = tempfile::tempdir().unwrap();
+        let link = repo.path().join(&at);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink("nowhere", &link).unwrap();
+        let no = if at.ends_with("trams") {
+            s.export_project("trams", repo.path(), None).unwrap_err()
+        } else {
+            let options = ExportOptions {
+                follow_links: true,
+                ..Default::default()
+            };
+            export_with(&pkg, repo.path(), options).unwrap_err()
+        };
+        assert!(no.to_string().contains("leads nowhere"), "{no}");
+        assert_eq!(fs::read_link(&link).unwrap(), Path::new("nowhere"));
+        assert_eq!(fs::read_dir(link.parent().unwrap()).unwrap().count(), 1);
+    }
 }
 
 #[test]
