@@ -7,7 +7,8 @@ use std::path::PathBuf;
 /// ([`crate::several_macs::Millryte::who`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Caller {
-    /// It works on another Mac. No path that it names is one of its own.
+    /// It works on another Mac. The only files of its own here are in `folder`, where Millryte put
+    /// them.
     pub elsewhere: bool,
     /// The folder it works in, with no link left in it.
     pub folder: PathBuf,

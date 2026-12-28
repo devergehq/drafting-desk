@@ -3,8 +3,8 @@
 //! Read: one PNG for each figure, from the folder that the session works in, a temporary folder
 //! (the system's, or the one that `TMPDIR` or `CLAUDE_CODE_TMPDIR` names), or the home folder
 //! without what is hidden there. Written: `docs/desk/<session>/` in a git
-//! repository. For a call from another Mac: only what lies in the folder of that call, and no
-//! repository.
+//! repository. For a call from another Mac both are in the folder of that call, and nowhere else.
+//! Millryte brings the files there and back, and looks for the repository on the other Mac.
 
 use std::fs::File;
 use std::io::Read;
@@ -45,8 +45,8 @@ fn figure_while(path: &str, caller: &Caller, mut at: impl FnMut(Step)) -> Result
     };
     let nowhere = || match caller.elsewhere {
         true => format!(
-            "`{path}` is a path on the Mac you work on, and the records are on another one. Add it \
-             with the command `drafting-desk figure add --png`, which sends the file"
+            "`{path}` is a path on the Mac you work on, and the records are on another one. Only a \
+             picture that was sent with the call can be read there"
         ),
         false => nowhere(),
     };
@@ -110,21 +110,27 @@ fn place(file: &File) -> std::io::Result<PathBuf> {
     std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))
 }
 
+/// The folder that the session works in, if it opens no more than itself. In `/`, in the home
+/// folder or above it, it would open all of that.
+fn own_folder(caller: &Caller) -> Option<&Path> {
+    let home = caller.home.as_deref()?;
+    let folder = caller.folder.as_path();
+    (!home.starts_with(folder)).then_some(folder)
+}
+
 fn allowed(file: &Path, caller: &Caller) -> bool {
     // Without it there is no telling what is hidden there.
     let Some(home) = caller.home.as_deref() else {
         return false;
     };
-    // A session that works in `/` or above the home folder would open all of it.
-    let above_home = |folder: &Path| home.starts_with(folder);
-    let everything = |folder: &Path| folder.parent().is_none();
-    let folder = &caller.folder;
-    if file.starts_with(folder) && !above_home(folder) && !everything(folder) {
+    if own_folder(caller).is_some_and(|folder| file.starts_with(folder)) {
         return true;
     }
     if caller.elsewhere {
         return false;
     }
+    let above_home = |folder: &Path| home.starts_with(folder);
+    let everything = |folder: &Path| folder.parent().is_none();
     let in_home = file.strip_prefix(home).ok();
     let temporary = caller.temporary.iter().any(|t| {
         // A home folder inside a temporary one keeps its own rule.
@@ -169,21 +175,39 @@ fn is_png(bytes: &[u8]) -> bool {
     false
 }
 
-/// The repository to export into. Refused if `docs/desk/<session>` would land outside it.
-pub(super) fn repository(path: &str, session: &str) -> Result<PathBuf, String> {
+/// The folder to export into: a repository, or for a call from another Mac the folder of that
+/// call. Refused if `docs/desk/<session>` would land outside it.
+pub(super) fn repository(path: &str, session: &str, caller: &Caller) -> Result<PathBuf, String> {
     let given = Path::new(path);
     if !given.is_absolute() {
         return Err(format!("`{path}` is not a full path"));
     }
-    let repo = given
-        .canonicalize()
-        .map_err(|e| format!("cannot find `{path}`: {e}"))?;
-    // A folder, or a file in a worktree.
-    if !repo.join(".git").exists() {
-        return Err(format!(
-            "`{path}` is not the root of a git repository, and a package is written nowhere else"
-        ));
-    }
+    let real = given.canonicalize();
+    let repo = if caller.elsewhere {
+        let folder = own_folder(caller).ok_or(
+            "this call from another Mac has no folder of its own on the Mac with the records, so \
+             no package can be written for it",
+        )?;
+        // Not said apart: what there is on this Mac is nothing for a session on another one.
+        real.ok()
+            .filter(|real| real.starts_with(folder))
+            .ok_or_else(|| {
+                format!(
+                    "`{path}` is outside the folder of this call. For a session on another Mac, a \
+                     package is written nowhere else"
+                )
+            })?
+    } else {
+        let repo = real.map_err(|e| format!("cannot find `{path}`: {e}"))?;
+        // A folder, or a file in a worktree.
+        if !repo.join(".git").exists() {
+            return Err(format!(
+                "`{path}` is not the root of a git repository, and a package is written nowhere \
+                 else"
+            ));
+        }
+        repo
+    };
     let mut at = repo.clone();
     for name in ["docs", "desk", session] {
         at.push(name);

@@ -18,10 +18,10 @@ const MOST: usize = 48_000;
 /// How much of that the messages of one look at the inbox may take.
 const MESSAGES: usize = MOST - 1_000;
 
-/// Both what it reads and what it writes is a folder on the Mac that the agent works on.
-const NO_EXPORT: &str = "drafting_export works with a repository on the Mac that has the records, \
-    and you work on another one. Use the command `drafting-desk export`, which sends the files to \
-    you. Nothing was done.";
+/// The package is on the Mac that the agent works on, and checking it needs no store.
+const NO_VERIFY: &str = "`verify` would look for the package on the Mac that has the records, and \
+    you work on another one. Use the command `drafting-desk verify` with the package's folder: it \
+    runs on your Mac. Nothing was done.";
 
 /// Why a call was not done.
 pub(super) enum Not {
@@ -48,8 +48,8 @@ pub(super) fn call(name: &str, given: &Value, db: &Option<PathBuf>) -> Result<St
     // Before the store is opened: a call from nowhere leaves nothing behind.
     let millryte = Millryte::find().map_err(Fail::words)?;
     let caller = caller::find(millryte.on_another_mac())?;
-    if caller.elsewhere && name == "drafting_export" {
-        return Err(NO_EXPORT.into());
+    if caller.elsewhere && name == "drafting_export" && text(&given, "verify").is_some() {
+        return Err(NO_VERIFY.into());
     }
     done(name, &given, &caller, &millryte, db).map_err(|not| match not {
         Not::Refused(why) => nothing_recorded(why),
@@ -95,7 +95,7 @@ fn done(
         "drafting_say" => say(&mut store, given)?,
         // Never cut: what is in the answer counts as read.
         "drafting_inbox" => return Ok(inbox(&mut store, given)?.to_string()),
-        "drafting_export" => export(&mut store, given)?,
+        "drafting_export" => export(&mut store, given, caller)?,
         _ => unreachable!("`check::fitting` knows every tool"),
     };
     let start = match given["from"].as_i64() {
@@ -544,13 +544,13 @@ fn message(m: &Message, desk: &Desk) -> Value {
 
 // -- the package -------------------------------------------------------------------
 
-fn export(store: &mut Store, given: &Value) -> Done<Value> {
+fn export(store: &mut Store, given: &Value, caller: &Caller) -> Done<Value> {
     let (Some(session), Some(repo)) = (text(given, "session"), text(given, "repo")) else {
         return refuse("give `session` and `repo`, or `verify` alone");
     };
     store.ensure_open(&session)?;
     let pkg = store.package(&session)?;
-    let repo = files::repository(&repo, &pkg.session.slug).map_err(Not::Refused)?;
+    let repo = files::repository(&repo, &pkg.session.slug, caller).map_err(Not::Refused)?;
     let report = export_with(&pkg, &repo, ExportOptions::default())?;
     store.mark_exported(&session)?;
     let open: Vec<String> = store
