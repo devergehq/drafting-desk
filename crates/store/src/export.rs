@@ -158,6 +158,14 @@ pub(crate) enum Step {
     Swapped,
 }
 
+/// A repository to export into.
+pub(crate) enum Repo<'a> {
+    /// By its path. Links are followed, and it is made if it is not there.
+    Named(&'a Path),
+    /// Opened by the caller. No link in it is followed.
+    Opened(&'a Folder),
+}
+
 /// Where a package or a project export goes: `docs/<within>/<name>` of the repository.
 pub(crate) struct Place<'a> {
     pub repo: &'a Folder,
@@ -860,7 +868,7 @@ mod tests {
             at: impl FnMut(Step),
         ) -> Result<PathBuf> {
             if self == Way::Project {
-                let done = store.export_project_while("trams", repo, None, at);
+                let done = store.export_project_while("trams", Repo::Named(repo), None, at);
                 return done.map(|done| done.dir);
             }
             let options = ExportOptions {

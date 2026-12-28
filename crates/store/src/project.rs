@@ -15,7 +15,7 @@ use crate::begin;
 use crate::came_in::{self, BroughtIn, By, CameIn, Kind};
 use crate::changes::{asks_here, Edited};
 use crate::error::{Result, StoreError};
-use crate::export::{put, Place, Step};
+use crate::export::{put, Place, Repo, Step};
 use crate::folder::Folder;
 use crate::model::*;
 use crate::util::{hash_fields, now};
@@ -2304,14 +2304,24 @@ impl Store {
         repo: &Path,
         accept_findings: Option<&str>,
     ) -> Result<ProjectExport> {
-        self.export_project_while(slug, repo, accept_findings, |_| {})
+        self.export_project_while(slug, Repo::Named(repo), accept_findings, |_| {})
+    }
+
+    /// The same, into a folder that the caller has opened and looked at. No link in it is followed.
+    pub fn export_project_into(
+        &self,
+        slug: &str,
+        repo: &Folder,
+        accept_findings: Option<&str>,
+    ) -> Result<ProjectExport> {
+        self.export_project_while(slug, Repo::Opened(repo), accept_findings, |_| {})
     }
 
     /// The same, and a test can do something in between.
     pub(crate) fn export_project_while(
         &self,
         slug: &str,
-        repo: &Path,
+        repo: Repo<'_>,
         accept_findings: Option<&str>,
         at: impl FnMut(Step),
     ) -> Result<ProjectExport> {
@@ -2337,13 +2347,21 @@ impl Store {
         let (files, accepted) = crate::export::checked(accept_findings, &record, |accepted| {
             solution_files(&v, &packages, accepted)
         })?;
-        std::fs::create_dir_all(repo)?;
+        let named;
+        let (repo, follow_links) = match repo {
+            // As with the command for a session's package.
+            Repo::Named(path) => {
+                std::fs::create_dir_all(path)?;
+                named = Folder::open(path)?;
+                (&named, true)
+            }
+            Repo::Opened(repo) => (repo, false),
+        };
         let place = Place {
-            repo: &Folder::open(repo)?,
+            repo,
             within: "solution",
             name: &v.project.slug,
-            // As with the command for a session's package.
-            follow_links: true,
+            follow_links,
         };
         let dir = put(&place, &files, at)?;
         Ok(ProjectExport {

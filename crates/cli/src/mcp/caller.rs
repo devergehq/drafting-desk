@@ -3,7 +3,8 @@
 
 use std::path::PathBuf;
 
-use crate::several_macs::call_folder;
+use crate::export_to::FromAnotherMac;
+use crate::several_macs::{call_folder, home};
 
 /// What a tool has to know of the session that calls, beside who it is
 /// ([`crate::several_macs::Millryte::who`]).
@@ -17,6 +18,15 @@ pub(super) struct Caller {
     pub home: Option<PathBuf>,
     /// Where it may keep temporary files, with no link left in them.
     pub temporary: Vec<PathBuf>,
+}
+
+impl Caller {
+    pub fn sent_call(&self) -> Option<FromAnotherMac> {
+        self.elsewhere.then(|| FromAnotherMac {
+            folder: self.folder.clone(),
+            home: self.home.clone(),
+        })
+    }
 }
 
 fn named(name: &str) -> Option<String> {
@@ -49,7 +59,7 @@ pub(super) fn find(elsewhere: bool) -> Result<Caller, String> {
     Ok(Caller {
         elsewhere,
         folder,
-        home: named("HOME").map(PathBuf::from).and_then(real),
+        home: home(),
         temporary: temporary.into_iter().flatten().filter_map(real).collect(),
     })
 }

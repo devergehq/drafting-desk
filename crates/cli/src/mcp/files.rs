@@ -1,20 +1,19 @@
-//! Which files the tools read and write, and no others.
+//! Which files the tools read, and no others. Where they write is in `export_to.rs`.
 //!
-//! Read: one PNG for each figure, from the folder that the session works in, a temporary folder
+//! One PNG for each figure, from the folder that the session works in, a temporary folder
 //! (the system's, or the one that `TMPDIR` or `CLAUDE_CODE_TMPDIR` names), or the home folder
-//! without what is hidden there. Written: `docs/desk/<session>/` in a git
-//! repository. For a call from another Mac both are in the folder of that call, and nowhere else.
-//! Millryte brings the files there and back, and looks for the repository on the other Mac.
+//! without what is hidden there. For a call from another Mac only from the folder of that call, where
+//! Millryte puts them.
 
 use std::fs::File;
 use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
 
-use drafting_desk_store::folder::Folder;
 use drafting_desk_store::MAX_FIGURE_BYTES;
 
 use super::caller::Caller;
+use crate::export_to::is_its_own;
 use crate::place::place;
 
 /// The bytes of a figure.
@@ -92,12 +91,10 @@ fn open(real: &Path, caller: &Caller) -> std::io::Result<Option<File>> {
     Ok(allowed(&is, caller).then_some(file))
 }
 
-/// The folder that the session works in, if it opens no more than itself. In `/`, in the home
-/// folder or above it, it would open all of that.
+/// The folder that the session works in, if it opens no more than itself.
 fn own_folder(caller: &Caller) -> Option<&Path> {
-    let home = caller.home.as_deref()?;
     let folder = caller.folder.as_path();
-    (!home.starts_with(folder)).then_some(folder)
+    is_its_own(folder, caller.home.as_deref()).then_some(folder)
 }
 
 fn allowed(file: &Path, caller: &Caller) -> bool {
@@ -157,58 +154,6 @@ fn is_png(bytes: &[u8]) -> bool {
     false
 }
 
-/// The folder to export into, opened: a repository, or for a call from another Mac the folder of
-/// that call. The store follows no link in it.
-pub(super) fn repository(path: &str, caller: &Caller) -> Result<Folder, String> {
-    repository_while(path, caller, || {})
-}
-
-/// The same, and a test can do something between the look at the path and the opening.
-fn repository_while(path: &str, caller: &Caller, at: impl FnOnce()) -> Result<Folder, String> {
-    let given = Path::new(path);
-    if !given.is_absolute() {
-        return Err(format!("`{path}` is not a full path"));
-    }
-    let real = given.canonicalize();
-    if !caller.elsewhere {
-        let no_repository = || {
-            format!(
-                "`{path}` is not the root of a git repository, and a package is written nowhere \
-                 else"
-            )
-        };
-        let real = real.map_err(|e| format!("cannot find `{path}`: {e}"))?;
-        at();
-        let repo = Folder::open_itself(&real).map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotADirectory => no_repository(),
-            _ => format!("cannot open `{path}`: {e}"),
-        })?;
-        // A folder, or a file in a worktree.
-        return match repo.has(".git") {
-            true => Ok(repo),
-            false => Err(no_repository()),
-        };
-    }
-    let own = own_folder(caller).ok_or(
-        "this call from another Mac has no folder of its own on the Mac with the records, so no \
-         package can be written for it",
-    )?;
-    // Not said apart: what there is on this Mac is nothing for a session on another one.
-    let outside = || {
-        format!(
-            "`{path}` is outside the folder of this call. For a session on another Mac, a package \
-             is written nowhere else"
-        )
-    };
-    let real = real.ok().filter(|real| real.starts_with(own));
-    let real = real.ok_or_else(outside)?;
-    at();
-    let folder = Folder::open_itself(&real).map_err(|_| outside())?;
-    // A folder on the way can have been exchanged, so the opened one is asked where it is.
-    let is = place(folder.file()).map_err(|_| outside())?;
-    is.starts_with(own).then_some(folder).ok_or_else(outside)
-}
-
 /// A package to check: a folder right inside a `docs/desk/`.
 pub(super) fn package(path: &str) -> Result<PathBuf, String> {
     let given = Path::new(path);
@@ -259,30 +204,6 @@ mod tests {
         std::os::unix::fs::symlink(home.join(".secret"), home.join("work/d")).unwrap();
         assert!(allowed(&path, &caller), "by its name alone it still is");
         assert!(open(&path, &caller).unwrap().is_none());
-    }
-
-    #[test]
-    fn a_folder_exchanged_for_a_link_is_not_exported_into() {
-        for exchanged in ["call/a", "call/a/repo"] {
-            let dir = tempfile::tempdir().unwrap();
-            let home = dir.path().canonicalize().unwrap();
-            std::fs::create_dir_all(home.join("call/a/repo")).unwrap();
-            std::fs::create_dir_all(home.join("away/repo")).unwrap();
-            let caller = Caller {
-                elsewhere: true,
-                folder: home.join("call"),
-                home: Some(home.clone()),
-                temporary: vec![],
-            };
-            let path = home.join("call/a/repo").display().to_string();
-            assert!(repository(&path, &caller).is_ok());
-            let got = repository_while(&path, &caller, || {
-                std::fs::rename(home.join(exchanged), home.join("was")).unwrap();
-                std::os::unix::fs::symlink(home.join("away"), home.join(exchanged)).unwrap();
-            });
-            let no = got.err().expect(exchanged);
-            assert!(no.contains("outside the folder of this call"), "{no}");
-        }
     }
 
     fn png(of: u8, bytes: usize) -> Vec<u8> {

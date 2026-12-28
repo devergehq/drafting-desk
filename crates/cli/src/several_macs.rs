@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use drafting_desk_store::caller::{mac_file, this_mac, Caller};
 use drafting_desk_store::util::safe_mode;
 
+use crate::export_to::FromAnotherMac;
 use crate::{place, Fail, EX_CONFIG};
 
 /// How a program ends that was stopped with SIGTERM, as a shell would say it.
@@ -89,7 +90,21 @@ pub fn call_folder() -> Option<&'static Path> {
     CALL_FOLDER.get().map(PathBuf::as_path)
 }
 
-/// Refuse a path that a call from another Mac names outside its own folder. Millryte sends
+/// The user's home folder, with no link left in it.
+pub fn home() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var("HOME").ok()?);
+    home.is_absolute().then(|| home.canonicalize().ok())?
+}
+
+/// The call that this command does, if it comes from another Mac.
+pub fn from_another_mac() -> Option<FromAnotherMac> {
+    call_folder().map(|folder| FromAnotherMac {
+        folder: folder.into(),
+        home: home(),
+    })
+}
+
+/// Refuse a path to read that a call from another Mac names outside its own folder. Millryte sends
 /// contents and names paths in that folder only, so this is a second look at the same rule.
 pub fn may_touch(path: &Path) -> Result<(), String> {
     let Some(folder) = call_folder() else {
