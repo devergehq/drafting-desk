@@ -10,6 +10,7 @@ use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
 
+use drafting_desk_store::folder::Folder;
 use drafting_desk_store::MAX_FIGURE_BYTES;
 
 use super::caller::Caller;
@@ -139,38 +140,29 @@ fn is_png(bytes: &[u8]) -> bool {
     false
 }
 
-/// The repository to export into. Refused if `docs/desk/<session>` would land outside it.
-pub(super) fn repository(path: &str, session: &str) -> Result<PathBuf, String> {
+/// The repository to export into, opened. The writer looks for links below it, and refuses them.
+pub(super) fn repository(path: &str) -> Result<Folder, String> {
     let given = Path::new(path);
     if !given.is_absolute() {
         return Err(format!("`{path}` is not a full path"));
     }
-    let repo = given
+    let no_repository = || {
+        format!(
+            "`{path}` is not the root of a git repository, and a package is written nowhere else"
+        )
+    };
+    let real = given
         .canonicalize()
         .map_err(|e| format!("cannot find `{path}`: {e}"))?;
+    let repo = Folder::open_itself(&real).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotADirectory => no_repository(),
+        _ => format!("cannot open `{path}`: {e}"),
+    })?;
     // A folder, or a file in a worktree.
-    if !repo.join(".git").exists() {
-        return Err(format!(
-            "`{path}` is not the root of a git repository, and a package is written nowhere else"
-        ));
+    match repo.has(".git") {
+        true => Ok(repo),
+        false => Err(no_repository()),
     }
-    let mut at = repo.clone();
-    for name in ["docs", "desk", session] {
-        at.push(name);
-        match std::fs::symlink_metadata(&at) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
-            Err(e) => return Err(format!("cannot look at `{}`: {e}", at.display())),
-            Ok(m) if m.is_symlink() => {
-                return Err(format!(
-                    "`{}` is a link. A package is written only into the repository itself",
-                    at.display()
-                ))
-            }
-            Ok(m) if !m.is_dir() => return Err(format!("`{}` is not a folder", at.display())),
-            Ok(_) => {}
-        }
-    }
-    Ok(repo)
 }
 
 /// A package to check: a folder right inside a `docs/desk/`.

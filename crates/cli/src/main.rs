@@ -1934,6 +1934,7 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
             let options = ExportOptions {
                 with_source,
                 accept_findings,
+                follow_links: true,
             };
             let report = export_with(&pkg, &repo, options)?;
             store.mark_exported(&session)?;

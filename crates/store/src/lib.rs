@@ -26,6 +26,7 @@ pub mod desk;
 pub mod error;
 pub mod export;
 pub mod findings;
+pub mod folder;
 mod heard;
 mod inbox;
 pub mod linear;
