@@ -1,8 +1,24 @@
 //! Several programs write to one store at the same time, as agents do all day. Each waits
-//! its turn: none is told that the store is locked.
+//! its turn: none is told that the store is locked without having waited.
+
+use std::time::Instant;
 
 use drafting_desk_store::project::Question;
+use drafting_desk_store::schema::BUSY;
 use drafting_desk_store::*;
+
+/// One write. SQLite keeps no queue, so on a busy Mac one of eight that write without a pause can
+/// wait for all of [`BUSY`] and still not get its turn. Then it tries again, because that says
+/// how fast the disk is. One that is told so sooner has not waited, and that is the mistake.
+fn in_turn<T>(mut write: impl FnMut() -> Result<T>) -> Result<T> {
+    loop {
+        let start = Instant::now();
+        match write() {
+            Err(e) if start.elapsed() >= BUSY && e.to_string().contains("database is locked") => {}
+            done => return done,
+        }
+    }
+}
 
 fn all_at_once(what: &str, write: fn(&mut Store, &str, usize) -> Result<()>) {
     let dir = tempfile::tempdir().unwrap();
@@ -54,17 +70,19 @@ fn all_at_once(what: &str, write: fn(&mut Store, &str, usize) -> Result<()>) {
 #[test]
 fn messages() {
     all_at_once("say", |s, slug, _| {
-        s.agent_says(
-            slug,
-            AgentMessage {
-                section: "board".into(),
-                reference: None,
-                body: "Done".into(),
-                proposal: None,
-                label: None,
-            },
-        )
-        .map(drop)
+        in_turn(|| {
+            s.agent_says(
+                slug,
+                AgentMessage {
+                    section: "board".into(),
+                    reference: None,
+                    body: "Done".into(),
+                    proposal: None,
+                    label: None,
+                },
+            )
+            .map(drop)
+        })
     });
 }
 
@@ -72,17 +90,19 @@ fn messages() {
 #[test]
 fn requirements() {
     all_at_once("req add", |s, slug, n| {
-        s.add_requirement(
-            slug,
-            NewRequirement {
-                kind: RequirementKind::Criterion,
-                origin: Origin::Agent,
-                source_quote: None,
-                text: format!("Number {n}"),
-                spec: None,
-            },
-        )
-        .map(drop)
+        in_turn(|| {
+            s.add_requirement(
+                slug,
+                NewRequirement {
+                    kind: RequirementKind::Criterion,
+                    origin: Origin::Agent,
+                    source_quote: None,
+                    text: format!("Number {n}"),
+                    spec: None,
+                },
+            )
+            .map(drop)
+        })
     });
 }
 
@@ -90,7 +110,7 @@ fn requirements() {
 fn answers() {
     all_at_once("answer", |s, _, n| {
         let reference = format!("AUTHORING-Q{n}");
-        let q = Question {
+        let question = || Question {
             reference: reference.clone(),
             question: "Which?".into(),
             owner: "someone".into(),
@@ -102,8 +122,10 @@ fn answers() {
             url: None,
             keys: vec![],
         };
-        s.add_question("sample", q)?;
-        s.answer_question("sample", &reference, "This one", "developer", None)
-            .map(drop)
+        in_turn(|| s.add_question("sample", question()))?;
+        in_turn(|| {
+            s.answer_question("sample", &reference, "This one", "developer", None)
+                .map(drop)
+        })
     });
 }
