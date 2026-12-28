@@ -6,6 +6,7 @@ import { sinceMarker } from '~/utils/focus'
 import { plainText, renderChat } from '~/utils/markdown'
 import { outcomeWord, suggestion, SUGGEST_CLOSE } from '~/utils/close'
 import type { Outcome } from '~/utils/types'
+import { fromText } from '~/utils/writer'
 
 // A thread: the agent's messages, the developer's, and proposals the developer can accept.
 // `since`: the newest id seen on the last visit; a line marks where the new ones start.
@@ -84,11 +85,13 @@ async function sendChange(id: number) {
             <button v-signs:not-now="m.id" class="btn quiet" :data-busy="s.busy.value || null" @click="s.reply(m.id, 'not_now')">Not now</button>
             <span v-if="drafts.has(keyOf(m.id))" class="tag open" data-test="unsent">Not sent</span>
           </div>
+          <SignOffWhy v-else-if="!m.answered && s.canWrite.value" />
           <form v-if="isOpen(m.id)" class="change" @submit.prevent="sendChange(m.id)">
             <input :value="drafts.get(keyOf(m.id))" placeholder="What should change?" aria-label="What should change?" @input="write(m.id, ($event.target as HTMLInputElement).value)">
             <button v-signs:change="m.id" class="btn" :disabled="!s.developer.value || !drafts.has(keyOf(m.id))" :data-busy="s.busy.value || null">Send</button>
           </form>
-          <p v-for="r in replies.get(m.id) ?? []" :key="r.id" class="verdict">You: {{ verdictLabel(r.verdict) }}<template v-if="r.body"> — {{ r.body }}</template></p>
+          <p v-for="r in replies.get(m.id) ?? []" :key="r.id" class="verdict">You: {{ verdictLabel(r.verdict) }}<template v-if="r.body"> — {{ r.body }}</template><template v-if="fromText(r)"> · {{ fromText(r) }}</template></p>
+          <WrittenBy :of="s.pkg.value?.writers?.[`M-${m.id}`]" />
         </div>
       </template>
       <template v-else-if="m.author === 'agent' && m.intent === SUGGEST_CLOSE">
@@ -102,7 +105,8 @@ async function sendChange(id: number) {
           <div v-if="stands(m) && s.signedIn.value" class="row">
             <button class="btn" :class="{ accept: m.option === 'shipped' }" data-test="suggest-review" @click="s.closing.value = { outcome: m.option as Outcome }">Review and close…</button>
           </div>
-          <p v-else-if="!stands(m)" class="faint small">No longer open: the session was closed or reopened since.</p>
+          <SignOffWhy v-else-if="stands(m)" />
+          <p v-else class="faint small">No longer open: the session was closed or reopened since.</p>
         </div>
       </template>
       <template v-else-if="m.author === 'agent'">
@@ -111,6 +115,7 @@ async function sendChange(id: number) {
           <span class="eyebrow agentc">Agent<template v-if="label(m)"> · <span class="label" :class="{ own: m.label }" data-test="message-label">{{ plainText(label(m)) }}</span></template><template v-if="showTie && tie(m)"> · {{ tie(m) }}</template> · {{ when(m.created_at) }}</span>
           <!-- eslint-disable-next-line vue/no-v-html -- sanitised in renderChat -->
           <div class="body md" data-test="message-body" v-html="renderChat(m.body)" />
+          <WrittenBy :of="s.pkg.value?.writers?.[`M-${m.id}`]" />
         </div>
       </template>
       <template v-else>
@@ -120,7 +125,7 @@ async function sendChange(id: number) {
             <template v-if="m.kind === 'choice'">Your answer · {{ s.desk.value ? pointLabel(m.ref, s.desk.value) : m.ref }}</template>
             <template v-else-if="m.intent === 'not_why'">You sent {{ m.ref }} back · that's not why</template>
             <template v-else>You<template v-if="showTie && tie(m)"> · {{ tie(m) }}</template></template>
-            · <span data-test="read-state">{{ s.desk.value ? readState(m, s.desk.value) : m.read ? 'read by the agent' : 'not read yet' }}</span>
+            · <span data-test="read-state">{{ s.desk.value ? readState(m, s.desk.value) : m.read ? 'read by the agent' : 'not read yet' }}</span><span v-if="fromText(m)" data-test="from-mac"> · {{ fromText(m) }}</span>
           </span>
           <p class="body" :class="{ chosen: m.kind === 'choice' }">{{ m.body }}</p>
         </div>

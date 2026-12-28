@@ -16,6 +16,7 @@ e2e = ["drafting-desk-server/e2e"]
 drafting-desk-store = { path = "../store" }
 drafting-desk-server = { path = "../server" }
 clap.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 libc.workspace = true
 

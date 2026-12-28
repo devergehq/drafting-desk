@@ -456,6 +456,12 @@ pub struct Message {
     /// decision's write-up back (the ref is the decision). Empty otherwise.
     pub intent: String,
     pub created_at: String,
+    /// The Mac whose page it was written on, when Macs are joined.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mac_name: Option<String>,
+    /// `false`: that Mac had no right to sign off, so this is no approval, whatever it says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approval: Option<bool>,
 }
 
 /// What the agent posts through the CLI.
@@ -1663,35 +1669,6 @@ impl Store {
         Ok(id)
     }
 
-    /// The developer's messages the agent has not read yet, oldest first. Reading marks
-    /// them read, which is how the dashboard knows the agent has seen them.
-    pub fn inbox(&mut self, slug: &str) -> Result<Vec<Message>> {
-        self.inbox_at(slug, now_secs())
-    }
-
-    /// [`Store::inbox`], reading at a given time. For tests.
-    #[doc(hidden)]
-    pub fn inbox_at(&mut self, slug: &str, secs: i64) -> Result<Vec<Message>> {
-        let unread: Vec<Message> = self
-            .desk(slug)?
-            .messages
-            .into_iter()
-            .filter(|m| m.author == Author::Developer && !m.read)
-            .collect();
-        if !unread.is_empty() {
-            let tx = begin(&mut self.conn)?;
-            let at = crate::util::format_utc(secs);
-            for m in &unread {
-                tx.execute(
-                    "INSERT INTO message_reads (message_id, read_at) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
-                    params![m.id, at],
-                )?;
-            }
-            tx.commit()?;
-        }
-        Ok(unread)
-    }
-
     /// Everything the dashboard shows around the package, worked out now.
     pub fn desk(&self, slug: &str) -> Result<Desk> {
         self.desk_at(slug, now_secs())
@@ -1703,13 +1680,21 @@ impl Store {
     pub fn desk_at(&self, slug: &str, now: i64) -> Result<Desk> {
         let mut desk = self.desk_of(&self.package(slug)?)?;
         desk.closes = self.session_events(slug)?;
-        desk.activity = self.activity_at(session_id(&self.conn, slug)?, &desk, now)?;
+        let sid = session_id(&self.conn, slug)?;
+        let from = self.page_messages(sid)?;
+        for m in &mut desk.messages {
+            if let Some((w, may)) = from.get(&m.id) {
+                m.mac_name = Some(w.mac_name.clone());
+                m.approval = (!may).then_some(false);
+            }
+        }
+        desk.activity = self.activity_at(sid, &desk, now)?;
         Ok(desk)
     }
 
     /// The desk of a package that is already loaded, for the lists. It leaves out what they do
     /// not show: `activity`, and `closes`, the times it was closed or reopened.
-    pub(crate) fn desk_of(&self, pkg: &Package) -> Result<Desk> {
+    pub fn desk_of(&self, pkg: &Package) -> Result<Desk> {
         let c = &self.conn;
         let sid = session_id(c, &pkg.session.slug)?;
 
@@ -1825,6 +1810,8 @@ impl Store {
                     label,
                     intent,
                     created_at,
+                    mac_name: None,
+                    approval: None,
                 });
             }
         }

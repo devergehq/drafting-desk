@@ -19,8 +19,10 @@ export interface SessionCtx extends ChangesCtx {
    * session is read-only until reopened, so every answer, confirm and message hides.
    */
   developer: Readonly<Ref<boolean>>
-  /** Signed in, whether or not the session is closed: for Close and Reopen. */
+  /** The same, whether or not the session is closed: for Close and Reopen. */
   signedIn: Readonly<Ref<boolean>>
+  /** Whether you can write to the agent here. That needs the sign-in, and no right to sign off. */
+  canWrite: Readonly<Ref<boolean>>
   /** How the session ended, while it is closed. */
   closed: Readonly<Ref<Closed | null>>
   /** The Close sheet: open, with the outcome it starts on. */
@@ -150,6 +152,7 @@ export function makeSession(slug: Ref<string>, nav: { openSection: (k: SectionKe
     desk,
     developer: computed(() => api.developer.value && !closed.value),
     signedIn: api.developer,
+    canWrite: computed(() => api.signed.value && !closed.value),
     closed,
     closing,
     closeSession: async (outcome, note, left, read) => {

@@ -20,17 +20,22 @@
 //! is what agent sessions call, never calls it.
 
 pub mod activity;
+mod batch;
+pub mod caller;
+pub mod came_in;
 mod changes;
 pub mod desk;
 pub mod error;
 pub mod export;
 pub mod findings;
 mod heard;
+mod inbox;
 pub mod linear;
 pub mod model;
 mod once;
 pub mod project;
 mod render;
+mod repeat;
 pub mod schema;
 pub mod util;
 mod withdrawal;
@@ -43,12 +48,15 @@ use rusqlite::{
 };
 
 pub use activity::*;
+pub use batch::{Added, Became, Changed, Changes, ItemChange, NewItem};
+pub use caller::{Caller, Mac, Writer, Written};
 pub use changes::{
     ChangeAnswer, Edited, Replaces, Waiting, WaitingEdit, WaitingLink, WaitingRef, WaitingWhy,
 };
 pub use desk::*;
 pub use error::{Result, StoreError};
 pub use heard::Heard;
+pub use inbox::Taken;
 pub use model::*;
 pub use once::Place;
 pub use withdrawal::{Withdrawal, WithdrawalAnswer};
@@ -57,6 +65,10 @@ use util::{hash_fields, now, slugify, Ask as _};
 
 pub struct Store {
     conn: Connection,
+    /// Who it works for, when Macs are joined. See [`Store::work_for`].
+    working: Option<caller::Working>,
+    /// Whether this connection has the triggers that note them.
+    notes: bool,
 }
 
 /// Turn on write-ahead logging, which stays on. SQLite does not wait its busy timeout for
@@ -209,7 +221,11 @@ impl Store {
         }
         // The lists ask the same questions for every session. SQLite works each one out once.
         conn.set_prepared_statement_cache_capacity(128);
-        Ok(Store { conn })
+        Ok(Store {
+            conn,
+            working: None,
+            notes: false,
+        })
     }
 
     /// Whether a newer version upgraded the store since it was opened here.
@@ -373,12 +389,13 @@ impl Store {
     }
 
     pub fn mark_exported(&mut self, slug: &str) -> Result<()> {
-        let id = self.session_id(slug)?;
-        self.conn.execute(
+        let tx = begin(&mut self.conn)?;
+        let id = session_id(&tx, slug)?;
+        tx.execute(
             "UPDATE sessions SET state = 'exported', updated_at = ?2 WHERE id = ?1",
             params![id, now()],
         )?;
-        Ok(())
+        tx.commit()
     }
 
     fn session_id(&self, slug: &str) -> Result<i64> {
@@ -535,11 +552,13 @@ impl Store {
                 "--pr must be an https URL, e.g. https://github.com/org/repo/pull/18, not `{url}`"
             )));
         }
-        let id = self.session_id(slug)?;
-        self.conn.execute(
+        let tx = begin(&mut self.conn)?;
+        let id = session_id(&tx, slug)?;
+        tx.execute(
             "UPDATE sessions SET pr_url = ?2, updated_at = ?3 WHERE id = ?1",
             params![id, (!url.is_empty()).then_some(url), now()],
         )?;
+        tx.commit()?;
         self.session(slug)
     }
 

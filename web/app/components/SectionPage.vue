@@ -42,6 +42,7 @@ const figures = computed(() => s.desk.value?.figures.filter(f => f.section === p
             <b>{{ plainText(f.title) }}</b>
             <span v-if="f.tag" class="tag" :class="tagTone(f.tag)">{{ f.tag }}</span>
             <InlineText v-if="f.caption" class="muted" data-field="caption" :text="f.caption" />
+            <WrittenBy :of="s.pkg.value?.writers?.[f.ref]" />
           </figcaption>
         </figure>
       </div>
@@ -72,7 +73,7 @@ const figures = computed(() => s.desk.value?.figures.filter(f => f.section === p
 
     <!-- Every template: notes, and anything else filed here -->
     <ul v-if="notes.length" class="notes panel" data-test="notes">
-      <li v-for="e in notes" :key="e.ref" :data-ref="e.ref"><span class="dot" :class="tagTone(e.tag)" /><span><InlineText :text="e.text" /><span v-if="e.detail" class="faint"> · <InlineText :text="e.detail" /></span></span></li>
+      <li v-for="e in notes" :key="e.ref" :data-ref="e.ref"><span class="dot" :class="tagTone(e.tag)" /><span><InlineText :text="e.text" /><span v-if="e.detail" class="faint"> · <InlineText :text="e.detail" /></span> <WrittenBy :of="s.pkg.value?.writers?.[e.ref]" /></span></li>
     </ul>
     <template v-if="sec.template !== 'backend' && sec.template !== 'decisions'">
       <SheetCard v-for="x in sheets" :key="x.ref" :sheet="x" />

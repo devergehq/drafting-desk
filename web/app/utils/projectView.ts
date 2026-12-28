@@ -243,7 +243,7 @@ export interface Stage { key: StageKey, label: string, done: number, total: numb
  * The check's seven lists, in the order the gate shows them. One that does not block is a
  * warning: listed with its count, but it neither fails the check nor stops the export.
  */
-export const CHECK_LISTS: { key: keyof Omit<ProjectCheck, 'ok'>, label: string, blocks: boolean }[] = [
+export const CHECK_LISTS: { key: keyof Omit<ProjectCheck, 'ok' | 'brought_in'>, label: string, blocks: boolean }[] = [
   { key: 'gaps', label: 'Every key has a design', blocks: true },
   { key: 'unowned_keys', label: 'Every key has an area', blocks: true },
   { key: 'stale_refs', label: 'No ref to a superseded or withdrawn item', blocks: true },

@@ -7,11 +7,12 @@ import type { Server } from 'node:http'
 import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
+import { env } from './env.mjs'
 import { TOKEN } from './playwright.config'
 
 // The sign-in link, with the page closed and already open. This file also runs in Safari's
@@ -31,7 +32,7 @@ let app: Server | undefined
 async function start() {
   child = spawn(bin, ['--db', db, 'serve', '--port', String(port), '--no-open'], {
     stdio: 'ignore',
-    env: { ...process.env, DRAFTING_DESK_E2E_TOKEN: TOKEN },
+    env: { ...env(dirname(db)), DRAFTING_DESK_E2E_TOKEN: TOKEN },
   })
   await expect.poll(() => fetch(`${base}/health`).then(r => r.status, () => 0)).toBe(200)
 }
@@ -64,7 +65,7 @@ const notice = (page: Page) => page.getByTestId('sign-in-notice')
 
 test.beforeEach(async () => {
   db = join(mkdtempSync(join(tmpdir(), 'drafting-desk-link-')), 'desk.db')
-  const desk = (...args: string[]) => JSON.parse(execFileSync(bin, ['--db', db, ...args], { encoding: 'utf8' }))
+  const desk = (...args: string[]) => JSON.parse(execFileSync(bin, ['--db', db, ...args], { encoding: 'utf8', env: env(dirname(db)) }))
   slug = desk('session', 'new', '--title', 'Opened by a link', '--source-text', 'Invented for this test.').slug
   desk('say', '--session', slug, '--proposal', 'Change the title', 'A shorter one.')
   const s = createServer().listen(0, '127.0.0.1')
@@ -355,8 +356,8 @@ test('a 503 that is not from the app does not speak of Millryte', async ({ page 
 
 test('every page says that the desk is not running', async ({ page }) => {
   const p = 'field-notes'
-  execFileSync(bin, ['--db', db, 'project', 'new', p, '--title', 'Field notes'], { stdio: 'ignore' })
-  execFileSync(bin, ['--db', db, 'session', 'new', '--title', 'Sync', '--project', p, '--area', 'sync', '--source-text', 'Invented.'], { stdio: 'ignore' })
+  execFileSync(bin, ['--db', db, 'project', 'new', p, '--title', 'Field notes'], { stdio: 'ignore', env: env(dirname(db)) })
+  execFileSync(bin, ['--db', db, 'session', 'new', '--title', 'Sync', '--project', p, '--area', 'sync', '--source-text', 'Invented.'], { stdio: 'ignore', env: env(dirname(db)) })
   const pages = ['/', `/sessions/${slug}`, `/projects/${p}`, `/projects/${p}/registers`, `/projects/${p}/blockers`, `/projects/${p}/document`, `/projects/${p}/areas/sync`]
   const shown = new Map<Page, string>()
   for (const path of pages) {

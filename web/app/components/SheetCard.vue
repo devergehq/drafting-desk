@@ -23,6 +23,7 @@ const plan = computed(() => s.pkg.value ? confirmPlan(s.pkg.value, { kind: 'shee
           v-if="!bare && s.developer.value && plan" class="btn accept" :data-busy="s.busy.value || null"
           :data-confirm="sheet.ref" v-signs:sheet-confirm="{ items: readOf(s.slug.value, plan.items) }" @click="s.confirm(plan.items)"
         >✓ {{ plan.label }}</button>
+        <SignOffWhy v-else-if="!bare && s.canWrite.value && plan" short />
       </div>
     </header>
     <ChangedNote v-if="!bare && s.developer.value && plan" :items="readOf(s.slug.value, plan.items)" />
@@ -35,6 +36,7 @@ const plan = computed(() => s.pkg.value ? confirmPlan(s.pkg.value, { kind: 'shee
     </div>
     <footer class="mono">
       {{ sheet.kind }} · answers {{ local.map(l => l.role === 'satisfies' ? l.requirement : `(${l.requirement})`).join(', ') }} · r{{ sheet.revision }}<template v-if="sheet.superseded_by"> · superseded by {{ sheet.superseded_by }}</template>
+      <WrittenBy :of="s.pkg.value?.writers?.[sheet.ref]" />
     </footer>
   </article>
 </template>

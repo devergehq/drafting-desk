@@ -10,6 +10,7 @@ const s = useSession()
     <span data-test="closed-line">{{ closedLine(s.closed.value) }}</span>
     <span class="faint">Read-only: the agent can read it but not change it, and nothing can be answered or confirmed.</span>
     <button v-if="s.signedIn.value" class="btn small" :data-busy="s.busy.value || null" data-test="reopen" v-signs:reopen="s.slug.value" @click="s.reopen()">Reopen</button>
+    <SignOffWhy v-else />
   </p>
 </template>
 

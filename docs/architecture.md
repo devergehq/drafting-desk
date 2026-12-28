@@ -93,7 +93,7 @@ One more table, `presence`: one row per session, written only by the CLI the age
 
 | Field | Written by | Meaning |
 |---|---|---|
-| `listening_at` | `inbox --wait`, on every 750 ms poll | The heartbeat. Stale after 10 s. |
+| `listening_at` | `inbox --wait`, on every 750 ms poll | The heartbeat. Stale after 10 s. Where Macs are joined, each one that listens has a row of its own in `listeners` instead ([below](#several-macs)). |
 | `activity`, `activity_section`, `activity_ref`, `activity_at` | `activity` (optional) | The agent's own line. Cleared by its next `say` or `activity --clear`; stale after 15 min. |
 
 It is not hashed, not exported and confers nothing: it cannot confirm, answer or decide.
@@ -425,7 +425,8 @@ hashes exactly as in v7 (a golden-hash test pins this). The full contract is
 Every command prints JSON. Exit 1 on an error, 3 for `coverage --strict` with gaps, 4 for
 `verify` on a modified export, or on a project export from before 0.18.0. Two more only with the Millryte app: 64 and 78 from
 `serve --from-app`, and 75 from a command that waited too long for an update
-([below](#with-the-millryte-app)).
+([below](#with-the-millryte-app)). Where Macs are joined, any command can end with 78, and
+`inbox --wait` with 143 when it is stopped ([below](#several-macs)).
 
 | Command | Does |
 |---|---|
@@ -454,7 +455,50 @@ Every command prints JSON. Exit 1 on an error, 3 for `coverage --strict` with ga
 | `sheet add … --section k` / `sheet place --session s S-n --section k` | Show a sheet on a section's page. |
 | `say --session s [--section k\|board] [--ref X-n] [--label "few words"] [--proposal "title" --touches a,b] "…"` | Post to the developer. **There is no way to post as the developer.** |
 | `inbox --session s [--wait] [--timeout n]` | What the developer wrote since the agent last looked, with a `next` hint each. Marks it read. With `--wait`, stamps the listening heartbeat while it waits. |
+| `mcp` | The agent tools over MCP, on standard input and output ([below](#the-agent-tools-mcp)). |
 | `activity --session s [--section k] [--item ref] "text"` / `--clear` | Says what the agent is doing, for the top bar. Optional; cleared by the next `say`. |
+
+## The agent tools (MCP)
+
+`drafting-desk mcp` offers eight tools to an agent session, so that it needs no shell command for
+the usual work. Each calls the same functions of the store as the command beside it. The commands
+stay as they are.
+
+| Tool | Stands for |
+|---|---|
+| `drafting_find` | `session list`, `project list` |
+| `drafting_start` | `session new` |
+| `drafting_read` | `session show`, `session desk`, `coverage`, `project show`, and the lists. Marks nothing. |
+| `drafting_add` | `req`, `point`, `decision`, `sheet`, `entry`, `ref`, `figure` and `question add` |
+| `drafting_change` | `req amend`, `sheet revise`, `link`, `withdraw`, `section`, `entry` and `figure set`, `session set --pr`, and the suggestion to close |
+| `drafting_say` | `say`, `activity` |
+| `drafting_inbox` | `inbox` without `--wait` |
+| `drafting_export` | `export`, `verify` |
+
+Only as commands: rules, rulings, requirements from a spec, answers to a project's questions,
+`point heard`, links between areas, the Linear mirror, a project's export, `inbox --wait` and
+`serve`.
+
+| Where | What |
+|---|---|
+| `crates/cli/src/mcp/tools.json` | The definitions. A session is shown them as they are here, and `check.rs` refuses any argument that is not in them, at every depth. |
+| `mcp/caller.rs` | Who calls: folder, workspace, session. Found out in this one place, before the store is opened. If it can't be told, nothing is opened or made. |
+| `mcp/files.rs` | Which files are read and written, see below. |
+| `crates/store/src/batch.rs` | A list is added or changed in one transaction: all of it, or none. |
+| `crates/store/src/repeat.rs` | Finds what an earlier call did, by its content. |
+| `crates/store/src/inbox.rs` | The one place that marks messages as read. |
+
+- **Nothing lives in the process between two calls.** The Millryte app starts one for each request.
+- **The same call sent twice does nothing the second time.** The answer names what was there and
+  where it stands. What the developer refused or agreed to withdraw is not brought back, and the
+  answer says that too. The same change with another reason is a new question.
+- **A message counts as read only if all of it is in the answer.** Those that don't fit stay unread
+  and are counted. `again` gives the ones that were marked last: read times are to the second, so
+  two looks within one second come back together. Older ones stay in `drafting_read`. While `inbox --wait` listens, the tool takes none.
+- **Files.** A figure is a real PNG in the session's working folder, a temporary folder (the
+  system's, or the one that `TMPDIR` or `CLAUDE_CODE_TMPDIR` names), or the home folder without `~/Library` and without anything below a folder whose name begins with a dot. Links
+  are followed first, and the opened file is asked where it is. An export goes to `docs/desk/<session>/` of a git repository, through no link.
+  If it finds what looks like a key, the tool offers no way around.
 
 ## The API
 
@@ -462,9 +506,9 @@ Every command prints JSON. Exit 1 on an error, 3 for `coverage --strict` with ga
 |---|---|---|
 | `GET /api/sessions` | none | Every session with coverage, counts, `open_points` and `needs_you`. |
 | `GET /api/sessions/{slug}` | none | The whole package with statuses, and for each item `last_confirmed_at` and `changed` (why it needs reconfirming). |
-| `GET /health` | none | Whether the store can be read (`503` if not), this version, the store's path, version and row counts, and when a page was last used. The names in `counts` keep their meaning for good: the app compares them between two versions. |
+| `GET /health` | none | Whether the store can be read (`503` if not), this version, the store's path, version and row counts, and when a page was last used. The names in `counts` keep their meaning for good: the app compares them between two versions. Where Macs are joined, also `old_rows_mac`. |
 | `POST /use` `{unsent: bool}` | none | A page says that a person typed or clicked, and whether text is left unsent. At most once a minute, and at once when the text is sent or cleared. Changes no record. |
-| `GET /api/whoami` | cookie | `{developer: bool, name, app: bool}`. `app`: the Millryte app runs this server. |
+| `GET /api/whoami` | cookie | `{developer: bool, name, app: bool}`. `app`: the Millryte app runs this server. `no_sign_off`: on a page of a Mac that may not decide, why. |
 | `GET /api/about[?session=slug]` | none | Version, git commit, store path, schema version, server address and start time; with `session`, its title, slug and source. |
 | `POST /api/auth` `{token}` | one-time token | Spends the token; sets a separate random developer cookie. |
 | `POST /api/sessions/{slug}/confirm` `{items: [{ref, hash}]}` | cookie | Confirms exactly the items and content hashes the dashboard showed, all or nothing, requirements first. `409` if any item changed since it was shown. |
@@ -526,7 +570,7 @@ every Drafting Desk, move `desk.db`, `desk.db-wal` and `desk.db-shm` away, and c
 running when a newer version upgrades the store** stops using it from 0.12.0 on: the server reads the
 number at each request, and each write reads it again under its lock. Before that they
 went on, which does no harm with version 11: it only adds a table. **Version 12** adds the tables
-`changes` and `earlier`, **version 13** the table `edits`, **version 14** the table `settled_before`, **version 15** the tables `heard` and `heard_answers`, **version 16** the tables `withdrawals` and `withdrawal_answers`, and **version 17** five indexes; none changes a row. **Any change to what is stored raises `SCHEMA_VERSION`**, even when no
+`changes` and `earlier`, **version 13** the table `edits`, **version 14** the table `settled_before`, **version 15** the tables `heard` and `heard_answers`, **version 16** the tables `withdrawals` and `withdrawal_answers`, **version 17** five indexes, and **version 18** the tables for [several Macs](#several-macs); none changes a row. **Any change to what is stored raises `SCHEMA_VERSION`**, even when no
 table changes.
 
 **The front page's two lists** read every session, and the page asks for them every 4 seconds. So the
@@ -538,6 +582,29 @@ so it must read that session's rows only, through an index.
 
 Run by hand, `serve` works as it always did: `127.0.0.1` only, its own port, no redirect.
 
+## Several Macs
+
+Millryte can join a Mac to the one that has the records. The commands of agents on the joined Mac
+then run here, on the Mac with the records, and its pages are passed on to this server. How is an
+agreement kept in the Millryte repository (`docs/mac-agreement.md`). **Without Millryte's
+`~/.millryte/mac.json` and without a caller, nothing below happens:** no output, exit code or row differs.
+
+| Part | Where | What it does |
+|---|---|---|
+| Where the records are | `this_mac` in `crates/store/src/caller.rs` | Reads `mac.json` before a store is opened, for each command, look and page request. On a joined Mac, or if the file is not understood, a command ends with 78, a page gets a 503, and no store is opened or made. Not read in safe mode. |
+| Who calls | `Caller` in the same file | `MILLRYTE_CALLER` for a command, the header `Millryte-Caller` for a page. What it says counts, and folder and environment say nothing. One that is not understood is refused: 78, or a 400. A command on the Mac with the records without it takes the Mac from `mac.json`, and the rest from its folder and environment. |
+| Who wrote what | `work_for`, the tables `macs`, `agents` and `written` | Triggers of this connection alone note the agent with each row, in the same write. Shown beside a record as `writers`, never in it, so an export names no Mac. When you agree to an agent's edit, the words stay that agent's. |
+| Rows from before | the table `old_rows_mac` | The first Mac with the records is noted once and for good, by a page server before it first answers. `/health` shows its id. |
+| The start line of a page server | `this_mac` in `crates/server/src/from.rs` | If it names another Mac than `mac.json`, the server ends with 78 before the store is opened. If `mac.json` names another one later, every request gets a 503. |
+| The right to decide | `decides` in `crates/server/src/from.rs` | From a Mac without it, every change is refused with a 403, except signing in, `/use`, a message that does not stand, and a question raised. **A new route is refused until it is listed there.** The right does not replace the sign-in. |
+| Messages | `message_reads`, `reads_by_call` | A message keeps the Mac it came from and whether that Mac could decide then. The agent gets `mac_name`, and `"approval": false` if it could not. A call that names earlier ones in `lost` first gives their messages out again. |
+| Listening | `listeners`, `crates/cli/src/several_macs.rs` | Each `inbox --wait` has a row, which goes when it ends, also by SIGTERM. One that was killed goes stale after 10 s. |
+| Agent tools | `crates/cli/src/mcp/call.rs` | The same for each call as for a command. Where a command ends with 78, the call gets the text with `isError`, and the program stays. From another Mac, `drafting_export` is refused, and `drafting_add` takes a picture only from the folder of the call. |
+| Files | `may_touch` in `crates/cli/src/several_macs.rs` | A command from another Mac reads and writes in its own working folder only. `serve` is refused, and so is `linear refresh` without `--file`. |
+
+`crates/cli/tests/agreement-lists.txt` holds the agreement's lines for this tool. A new command,
+option or route fails a test until it is there, and then it belongs in the agreement as well.
+
 ## Trust boundary
 
 The design was red-teamed before the build by three independent attackers (data model,
@@ -547,7 +614,9 @@ shaped what is here.
 **Confirming is the developer's, and an agent cannot do it by accident or with one
 command.**
 
-1. The CLI has no confirm command, and a test fails if one appears.
+1. The CLI has no confirm command, and a test fails if one appears. The agent tools have none
+   either: a test reads their source for the names of the functions that confirm, choose, answer or
+   close, and another calls every tool and compares all of the developer's answers.
 2. Every `POST` needs a `Host` naming the server on loopback (stops DNS rebinding), an
    `Origin` naming the server, and a JSON content type (stops other pages and form posts).
 3. Every confirm needs the developer cookie. The browser gets it by trading a one-time

@@ -274,7 +274,7 @@ fn close(c: &Connection, change: i64, answer: &str, note: &str, by: &str) -> Res
 }
 
 /// The edit that waits on an item, with the number of its change.
-fn waiting_edit(c: &Connection, kind: &str, id: i64) -> Result<Option<(i64, Edit)>> {
+pub(crate) fn waiting_edit(c: &Connection, kind: &str, id: i64) -> Result<Option<(i64, Edit)>> {
     let found: Option<(i64, String)> = c
         .ask(
             "SELECT c.id, e.says FROM changes c JOIN edits e ON e.change_id = c.id
@@ -286,7 +286,7 @@ fn waiting_edit(c: &Connection, kind: &str, id: i64) -> Result<Option<(i64, Edit
     found.map(|(n, says)| Ok((n, read(&says)?))).transpose()
 }
 
-fn read(says: &str) -> Result<Edit> {
+pub(crate) fn read(says: &str) -> Result<Edit> {
     serde_json::from_str(says).map_err(|e| {
         StoreError::Invalid(format!("a waiting edit in the store cannot be read: {e}"))
     })

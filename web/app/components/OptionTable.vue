@@ -17,6 +17,7 @@ const s = useSession()
       </span>
     </header>
     <p class="q">{{ plainText(point.question) }}</p>
+    <WrittenBy :of="s.pkg.value?.writers?.[point.ref]" class="tn" />
     <OpenAgain :point="point" class="tn" />
     <HeardNote :point="point" class="tn" />
     <WithdrawNote :point="point" class="tn" />
@@ -40,6 +41,7 @@ const s = useSession()
         </tbody>
       </table>
     </div>
+    <SignOffWhy v-if="s.canWrite.value && point.state === 'open'" class="tn" />
   </section>
 </template>
 
