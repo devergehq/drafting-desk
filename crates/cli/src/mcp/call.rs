@@ -1,6 +1,6 @@
 //! What each tool does: the same functions as the commands, with lists.
 
-use drafting_desk_store::export::{export_with, verify, ExportOptions};
+use drafting_desk_store::export::{export_into, verify, ExportOptions};
 use drafting_desk_store::*;
 use serde_json::{json, Value};
 
@@ -521,8 +521,8 @@ fn export(store: &mut Store, given: &Value) -> Done<Value> {
     };
     store.ensure_open(&session)?;
     let pkg = store.package(&session)?;
-    let repo = files::repository(&repo, &pkg.session.slug).map_err(Not::Refused)?;
-    let report = export_with(&pkg, &repo, ExportOptions::default())?;
+    let repo = files::repository(&repo).map_err(Not::Refused)?;
+    let report = export_into(&pkg, &repo, ExportOptions::default())?;
     store.mark_exported(&session)?;
     let open: Vec<String> = store
         .desk(&session)?

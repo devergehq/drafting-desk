@@ -25,14 +25,13 @@ fn named(name: &str) -> Option<String> {
 }
 
 pub(super) fn find() -> Result<Caller, String> {
-    let folder = std::env::current_dir()
-        .and_then(|f| f.canonicalize())
-        .map_err(|e| {
-            format!(
-                "Drafting Desk can't tell which folder this session works in ({e}). Nothing was \
-                 done. Start the session again in a folder that exists."
-            )
-        })?;
+    // The system's own answer has no link in it. Its path is not followed a second time.
+    let folder = std::env::current_dir().map_err(|e| {
+        format!(
+            "Drafting Desk can't tell which folder this session works in ({e}). Nothing was \
+             done. Start the session again in a folder that exists."
+        )
+    })?;
     let (project, workspace) = match workspace(&folder) {
         Some((p, w)) => (Some(p), Some(w)),
         None => (None, None),

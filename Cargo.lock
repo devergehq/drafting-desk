@@ -280,7 +280,7 @@ dependencies = [
 
 [[package]]
 name = "drafting-desk-cli"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
  "assert_cmd",
  "clap",
@@ -296,7 +296,7 @@ dependencies = [
 
 [[package]]
 name = "drafting-desk-server"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
  "axum",
  "block2",
@@ -311,9 +311,10 @@ dependencies = [
 
 [[package]]
 name = "drafting-desk-store"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
  "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

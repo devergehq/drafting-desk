@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, StoreError};
 use crate::findings::{self, Finding};
+use crate::folder::Folder;
 use crate::model::*;
 use crate::render;
 use crate::util::{is_valid_slug, json_said_once, now, sha256_hex};
@@ -111,9 +112,12 @@ pub struct ExportOptions {
     /// The code of the findings that the developer lets through, from the refusal that named
     /// them. Anything else still stops the export.
     pub accept_findings: Option<String>,
+    /// Go through a link at `docs`, `docs/desk` or the package's own name, as a person's own
+    /// command does. Without it, such a link is refused.
+    pub follow_links: bool,
 }
 
-/// [`export_with`], without the ticket's text and with nothing let through.
+/// [`export_with`], without the ticket's text, with nothing let through, and through no link.
 pub fn export(pkg: &Package, repo: &Path) -> Result<ExportReport> {
     export_with(pkg, repo, ExportOptions::default())
 }
@@ -127,58 +131,99 @@ pub fn export(pkg: &Package, repo: &Path) -> Result<ExportReport> {
 /// Everything is looked through for keys and mail addresses first. If there are any, nothing is
 /// written, and an earlier export stays as it is.
 pub fn export_with(pkg: &Package, repo: &Path, options: ExportOptions) -> Result<ExportReport> {
-    let slug = &pkg.session.slug;
-    if !is_valid_slug(slug) {
-        return Err(StoreError::Invalid(format!(
-            "refusing to export to unsafe slug `{slug}`"
-        )));
-    }
     if !repo.is_dir() {
         return Err(StoreError::Invalid(format!(
             "{} is not a directory",
             repo.display()
         )));
     }
+    export_into(pkg, &Folder::open(repo)?, options)
+}
+
+/// The same, into a folder that the caller has opened and looked at.
+pub fn export_into(pkg: &Package, repo: &Folder, options: ExportOptions) -> Result<ExportReport> {
+    export_while(pkg, repo, options, |_| {})
+}
+
+/// The steps between which another program can put something else at a path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Step {
+    /// The files are ready, and the folder that they go into is not open yet.
+    Ready,
+    /// That folder is open.
+    Opened,
+    /// The files are written beside the place where they go.
+    Written,
+    /// The package is in its place, and the one before it is not deleted yet.
+    Swapped,
+}
+
+/// Where a package or a project export goes: `docs/<within>/<name>` of the repository.
+pub(crate) struct Place<'a> {
+    pub repo: &'a Folder,
+    /// `desk` or `solution`.
+    pub within: &'a str,
+    pub name: &'a str,
+    /// See [`ExportOptions::follow_links`].
+    pub follow_links: bool,
+}
+
+impl Place<'_> {
+    fn parent(&self) -> PathBuf {
+        self.repo.path().join("docs").join(self.within)
+    }
+
+    /// `docs/<within>`. It is opened once, and all writing and deleting is done in the folder that
+    /// was opened.
+    fn open(&self) -> Result<Folder> {
+        if self.follow_links {
+            fs::create_dir_all(self.parent())?;
+            return Ok(Folder::open(&self.parent())?);
+        }
+        self.repo.below("docs")?.below(self.within)
+    }
+
+    /// Whether `docs/<within>` is still the folder that was written in.
+    fn is_still(&self, folder: &Folder) -> Result<bool> {
+        let now = if self.follow_links {
+            Folder::open(&self.parent())?
+        } else {
+            Folder::open(self.repo.path())?
+                .existing("docs")?
+                .existing(self.within)?
+        };
+        now.is(folder)
+    }
+}
+
+/// The same, and a test can do something in between.
+fn export_while(
+    pkg: &Package,
+    repo: &Folder,
+    options: ExportOptions,
+    at: impl FnMut(Step),
+) -> Result<ExportReport> {
+    let slug = &pkg.session.slug;
+    if !is_valid_slug(slug) {
+        return Err(StoreError::Invalid(format!(
+            "refusing to export to unsafe slug `{slug}`"
+        )));
+    }
     let record = record_of(pkg, "", options.with_source);
     let (files, accepted) = checked(options.accept_findings.as_deref(), &record, |accepted| {
         package_files(pkg, options.with_source, accepted)
     })?;
-    let parent = repo.join("docs").join("desk");
-    fs::create_dir_all(&parent)?;
-    let target = parent.join(slug);
-    let staging = parent.join(format!(".{slug}.staging-{}", std::process::id()));
-    if staging.exists() {
-        fs::remove_dir_all(&staging)?;
-    }
-    // Whatever goes wrong while writing, no staging directory is left in the repo.
-    if let Err(e) = write_all(&files, &staging) {
-        let _ = fs::remove_dir_all(&staging);
-        return Err(e);
-    }
-
-    // Swap in. If the second rename fails, the previous package is put back.
-    let old = parent.join(format!(".{slug}.old-{}", std::process::id()));
-    let had_previous = target.exists();
-    if had_previous {
-        if let Err(e) = fs::rename(&target, &old) {
-            let _ = fs::remove_dir_all(&staging);
-            return Err(e.into());
-        }
-    }
-    if let Err(e) = fs::rename(&staging, &target) {
-        if had_previous {
-            let _ = fs::rename(&old, &target);
-        }
-        let _ = fs::remove_dir_all(&staging);
-        return Err(e.into());
-    }
-    if had_previous {
-        fs::remove_dir_all(&old)?;
-    }
+    let place = Place {
+        repo,
+        within: "desk",
+        name: slug,
+        follow_links: options.follow_links,
+    };
+    let dir = put(&place, &files, at)?;
 
     let c = &pkg.coverage;
     Ok(ExportReport {
-        dir: target,
+        dir,
         files: files.into_iter().map(|(path, _)| path).collect(),
         unconfirmed: c.unconfirmed(),
         gaps: c.gaps.clone(),
@@ -186,6 +231,92 @@ pub fn export_with(pkg: &Package, repo: &Path, options: ExportOptions) -> Result
             .then(|| render::source_left_out(&pkg.session)),
         accepted,
     })
+}
+
+/// Write the files into a new folder and put it in its place. What was there before is deleted
+/// after that, and stays if anything goes wrong. A test can do something in between.
+pub(crate) fn put(
+    place: &Place,
+    files: &[(String, String)],
+    mut at: impl FnMut(Step),
+) -> Result<PathBuf> {
+    let slug = place.name;
+    at(Step::Ready);
+    let desk = place.open()?;
+    // Anything but a folder in the package's place stays. Only a link that leads somewhere may be
+    // replaced, and only by who follows links.
+    if !(place.follow_links && desk.has_link(slug)?) {
+        desk.has_folder(slug)?;
+    } else if !desk.has(slug) {
+        return Err(StoreError::Invalid(format!(
+            "`{}` is a link that leads nowhere, so nothing was written",
+            place.parent().join(slug).display()
+        )));
+    }
+    at(Step::Opened);
+    let staging = format!(".{slug}.staging-{}", std::process::id());
+    desk.remove(staging.as_ref())?;
+    // Whatever goes wrong while writing, no staging directory is left in the repo.
+    let written = desk.make(&staging).and_then(|new| {
+        new.write(files)?;
+        Ok(new)
+    });
+    let new = match written {
+        Ok(new) => new,
+        Err(e) => {
+            let _ = desk.remove(staging.as_ref());
+            return Err(e);
+        }
+    };
+    at(Step::Written);
+
+    let dir = place.parent().join(slug);
+    let moved = || {
+        StoreError::Invalid(format!(
+            "another program moved a folder on the way to `{}` while the package was written, so \
+             it is not there. Look what is there now, and export again",
+            dir.display()
+        ))
+    };
+    let is_new = |name: &str| {
+        let there = desk.existing(name).and_then(|there| there.is(&new));
+        there.unwrap_or(false)
+    };
+    // Swap in. If the second rename fails, or moves something else than what was written, the
+    // previous package is put back.
+    let old = format!(".{slug}.old-{}", std::process::id());
+    let had_previous = desk.holds(slug)?;
+    if had_previous {
+        if let Err(e) = desk.rename(slug, &old) {
+            let _ = desk.remove(staging.as_ref());
+            return Err(e);
+        }
+    }
+    let swapped = desk.rename(&staging, slug).and_then(|()| {
+        if is_new(slug) {
+            return Ok(());
+        }
+        // Not ours, so it is not deleted.
+        desk.rename(slug, &staging)?;
+        Err(moved())
+    });
+    if let Err(e) = swapped {
+        if had_previous {
+            let _ = desk.rename(&old, slug);
+        }
+        if is_new(&staging) {
+            let _ = desk.remove(staging.as_ref());
+        }
+        return Err(e);
+    }
+    at(Step::Swapped);
+    if had_previous {
+        desk.remove(old.as_ref())?;
+    }
+    if !is_new(slug) || !place.is_still(&desk).unwrap_or(false) {
+        return Err(moved());
+    }
+    Ok(dir)
 }
 
 /// The part of the manifest a reader acts on: who, what, and how far it is agreed.
@@ -336,17 +467,6 @@ pub(crate) fn record_of(
         add(&d.reference, serde_json::to_value(d));
     }
     out
-}
-
-pub(crate) fn write_all(files: &[(String, String)], dir: &Path) -> Result<()> {
-    for (path, text) in files {
-        let at = dir.join(path);
-        if let Some(folder) = at.parent() {
-            fs::create_dir_all(folder)?;
-        }
-        fs::write(at, text)?;
-    }
-    Ok(())
 }
 
 /// Every file of a package, `package.json` last.
@@ -685,5 +805,165 @@ fn older_note(kind: ExportKind, package: &serde_json::Value) -> String {
              were compared with its list. For the full check, export the project again. In the \
              root of the repository, run: drafting-desk project export {slug}"
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+    use crate::{NewSession, Store};
+
+    fn a_package(dir: &Path) -> Package {
+        let mut store = Store::open(&dir.join("desk.db")).unwrap();
+        let new = NewSession {
+            title: "Oven times".into(),
+            source_kind: SourceKind::Idea,
+            source_ref: None,
+            source_text: String::new(),
+            tier: Tier::Lite,
+            area: None,
+        };
+        let slug = store.create_session(new).unwrap().slug;
+        store.package(&slug).unwrap()
+    }
+
+    fn all_in(dir: &Path) -> Vec<(PathBuf, String)> {
+        let mut all = Vec::new();
+        for entry in fs::read_dir(dir).unwrap() {
+            let at = entry.unwrap().path();
+            if at.is_dir() {
+                all.push((at.clone(), String::new()));
+                all.extend(all_in(&at));
+            } else {
+                all.push((at.clone(), fs::read_to_string(&at).unwrap()));
+            }
+        }
+        all.sort();
+        all
+    }
+
+    /// The three ways to write: the agent tool, the command `export` and `project export`.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Way {
+        Tool,
+        Command,
+        Project,
+    }
+
+    impl Way {
+        fn write(
+            self,
+            (store, pkg): &(Store, Package),
+            repo: &Path,
+            at: impl FnMut(Step),
+        ) -> Result<PathBuf> {
+            if self == Way::Project {
+                let done = store.export_project_while("trams", repo, None, at);
+                return done.map(|done| done.dir);
+            }
+            let options = ExportOptions {
+                follow_links: self == Way::Command,
+                ..Default::default()
+            };
+            let open = Folder::open(repo).unwrap();
+            export_while(pkg, &open, options, at).map(|done| done.dir)
+        }
+    }
+
+    /// Another program moves a folder away and puts a link to another one in its place.
+    #[test]
+    fn a_folder_exchanged_while_writing_changes_nothing_outside() {
+        let steps = [Step::Ready, Step::Opened, Step::Written, Step::Swapped];
+        for way in [Way::Tool, Way::Command, Way::Project] {
+            for step in steps {
+                // A link that is there before the folder is opened is one that a person may have.
+                if way != Way::Tool && step == Step::Ready {
+                    continue;
+                }
+                // How many folders it is above the package.
+                for above in 0..4 {
+                    let dir = tempfile::tempdir().unwrap();
+                    let root = dir.path().canonicalize().unwrap();
+                    let mut store = Store::open(&root.join("project.db")).unwrap();
+                    store.create_project("trams", "Trams", "", "").unwrap();
+                    let from = (store, a_package(&root));
+                    let repo = root.join("repo");
+                    fs::create_dir(&repo).unwrap();
+                    // One from before, so that something is moved and deleted.
+                    let before = way.write(&from, &repo, |_| {}).unwrap();
+                    let place = before.ancestors().nth(above).unwrap().to_path_buf();
+                    let what = format!("{} at {step:?}, {way:?}", place.display());
+
+                    // What a path would find behind the link looks the same.
+                    let away = root.join("away");
+                    let keep = away.join(before.strip_prefix(&place).unwrap());
+                    fs::create_dir_all(&keep).unwrap();
+                    fs::write(keep.join("keep.md"), "not yours").unwrap();
+                    let was = all_in(&away);
+
+                    let mut reached = false;
+                    let got = way.write(&from, &repo, |now| {
+                        if now == step {
+                            reached = true;
+                            fs::rename(&place, root.join("moved")).unwrap();
+                            symlink(&away, &place).unwrap();
+                        }
+                    });
+                    assert!(reached, "{what}");
+                    assert_eq!(all_in(&away), was, "{what}");
+                    // It never says that the package is where it is not. A link in the package's
+                    // own place, put there in time, is replaced with the package.
+                    let replaced = place == before && [Step::Opened, Step::Written].contains(&step);
+                    assert_eq!(got.is_ok(), replaced, "{what}");
+                    // The folder that was written in, wherever it is now.
+                    let parent = match before.parent().unwrap().strip_prefix(&place) {
+                        Ok(below) => root.join("moved").join(below),
+                        Err(_) => before.parent().unwrap().to_path_buf(),
+                    };
+                    let left = all_in(&parent).into_iter().filter(|(at, _)| {
+                        let name = at.file_name().unwrap().to_string_lossy();
+                        name.starts_with('.')
+                    });
+                    assert_eq!(left.count(), 0, "{what}");
+                }
+            }
+        }
+    }
+
+    /// The same with the folder that the files were written into, before it goes to its place.
+    #[test]
+    fn only_the_folder_that_was_written_goes_to_the_packages_place() {
+        for link in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            let pkg = a_package(&root);
+            let repo = root.join("repo");
+            fs::create_dir(&repo).unwrap();
+            let package = export(&pkg, &repo).unwrap().dir;
+            let away = root.join("away");
+            fs::create_dir(&away).unwrap();
+            fs::write(away.join("keep.md"), "not yours").unwrap();
+            let slug = &pkg.session.slug;
+            let staging = package.with_file_name(format!(".{slug}.staging-{}", std::process::id()));
+
+            let open = Folder::open(&repo).unwrap();
+            let got = export_while(&pkg, &open, ExportOptions::default(), |now| {
+                if now == Step::Written {
+                    fs::rename(&staging, root.join("moved")).unwrap();
+                    if link {
+                        symlink(&away, &staging).unwrap();
+                    } else {
+                        fs::rename(&away, &staging).unwrap();
+                    }
+                }
+            });
+            assert!(got.is_err(), "link {link}");
+            // The package from before is back, and the other program's files are all there.
+            assert!(!package.is_symlink() && verify(&package).unwrap().ok);
+            let kept = fs::read_to_string(staging.join("keep.md")).unwrap();
+            assert_eq!(kept, "not yours", "link {link}");
+        }
     }
 }
