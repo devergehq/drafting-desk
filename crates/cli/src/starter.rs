@@ -27,7 +27,8 @@ enum Seen {
 struct Program {
     parent: pid_t,
     began: u64,
-    passes_on: bool,
+    /// `None` if its file is not known, as on a Mac when it was removed since.
+    passes_on: Option<bool>,
 }
 
 impl Starter {
@@ -35,7 +36,10 @@ impl Starter {
     /// command, or a shell that had ended before this could look.
     pub fn find() -> Option<Starter> {
         // SAFETY: it takes nothing and cannot fail.
-        let parent = || unsafe { libc::getppid() };
+        Starter::from(|| unsafe { libc::getppid() })
+    }
+
+    fn from(parent: impl Fn() -> pid_t) -> Option<Starter> {
         let mut id = parent();
         // Each step goes up or begins again. More than this many is no real case.
         for _ in 0..100 {
@@ -43,8 +47,12 @@ impl Starter {
                 break;
             }
             id = match program(id) {
-                Seen::Runs(p) if p.passes_on => p.parent,
-                Seen::Runs(p) => return Some(Starter { id, began: p.began }),
+                Seen::Runs(p) => match p.passes_on {
+                    Some(true) => p.parent,
+                    Some(false) => return Some(Starter { id, began: p.began }),
+                    // It could be a shell, which may end while the agent lives.
+                    None => return None,
+                },
                 // Just now. The system has given what it left behind to another one.
                 Seen::Ended => parent(),
                 Seen::Unknown => return None,
@@ -63,9 +71,11 @@ impl Starter {
     }
 }
 
-fn passes_on(path: &std::path::Path) -> bool {
-    let name = path.file_name().and_then(|n| n.to_str());
-    name.is_some_and(|n| PASS_ON.contains(&n))
+fn passes_on(path: &std::path::Path) -> Option<bool> {
+    let name = path.file_name()?.to_str()?;
+    // Linux says so when the file was removed or replaced since.
+    let name = name.strip_suffix(" (deleted)").unwrap_or(name);
+    Some(PASS_ON.contains(&name))
 }
 
 /// What the system says about a program. It is known by its file and not by its name, which for a
@@ -128,7 +138,7 @@ fn program(id: pid_t) -> Seen {
     Seen::Runs(Program {
         parent: parent as pid_t,
         began,
-        passes_on: file.is_ok_and(|f| passes_on(&f)),
+        passes_on: file.ok().and_then(|f| passes_on(&f)),
     })
 }
 
@@ -144,7 +154,7 @@ mod tests {
         };
         let me = runs(std::process::id() as pid_t);
         assert_eq!(me.parent, unsafe { libc::getppid() });
-        assert!(!me.passes_on && me.began > 0);
+        assert!(me.passes_on == Some(false) && me.began > 0);
         let mut shell = std::process::Command::new("/bin/sh")
             .args(["-c", "read x; exit"])
             .stdin(std::process::Stdio::piped())
@@ -152,7 +162,7 @@ mod tests {
             .unwrap();
         let id = shell.id() as pid_t;
         let seen = runs(id);
-        assert!(seen.passes_on);
+        assert_eq!(seen.passes_on, Some(true));
         let it = |began| Starter { id, began };
         assert!(!it(seen.began).gone());
         assert!(it(seen.began + 1).gone(), "another one with the same id");
@@ -163,6 +173,38 @@ mod tests {
         }
         shell.wait().unwrap();
         assert!(it(seen.began).gone());
+    }
+
+    /// Not a test: what the next one starts.
+    #[test]
+    fn stand_in() {
+        if std::env::var_os("STAND_IN").is_some() {
+            let _ = std::io::stdin().read_line(&mut String::new());
+        }
+    }
+
+    /// An update can take the file away from a shell that runs. It must not be taken for the agent.
+    #[test]
+    fn a_shell_whose_file_is_gone_is_not_taken_for_the_agent() {
+        let dir = tempfile::tempdir().unwrap();
+        let shell = dir.path().join("dash");
+        std::fs::copy(std::env::current_exe().unwrap(), &shell).unwrap();
+        let mut c = std::process::Command::new(&shell)
+            .args(["--exact", "starter::tests::stand_in"])
+            .env("STAND_IN", "1")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let id = c.id() as pid_t;
+        let me = std::process::id() as pid_t;
+        assert_eq!(Starter::from(|| id).unwrap().id, me, "past the shell");
+        std::fs::remove_file(&shell).unwrap();
+        // Linux still knows its name. A Mac does not, and then nobody is watched.
+        let now = Starter::from(|| id).map(|s| s.id);
+        assert_eq!(now, (!cfg!(target_os = "macos")).then_some(me));
+        c.kill().unwrap();
+        c.wait().unwrap();
     }
 
     /// The first program of a Mac belongs to another user, so it tells this one nothing.
