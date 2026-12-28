@@ -168,8 +168,9 @@ impl Store {
             None | Some("") => None,
             Some(r) => Some(check_message_ref(self, slug, r)?),
         };
-        let sid = session_id(&self.conn, slug)?;
-        self.conn.execute(
+        let tx = crate::begin(&mut self.conn)?;
+        let sid = session_id(&tx, slug)?;
+        tx.execute(
             "INSERT INTO presence (session_id, activity, activity_section, activity_ref, activity_at)
              VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (session_id) DO UPDATE SET activity = excluded.activity,
@@ -177,13 +178,15 @@ impl Store {
                activity_at = excluded.activity_at",
             params![sid, text, section, reference, format_utc(secs)],
         )?;
-        Ok(())
+        tx.commit()
     }
 
     /// Clear the agent's line. Its next `say` does this too.
     pub fn clear_activity(&mut self, slug: &str) -> Result<()> {
-        let sid = session_id(&self.conn, slug)?;
-        clear_activity_row(&self.conn, sid)
+        let tx = crate::begin(&mut self.conn)?;
+        let sid = session_id(&tx, slug)?;
+        clear_activity_row(&tx, sid)?;
+        tx.commit()
     }
 
     /// The strip, worked out at `now` (seconds since the epoch) from a desk built at the

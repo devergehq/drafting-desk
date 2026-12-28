@@ -1,0 +1,8 @@
+Drafting Desk is where you and the user agree on a design before any code is written: requirements, questions with options, decisions with what was rejected and why, and sheets with diagrams. The user reads it in the browser, and only the user confirms, chooses and closes.
+
+How to work: drafting_find first, there may be a session already. drafting_start, then drafting_add with the requirements, quoting the ticket's own words. Put what you don't know to the user as a question with at least two options, and wait for the answer before you record the decision. drafting_read without `parts` shows what is open. drafting_export at the end, for the pull request.
+
+- What the user has confirmed stays in force until they confirm your change. Their answers are theirs: if you want something else, propose it with drafting_say.
+- To be woken when the user writes, run `drafting-desk inbox --session <slug> --wait` in the background. While it waits, drafting_inbox takes nothing.
+- Sections: problem, today, frontend, backend, data, workflows, requirements, decisions, plan, delivery.
+- Rules, rulings, links between areas and the Linear mirror have commands only: `drafting-desk --help`.

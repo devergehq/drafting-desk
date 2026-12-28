@@ -1177,14 +1177,17 @@ impl Store {
     }
 
     pub fn add_question(&mut self, project: &str, q: Question) -> Result<Question> {
-        let pid = project_id(&self.conn, project)?;
+        // Said first, as before.
+        project_id(&self.conn, project)?;
         check_state(&q.state)?;
         let reference = q.reference.trim().to_string();
         if reference.is_empty() {
             return Err(StoreError::Invalid("a question needs a ref".into()));
         }
         let at = now();
-        self.conn
+        let tx = begin(&mut self.conn)?;
+        let pid = project_id(&tx, project)?;
+        tx
             .execute(
                 "INSERT INTO questions (project_id, ref, question, owner, state, answer, answered_by, answered_on, ruling, url, keys, created_at, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)",
@@ -1213,6 +1216,7 @@ impl Store {
                 }
                 other => other.into(),
             })?;
+        tx.commit()?;
         self.question(project, &reference)
     }
 

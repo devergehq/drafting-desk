@@ -95,6 +95,7 @@ mod mac {
     /// Hold the service and ask everyone who says hello for the ticket `want`, twice.
     pub fn receive(service: &str, log: &str, want: &str) -> ! {
         let (name, log) = (CString::new(service).unwrap(), log.to_string());
+        let ready = log.clone();
         let want = CString::new(want).unwrap();
         unsafe {
             let l = xpc_connection_create_mach_service(name.as_ptr(), std::ptr::null_mut(), 1);
@@ -133,6 +134,7 @@ mod mac {
             });
             xpc_connection_set_event_handler(l, &accept);
             xpc_connection_resume(l);
+            write_down(&ready, "ready");
             dispatch_main()
         }
     }
@@ -159,11 +161,12 @@ mod mac {
             .output();
     }
 
-    /// Until `done`, for ten seconds at most. Whether it was.
+    /// Until `done`. Whether it was: a minute only ends a test that hangs. macOS checks each
+    /// new program before its first start, and that alone can take more than ten seconds.
     fn wait_for(done: impl Fn() -> bool) -> bool {
         let start = Instant::now();
         while !done() {
-            if start.elapsed() > Duration::from_secs(10) {
+            if start.elapsed() > Duration::from_secs(60) {
                 return false;
             }
             std::thread::sleep(Duration::from_millis(50));
@@ -328,18 +331,27 @@ mod mac {
                 &launchctl(),
                 &["bootstrap", &domain(), plist.to_str().unwrap()],
             );
-            Job { label, log }
+            let job = Job { label, log };
+            // Running before anything is sent to it: how long it takes to start is no part of
+            // what is tested.
+            let target = format!("{}/{}", domain(), job.label);
+            folder.run(&launchctl(), &["kickstart", &target]);
+            assert!(
+                wait_for(|| job.read().contains("ready")),
+                "{target} does not start"
+            );
+            job
+        }
+
+        fn read(&self) -> String {
+            std::fs::read_to_string(&self.log).unwrap_or_default()
         }
 
         /// What it was sent, once it has said hello and had time to be sent more.
         fn heard(&self) -> String {
-            let start = Instant::now();
-            let read = || std::fs::read_to_string(&self.log).unwrap_or_default();
-            while !read().contains("hello") && start.elapsed() < Duration::from_secs(5) {
-                std::thread::sleep(Duration::from_millis(20));
-            }
+            wait_for(|| self.read().contains("hello"));
             std::thread::sleep(Duration::from_millis(400));
-            read()
+            self.read().replacen("ready\n", "", 1)
         }
     }
 
@@ -377,8 +389,8 @@ mod mac {
     }
 
     /// In a home folder of its own and with a program that stands in for launchctl, so that
-    /// nothing real can be left. A loaded job is a file in `jobs`. Loading takes a moment, and
-    /// the test is killed in it: then the job is there only after the test has gone.
+    /// nothing real can be left. A loaded job is a file in `jobs`. Loading goes on until the test
+    /// has been killed: then the job is there only after the test has gone.
     fn a_killed_test_leaves_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let at = |name: &str| dir.path().join(name);
@@ -389,7 +401,8 @@ mod mac {
             r#"#!/bin/sh
 cd "$(dirname "$0")" || exit 1
 case "$1" in
-  bootstrap) : > loading; sleep 1; : > "jobs/$(basename "$3" .plist)"; : > loaded ;;
+  bootstrap) : > loading; n=0
+    while [ ! -e killed ] && [ $n -lt 1200 ]; do sleep 0.1; n=$((n+1)); done; : > "jobs/$(basename "$3" .plist)"; : > loaded ;;
   print) test -e "jobs/${2##*/}" ;;
   bootout) rm "jobs/${2##*/}" ;;
 esac
@@ -409,6 +422,7 @@ esac
         let early = !at("loaded").exists();
         test.kill().unwrap();
         test.wait().unwrap();
+        std::fs::write(at("killed"), "").unwrap();
         assert!(loading && early, "not killed while the job was loading");
         assert!(wait_for(|| at("loaded").exists()), "the job was not loaded");
         let empty = |name: &str| std::fs::read_dir(at(name)).unwrap().next().is_none();

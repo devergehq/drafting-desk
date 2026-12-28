@@ -454,7 +454,50 @@ Every command prints JSON. Exit 1 on an error, 3 for `coverage --strict` with ga
 | `sheet add … --section k` / `sheet place --session s S-n --section k` | Show a sheet on a section's page. |
 | `say --session s [--section k\|board] [--ref X-n] [--label "few words"] [--proposal "title" --touches a,b] "…"` | Post to the developer. **There is no way to post as the developer.** |
 | `inbox --session s [--wait] [--timeout n]` | What the developer wrote since the agent last looked, with a `next` hint each. Marks it read. With `--wait`, stamps the listening heartbeat while it waits. |
+| `mcp` | The agent tools over MCP, on standard input and output ([below](#the-agent-tools-mcp)). |
 | `activity --session s [--section k] [--item ref] "text"` / `--clear` | Says what the agent is doing, for the top bar. Optional; cleared by the next `say`. |
+
+## The agent tools (MCP)
+
+`drafting-desk mcp` offers eight tools to an agent session, so that it needs no shell command for
+the usual work. Each calls the same functions of the store as the command beside it. The commands
+stay as they are.
+
+| Tool | Stands for |
+|---|---|
+| `drafting_find` | `session list`, `project list` |
+| `drafting_start` | `session new` |
+| `drafting_read` | `session show`, `session desk`, `coverage`, `project show`, and the lists. Marks nothing. |
+| `drafting_add` | `req`, `point`, `decision`, `sheet`, `entry`, `ref`, `figure` and `question add` |
+| `drafting_change` | `req amend`, `sheet revise`, `link`, `withdraw`, `section`, `entry` and `figure set`, `session set --pr`, and the suggestion to close |
+| `drafting_say` | `say`, `activity` |
+| `drafting_inbox` | `inbox` without `--wait` |
+| `drafting_export` | `export`, `verify` |
+
+Only as commands: rules, rulings, requirements from a spec, answers to a project's questions,
+`point heard`, links between areas, the Linear mirror, a project's export, `inbox --wait` and
+`serve`.
+
+| Where | What |
+|---|---|
+| `crates/cli/src/mcp/tools.json` | The definitions. A session is shown them as they are here, and `check.rs` refuses any argument that is not in them, at every depth. |
+| `mcp/caller.rs` | Who calls: folder, workspace, session. Found out in this one place, before the store is opened. If it can't be told, nothing is opened or made. |
+| `mcp/files.rs` | Which files are read and written, see below. |
+| `crates/store/src/batch.rs` | A list is added or changed in one transaction: all of it, or none. |
+| `crates/store/src/repeat.rs` | Finds what an earlier call did, by its content. |
+| `crates/store/src/inbox.rs` | The one place that marks messages as read. |
+
+- **Nothing lives in the process between two calls.** The Millryte app starts one for each request.
+- **The same call sent twice does nothing the second time.** The answer names what was there and
+  where it stands. What the developer refused or agreed to withdraw is not brought back, and the
+  answer says that too. The same change with another reason is a new question.
+- **A message counts as read only if all of it is in the answer.** Those that don't fit stay unread
+  and are counted. `again` gives the ones that were marked last: read times are to the second, so
+  two looks within one second come back together. Older ones stay in `drafting_read`. While `inbox --wait` listens, the tool takes none.
+- **Files.** A figure is a real PNG in the session's working folder, a temporary folder (the
+  system's, or the one that `TMPDIR` or `CLAUDE_CODE_TMPDIR` names), or the home folder without `~/Library` and without anything below a folder whose name begins with a dot. Links
+  are followed first, and the opened file is asked where it is. An export goes to `docs/desk/<session>/` of a git repository, through no link.
+  If it finds what looks like a key, the tool offers no way around.
 
 ## The API
 
@@ -547,7 +590,9 @@ shaped what is here.
 **Confirming is the developer's, and an agent cannot do it by accident or with one
 command.**
 
-1. The CLI has no confirm command, and a test fails if one appears.
+1. The CLI has no confirm command, and a test fails if one appears. The agent tools have none
+   either: a test reads their source for the names of the functions that confirm, choose, answer or
+   close, and another calls every tool and compares all of the developer's answers.
 2. Every `POST` needs a `Host` naming the server on loopback (stops DNS rebinding), an
    `Origin` naming the server, and a JSON content type (stops other pages and form posts).
 3. Every confirm needs the developer cookie. The browser gets it by trading a one-time

@@ -1,0 +1,684 @@
+[
+ {
+  "name": "drafting_find",
+  "description": "Find design sessions and projects on Drafting Desk, newest first. Look here before you start one.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "text": {
+     "type": "string",
+     "description": "Words in the title, or a ticket such as DEV-123"
+    },
+    "project": {
+     "type": "string",
+     "description": "Only this project"
+    },
+    "closed": {
+     "type": "boolean",
+     "description": "Also closed ones"
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "drafting_start",
+  "description": "Start a design session from a ticket or an idea, before any code is written. The same title and source again gives the session that is there.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "title": {
+     "type": "string"
+    },
+    "ticket": {
+     "type": "string",
+     "description": "Such as DEV-123. Left out, it is an idea"
+    },
+    "source": {
+     "type": "string",
+     "description": "The ticket or the idea as written"
+    },
+    "tier": {
+     "type": "string",
+     "description": "lite or full",
+     "enum": [
+      "lite",
+      "full"
+     ]
+    },
+    "project": {
+     "type": "string",
+     "description": "The project it is an area of"
+    },
+    "area": {
+     "type": "string",
+     "description": "Its short name there"
+    }
+   },
+   "required": [
+    "title",
+    "source"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "drafting_read",
+  "description": "Read a session or a project. Without `parts` you get a summary: counts, what is open and what waits for the user.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "session": {
+     "type": "string",
+     "description": "The session's slug"
+    },
+    "project": {
+     "type": "string",
+     "description": "Instead of a session"
+    },
+    "parts": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "enum": [
+       "requirements",
+       "decisions",
+       "sheets",
+       "points",
+       "pages",
+       "messages",
+       "coverage",
+       "questions",
+       "rulings",
+       "rules",
+       "links",
+       "check"
+      ]
+     },
+     "description": "What to read in full"
+    },
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Only these, such as R-3 or D-2"
+    },
+    "waiting": {
+     "type": "boolean",
+     "description": "Only what is not confirmed"
+    },
+    "from": {
+     "type": "integer",
+     "description": "Read a long answer on from here, as it says at its beginning"
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "drafting_add",
+  "description": "Add items to a session: all of them or none. Returns their refs, such as R-3. A ref in `req` must exist already, so add requirements in a call of their own first. Something identical that is already there is not added twice. Nothing added is confirmed: only the user confirms.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "session": {
+     "type": "string",
+     "description": "The session's slug"
+    },
+    "requirements": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "kind": {
+        "type": "string",
+        "enum": [
+         "story",
+         "criterion",
+         "functional"
+        ]
+       },
+       "origin": {
+        "type": "string",
+        "description": "ticket only with its exact words in quote",
+        "enum": [
+         "ticket",
+         "developer",
+         "agent"
+        ]
+       },
+       "text": {
+        "type": "string"
+       },
+       "quote": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "kind",
+       "origin",
+       "text"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "points": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "section": {
+        "type": "string"
+       },
+       "title": {
+        "type": "string"
+       },
+       "question": {
+        "type": "string"
+       },
+       "context": {
+        "type": "string"
+       },
+       "options": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "label": {
+           "type": "string"
+          },
+          "title": {
+           "type": "string"
+          },
+          "summary": {
+           "type": "string"
+          },
+          "cost": {
+           "type": "string"
+          },
+          "undo": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "label",
+          "title"
+         ],
+         "additionalProperties": false
+        },
+        "description": "At least two"
+       },
+       "req": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "The requirements it is about, such as R-2"
+       }
+      },
+      "required": [
+       "section",
+       "title",
+       "question",
+       "options"
+      ],
+      "additionalProperties": false
+     },
+     "description": "Questions for the user"
+    },
+    "decisions": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "title": {
+        "type": "string"
+       },
+       "context": {
+        "type": "string"
+       },
+       "chosen": {
+        "type": "object",
+        "properties": {
+         "label": {
+          "type": "string"
+         },
+         "summary": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "label"
+        ],
+        "additionalProperties": false
+       },
+       "rejected": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "label": {
+           "type": "string"
+          },
+          "summary": {
+           "type": "string"
+          },
+          "reason": {
+           "type": "string",
+           "description": "Why it lost"
+          }
+         },
+         "required": [
+          "label",
+          "reason"
+         ],
+         "additionalProperties": false
+        }
+       },
+       "req": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "What it answers: `R-2` or `R-2:why`"
+       },
+       "resolves": {
+        "type": "string",
+        "description": "The question it settles, such as Q-2. Refused until the user has answered it, and unless `chosen.label` is the option they chose"
+       },
+       "supersedes": {
+        "type": "string",
+        "description": "The decision it replaces. One that the user has confirmed stays in force until they confirm this one"
+       },
+       "kind": {
+        "type": "string",
+        "enum": [
+         "design",
+         "pattern"
+        ]
+       },
+       "alias": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "title",
+       "chosen",
+       "req"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "sheets": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "kind": {
+        "type": "string",
+        "enum": [
+         "architecture",
+         "erd",
+         "uml",
+         "sequence",
+         "state",
+         "workflow",
+         "other"
+        ]
+       },
+       "title": {
+        "type": "string"
+       },
+       "body": {
+        "type": "string"
+       },
+       "mermaid": {
+        "type": "string",
+        "description": "Without fences"
+       },
+       "section": {
+        "type": "string"
+       },
+       "req": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "What it answers: `R-2` or `R-2:why`"
+       },
+       "supersedes": {
+        "type": "string",
+        "description": "The sheet it replaces, in the same way"
+       }
+      },
+      "required": [
+       "kind",
+       "title",
+       "req"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "notes": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "section": {
+        "type": "string"
+       },
+       "text": {
+        "type": "string"
+       },
+       "detail": {
+        "type": "string"
+       },
+       "state": {
+        "type": "boolean",
+        "description": "A row in the states table"
+       },
+       "tag": {
+        "type": "string",
+        "enum": [
+         "agreed",
+         "open",
+         "gap",
+         "info"
+        ]
+       },
+       "point": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "section",
+       "text"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "refs": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "at": {
+        "type": "string",
+        "description": "path:line or path:start-end"
+       },
+       "note": {
+        "type": "string"
+       },
+       "section": {
+        "type": "string"
+       },
+       "point": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "at"
+      ],
+      "additionalProperties": false
+     },
+     "description": "Places in the code"
+    },
+    "figures": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "png": {
+        "type": "string",
+        "description": "Full path of a PNG in your working folder, a temporary folder or the home folder"
+       },
+       "title": {
+        "type": "string"
+       },
+       "section": {
+        "type": "string"
+       },
+       "caption": {
+        "type": "string"
+       },
+       "point": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "png",
+       "title",
+       "section"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "questions": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "ref": {
+        "type": "string"
+       },
+       "question": {
+        "type": "string"
+       },
+       "owner": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "ref",
+       "question"
+      ],
+      "additionalProperties": false
+     },
+     "description": "Open questions of the project"
+    }
+   },
+   "required": [
+    "session"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "drafting_change",
+  "description": "Change or withdraw items: all of them or none. What the user has confirmed stays in force until they confirm the change, and a question they have answered stays until they agree; the answer then says that it waits for them.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "session": {
+     "type": "string",
+     "description": "The session's slug"
+    },
+    "changes": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "item": {
+        "type": "string",
+        "description": "Such as R-3, S-1, E-2, F-1, or a section's key"
+       },
+       "reason": {
+        "type": "string",
+        "description": "Needed to amend a requirement or withdraw"
+       },
+       "withdraw": {
+        "type": "boolean",
+        "description": "Take it out, with the reason"
+       },
+       "text": {
+        "type": "string",
+        "description": "Of a requirement, a note, a sheet or a section"
+       },
+       "detail": {
+        "type": "string",
+        "description": "Of a note, or a figure's caption"
+       },
+       "mermaid": {
+        "type": "string"
+       },
+       "tag": {
+        "type": "string",
+        "enum": [
+         "agreed",
+         "open",
+         "gap",
+         "info"
+        ]
+       },
+       "heading": {
+        "type": "string"
+       },
+       "summary": {
+        "type": "string"
+       },
+       "hide": {
+        "type": "boolean",
+        "description": "Hide the section"
+       },
+       "req": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "A sheet or decision also answers these"
+       }
+      },
+      "required": [
+       "item"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "pull_request": {
+     "type": "string",
+     "description": "https URL of its pull request"
+    },
+    "suggest_close": {
+     "type": "object",
+     "properties": {
+      "outcome": {
+       "type": "string",
+       "enum": [
+        "shipped",
+        "dropped"
+       ]
+      },
+      "reason": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "outcome",
+      "reason"
+     ],
+     "additionalProperties": false,
+     "description": "Only suggests it. The user closes the session, or not"
+    }
+   },
+   "required": [
+    "session"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "drafting_say",
+  "description": "Write to the user on the desk, next to what you mean, or propose a change there.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "session": {
+     "type": "string",
+     "description": "The session's slug"
+    },
+    "body": {
+     "type": "string",
+     "description": "Basic markdown"
+    },
+    "section": {
+     "type": "string",
+     "description": "A section's key, or board"
+    },
+    "item": {
+     "type": "string",
+     "description": "What it is about, such as Q-2"
+    },
+    "label": {
+     "type": "string",
+     "description": "Why it is there, up to 40 characters"
+    },
+    "proposal": {
+     "type": "string",
+     "description": "Makes it a proposal, with this title. The user accepts it or not"
+    },
+    "touches": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Sections it would change"
+    },
+    "working_on": {
+     "type": "string",
+     "description": "Instead of a message: one line on what you do now"
+    }
+   },
+   "required": [
+    "session"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "drafting_inbox",
+  "description": "What the user wrote or chose on the desk since you last looked. Marks it read. To be woken, run `drafting-desk inbox --session <slug> --wait` in the background instead.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "session": {
+     "type": "string",
+     "description": "The session's slug"
+    },
+    "again": {
+     "type": "boolean",
+     "description": "What your last look gave, once more, if it did not reach you. Older ones: drafting_read, part `messages`"
+    }
+   },
+   "required": [
+    "session"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "drafting_export",
+  "description": "Write a session's package to docs/desk/<session>/ in a git repository, and nowhere else. It stops if something looks like a key or a mail address, and says where. Or check that an exported package was not edited.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "session": {
+     "type": "string",
+     "description": "The session's slug"
+    },
+    "repo": {
+     "type": "string",
+     "description": "Full path of the repository"
+    },
+    "verify": {
+     "type": "string",
+     "description": "Instead: full path of an exported package in a docs/desk/ folder"
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  }
+ }
+]
