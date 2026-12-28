@@ -1467,6 +1467,67 @@ fn a_figure_is_read_from_the_allowed_places_only() {
     }
 }
 
+/// The folder for temporary files comes from the session's environment. No value of it opens the
+/// home folder, or more.
+#[test]
+fn a_temporary_folder_opens_only_itself() {
+    let home = Home::new();
+    let secret = put(&home, ".secret/x.png", &png(1));
+    let good = put(&home, ".given/y.png", &png(2));
+    symlink(&secret, home.path(".given/out.png")).unwrap();
+    symlink(home.path(".secret"), home.path(".given/out")).unwrap();
+    symlink(home.dir.path(), home.path("home-link")).unwrap();
+    let call = |png: &Path, name: &str, value: &std::ffi::OsStr| {
+        let mut c = session(&home);
+        c.env(name, value);
+        let figure = json!({ "png": png, "title": "t", "section": "frontend" });
+        call_by(
+            c,
+            "drafting_add",
+            json!({ "session": home.slug, "figures": [figure] }),
+        )
+    };
+    let above = home.dir.path().parent().unwrap().to_path_buf();
+    for name in ["TMPDIR", "CLAUDE_CODE_TMPDIR"] {
+        for value in [
+            PathBuf::from(""),
+            PathBuf::from(" "),
+            PathBuf::from("."),
+            PathBuf::from("../.secret"),
+            PathBuf::from("/"),
+            home.dir.path().to_path_buf(),
+            home.path("work/.."),
+            home.path("home-link"),
+            home.path("none"),
+            above.clone(),
+        ] {
+            let (said, failed) = call(&secret, name, value.as_os_str());
+            assert!(
+                failed && said.contains("is in no folder"),
+                "{name}={value:?}: {said}"
+            );
+        }
+        let given = home.path(".given");
+        for link in [
+            ".given/out.png",
+            ".given/out/x.png",
+            ".given/../.secret/x.png",
+        ] {
+            let (said, failed) = call(&home.path(link), name, given.as_os_str());
+            assert!(failed && said.contains("is in no folder"), "{link}: {said}");
+        }
+        let (said, failed) = call(&good, name, given.as_os_str());
+        assert!(!failed, "{said}");
+    }
+    // Without a home folder nothing can be told apart, so nothing is read.
+    let mut c = session(&home);
+    c.env_remove("HOME").env("TMPDIR", home.dir.path());
+    let figure = json!({ "png": secret, "title": "t", "section": "frontend" });
+    let given = json!({ "session": home.slug, "figures": [figure] });
+    let (said, failed) = call_by(c, "drafting_add", given);
+    assert!(failed && said.contains("is in no folder"), "{said}");
+}
+
 #[test]
 fn an_export_goes_into_docs_desk_of_a_repository_only() {
     let home = Home::new();

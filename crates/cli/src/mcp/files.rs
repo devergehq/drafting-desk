@@ -52,15 +52,18 @@ pub(super) fn figure(path: &str, caller: &Caller) -> Result<Vec<u8>, String> {
 }
 
 fn allowed(file: &Path, caller: &Caller) -> bool {
-    let home = caller.home.as_deref();
+    // Without it there is no telling what is hidden there.
+    let Some(home) = caller.home.as_deref() else {
+        return false;
+    };
     // A session that works in `/` or above the home folder would open all of it.
-    let above_home = |folder: &Path| home.is_some_and(|h| h.starts_with(folder));
+    let above_home = |folder: &Path| home.starts_with(folder);
     let everything = |folder: &Path| folder.parent().is_none();
     let folder = &caller.folder;
     if file.starts_with(folder) && !above_home(folder) && !everything(folder) {
         return true;
     }
-    let in_home = home.and_then(|h| file.strip_prefix(h).ok());
+    let in_home = file.strip_prefix(home).ok();
     let temporary = caller.temporary.iter().any(|t| {
         // A home folder inside a temporary one keeps its own rule.
         file.starts_with(t) && !everything(t) && !(in_home.is_some() && above_home(t))
