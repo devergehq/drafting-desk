@@ -207,13 +207,33 @@ fn export_while(
     let staging = format!(".{slug}.staging-{}", std::process::id());
     desk.remove(staging.as_ref())?;
     // Whatever goes wrong while writing, no staging directory is left in the repo.
-    if let Err(e) = desk.make(&staging).and_then(|new| new.write(&files)) {
-        let _ = desk.remove(staging.as_ref());
-        return Err(e);
-    }
+    let written = desk.make(&staging).and_then(|new| {
+        new.write(&files)?;
+        Ok(new)
+    });
+    let new = match written {
+        Ok(new) => new,
+        Err(e) => {
+            let _ = desk.remove(staging.as_ref());
+            return Err(e);
+        }
+    };
     at(Step::Written);
 
-    // Swap in. If the second rename fails, the previous package is put back.
+    let dir = repo.path().join("docs").join("desk").join(slug);
+    let moved = || {
+        StoreError::Invalid(format!(
+            "another program moved a folder on the way to `{}` while the package was written, so \
+             it is not there. Look what is there now, and export again",
+            dir.display()
+        ))
+    };
+    let is_new = |name: &str| {
+        let there = desk.existing(name).and_then(|there| there.is(&new));
+        there.unwrap_or(false)
+    };
+    // Swap in. If the second rename fails, or moves something else than what was written, the
+    // previous package is put back.
     let old = format!(".{slug}.old-{}", std::process::id());
     let had_previous = desk.holds(slug)?;
     if had_previous {
@@ -222,24 +242,29 @@ fn export_while(
             return Err(e);
         }
     }
-    if let Err(e) = desk.rename(&staging, slug) {
+    let swapped = desk.rename(&staging, slug).and_then(|()| {
+        if is_new(slug) {
+            return Ok(());
+        }
+        // Not ours, so it is not deleted.
+        desk.rename(slug, &staging)?;
+        Err(moved())
+    });
+    if let Err(e) = swapped {
         if had_previous {
             let _ = desk.rename(&old, slug);
         }
-        let _ = desk.remove(staging.as_ref());
+        if is_new(&staging) {
+            let _ = desk.remove(staging.as_ref());
+        }
         return Err(e);
     }
     at(Step::Swapped);
     if had_previous {
         desk.remove(old.as_ref())?;
     }
-    let dir = repo.path().join("docs").join("desk").join(slug);
-    if !is_still_there(repo, &desk, options.follow_links).unwrap_or(false) {
-        return Err(StoreError::Invalid(format!(
-            "another program moved a folder on the way to `{}` while the package was written, so \
-             it is not there. Look what is there now, and export again",
-            dir.display()
-        )));
+    if !is_new(slug) || !is_still_there(repo, &desk, options.follow_links).unwrap_or(false) {
+        return Err(moved());
     }
 
     let c = &pkg.coverage;
@@ -833,10 +858,10 @@ mod tests {
                         }
                     });
                     assert_eq!(all_in(&away), was, "{what}");
-                    // It never says that the package is where it is not.
-                    if place != before {
-                        assert!(got.is_err(), "{what}");
-                    }
+                    // It never says that the package is where it is not. A link in the package's
+                    // own place, put there in time, is replaced with the package.
+                    let replaced = place == before && [Step::Opened, Step::Written].contains(&step);
+                    assert_eq!(got.is_ok(), replaced, "{what}");
                     // The folder that was written in, wherever it is now.
                     let desk = match before.parent().unwrap().strip_prefix(&place) {
                         Ok(below) => root.join("moved").join(below),
@@ -849,6 +874,41 @@ mod tests {
                     assert_eq!(left.count(), 0, "{what}");
                 }
             }
+        }
+    }
+
+    /// The same with the folder that the files were written into, before it goes to its place.
+    #[test]
+    fn only_the_folder_that_was_written_goes_to_the_packages_place() {
+        for link in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            let pkg = a_package(&root);
+            let repo = root.join("repo");
+            fs::create_dir(&repo).unwrap();
+            let package = export(&pkg, &repo).unwrap().dir;
+            let away = root.join("away");
+            fs::create_dir(&away).unwrap();
+            fs::write(away.join("keep.md"), "not yours").unwrap();
+            let slug = &pkg.session.slug;
+            let staging = package.with_file_name(format!(".{slug}.staging-{}", std::process::id()));
+
+            let open = Folder::open(&repo).unwrap();
+            let got = export_while(&pkg, &open, ExportOptions::default(), |now| {
+                if now == Step::Written {
+                    fs::rename(&staging, root.join("moved")).unwrap();
+                    if link {
+                        symlink(&away, &staging).unwrap();
+                    } else {
+                        fs::rename(&away, &staging).unwrap();
+                    }
+                }
+            });
+            assert!(got.is_err(), "link {link}");
+            // The package from before is back, and the other program's files are all there.
+            assert!(!package.is_symlink() && verify(&package).unwrap().ok);
+            let kept = fs::read_to_string(staging.join("keep.md")).unwrap();
+            assert_eq!(kept, "not yours", "link {link}");
         }
     }
 }
