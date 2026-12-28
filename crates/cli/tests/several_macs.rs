@@ -1023,14 +1023,60 @@ fn an_agent_tool_gives_a_message_once_and_again_only_if_it_was_lost() {
     let new = write(&h, "And this");
     assert_eq!(look(5, &[3], true), [m, new]);
     assert!(look(6, &[], false).is_empty());
+    // Call 5 was lost, and the one before it was not: only what call 5 had comes.
+    let args = json!({"session": h.slug, "again": true});
+    let mut who = caller(17);
+    who["lost"] = json!([format!("{:032x}", 5)]);
+    let v = from_the_laptop(&h, &who, "drafting_inbox", args).unwrap();
+    assert_eq!(ids(&v), [m, new]);
+    assert_eq!(v["note"], Value::Null, "a new look, not the last one");
     // A lost command and a lost tool are the same thing.
     let mut who = caller(7);
-    who["lost"] = json!([format!("{:032x}", 5)]);
+    who["lost"] = json!([format!("{:032x}", 17)]);
     let args = ["inbox", &format!("--session={}", h.slug)];
     assert_eq!(
         ids(&said(&Call::new(&h, &who, &[], &args).run().0)),
         [m, new]
     );
+}
+
+/// One message arrived, the answer with the next one was lost: `again` gives the lost one, and not
+/// the one before it.
+#[test]
+fn again_after_a_lost_look_gives_the_lost_messages_and_not_older_ones() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    let look = |number: u32, lost: &[u32], again: bool| {
+        let mut who = caller(number);
+        who["lost"] = lost.iter().map(|n| format!("{n:032x}")).collect();
+        let what = json!({"session": h.slug, "again": again});
+        from_the_laptop(&h, &who, "drafting_inbox", what).unwrap()
+    };
+    let one = write(&h, "One");
+    assert_eq!(ids(&look(1, &[], false)), [one]);
+    let two = write(&h, "Two");
+    assert_eq!(ids(&look(2, &[], false)), [two]);
+    let v = look(3, &[2], true);
+    assert_eq!((ids(&v), &v["unread_left"]), (vec![two], &json!(0)));
+}
+
+/// The lost answer had no message of this session: `again` still gives the last look.
+#[test]
+fn again_after_another_lost_answer_still_gives_the_last_look() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    let m = write(&h, "Good");
+    let what = json!({"session": h.slug});
+    let v = from_the_laptop(&h, &caller(1), "drafting_inbox", what.clone()).unwrap();
+    assert_eq!(ids(&v), [m]);
+    from_the_laptop(&h, &caller(2), "drafting_read", what).unwrap();
+    // New since, and not what was asked for.
+    write(&h, "And this");
+    let mut who = caller(3);
+    who["lost"] = json!([format!("{:032x}", 2)]);
+    let again = json!({"session": h.slug, "again": true});
+    let v = from_the_laptop(&h, &who, "drafting_inbox", again).unwrap();
+    assert_eq!((ids(&v), &v["unread_left"]), (vec![m], &json!(1)));
 }
 
 #[test]

@@ -4,7 +4,7 @@
 //! same moment never get the same message. Only what is handed out is marked.
 //!
 //! From another Mac, an answer can be lost on the way. The next call names the lost one, and what
-//! that had marked is unread again first, in the same transaction ([`Store::has_lost`]).
+//! that had marked is unread again first, in the same transaction ([`Store::taking`]).
 
 use rusqlite::params;
 
@@ -47,22 +47,42 @@ impl Store {
         self.taking(|s| Ok(s.take(slug, secs, &mut all)?.messages))
     }
 
+    /// Take back what this caller's lost answers had marked, as each look does first. Whether a
+    /// message of this session is unread again by it: a lost answer can also be one that marked
+    /// nothing, or messages of another session.
+    pub fn take_back_lost(&mut self, slug: &str) -> Result<bool> {
+        if !self.has_lost() {
+            return Ok(false);
+        }
+        // Counted inside the write, so what the user writes meanwhile is not taken for a lost one.
+        let back = self.whole(|s| {
+            let before = s.unread(slug)?;
+            s.take_back()?;
+            Ok(s.unread(slug)? > before)
+        })?;
+        self.nothing_lost_now();
+        Ok(back)
+    }
+
     /// Whether this caller has lost answers that were not taken back yet.
-    pub fn has_lost(&self) -> bool {
+    fn has_lost(&self) -> bool {
         self.working.as_ref().is_some_and(|w| !w.lost.is_empty())
+    }
+
+    /// Once the marks are back, and not before: a write that failed is tried again whole.
+    fn nothing_lost_now(&mut self) {
+        if let Some(w) = &mut self.working {
+            w.lost.clear();
+        }
     }
 
     /// One look, in one transaction, after what was lost is unread again. That is done once.
     fn taking<T>(&mut self, look: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
         let done = self.whole(|s| {
-            if let Some(w) = &s.working {
-                s.take_back(&w.mac, &w.lost)?;
-            }
+            s.take_back()?;
             look(s)
         })?;
-        if let Some(w) = &mut self.working {
-            w.lost.clear();
-        }
+        self.nothing_lost_now();
         Ok(done)
     }
 

@@ -427,15 +427,18 @@ impl Store {
 
     /// Give out again what these calls read and never delivered. Only what the same Mac's calls
     /// marked, and only while that mark stands.
-    pub(crate) fn take_back(&self, mac: &str, lost: &[String]) -> Result<()> {
-        for call in lost {
+    pub(crate) fn take_back(&self) -> Result<()> {
+        let Some(w) = &self.working else {
+            return Ok(());
+        };
+        for call in &w.lost {
             self.conn.execute(
                 "DELETE FROM message_reads WHERE message_id IN (SELECT message_id FROM reads_by_call WHERE mac = ?1 AND call = ?2)",
-                params![mac, call],
+                params![w.mac, call],
             )?;
             self.conn.execute(
                 "DELETE FROM reads_by_call WHERE mac = ?1 AND call = ?2",
-                params![mac, call],
+                params![w.mac, call],
             )?;
         }
         Ok(())

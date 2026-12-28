@@ -445,8 +445,9 @@ fn inbox(store: &mut Store, given: &Value) -> Done<Value> {
     let session = or_empty(given, "session");
     let closed = store.session(&session)?.closed.is_some();
     let mut messages = Vec::new();
-    // The last look was lost on the way: then it is looked at anew, and those come first.
-    let again = flag(given, "again") && !store.has_lost();
+    // The last look was lost on the way: its messages are unread again, and a new look gives them.
+    // If another answer was lost, the last look is what was asked for.
+    let again = flag(given, "again") && !store.take_back_lost(&session)?;
     let taken = if again {
         let taken = store.inbox_again(&session)?;
         let desk = store.desk(&session)?;
