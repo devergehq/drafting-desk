@@ -314,6 +314,7 @@ name = "drafting-desk-store"
 version = "0.24.0"
 dependencies = [
  "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

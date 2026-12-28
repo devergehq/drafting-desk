@@ -1122,3 +1122,53 @@ fn a_package_json_from_0_18_0_keeps_its_digest() {
     let v = verify(dir.path()).unwrap();
     assert!(v.ok, "{v:?}");
 }
+
+/// Somebody may keep `docs` in another place. Their own command goes there, as it always did.
+#[cfg(unix)]
+#[test]
+fn a_link_is_followed_only_if_the_caller_says_so() {
+    use std::os::unix::fs::symlink;
+    let (s, slug) = filled_store();
+    let pkg = s.package(&slug).unwrap();
+    let session = format!("docs/desk/{slug}");
+    for link in ["docs", "docs/desk", &session] {
+        let dir = tempfile::tempdir().unwrap();
+        let (repo, away) = (dir.path().join("repo"), dir.path().join("away"));
+        let at = repo.join(link);
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        fs::create_dir(&away).unwrap();
+        symlink(&away, &at).unwrap();
+        let no = export(&pkg, &repo).unwrap_err().to_string();
+        assert!(no.contains("is a link"), "{link}: {no}");
+        assert_eq!(fs::read_dir(&away).unwrap().count(), 0, "{link}");
+
+        let options = ExportOptions {
+            follow_links: true,
+            ..Default::default()
+        };
+        let report = export_with(&pkg, &repo, options).unwrap();
+        assert_eq!(report.dir, repo.join(&session));
+        assert!(verify(&report.dir).unwrap().ok, "{link}");
+        // A link in the package's own place is replaced, and what it led to stays.
+        let there = fs::read_dir(&away).unwrap().count();
+        assert_eq!(there, usize::from(link != session), "{link}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_export_that_cannot_be_written_leaves_the_one_before() {
+    use std::os::unix::fs::PermissionsExt;
+    let (s, slug) = filled_store();
+    let repo = tempfile::tempdir().unwrap();
+    let pkg = s.package(&slug).unwrap();
+    let dir = export(&pkg, repo.path()).unwrap().dir;
+    let desk = dir.parent().unwrap();
+    let to = |mode| fs::set_permissions(desk, fs::Permissions::from_mode(mode)).unwrap();
+    to(0o555);
+    let failed = export(&pkg, repo.path());
+    to(0o755);
+    assert!(failed.is_err());
+    assert!(verify(&dir).unwrap().ok);
+    assert_eq!(fs::read_dir(desk).unwrap().count(), 1);
+}

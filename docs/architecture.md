@@ -499,6 +499,7 @@ Only as commands: rules, rulings, requirements from a spec, answers to a project
 - **Files.** A figure is a real PNG in the session's working folder, a temporary folder (the
   system's, or the one that `TMPDIR` or `CLAUDE_CODE_TMPDIR` names), or the home folder without `~/Library` and without anything below a folder whose name begins with a dot. Links
   are followed first, and the opened file is asked where it is. An export goes to `docs/desk/<session>/` of a git repository, through no link.
+  `crates/store/src/folder.rs` holds the folders open: all writing, exchanging and deleting is done in the folder that was opened, whatever is at its path by then. The command `export` follows a link that is there when it starts, and writes in the same way.
   If it finds what looks like a key, the tool offers no way around.
 
 ## The API
@@ -593,7 +594,7 @@ agreement kept in the Millryte repository (`docs/mac-agreement.md`). **Without M
 | Part | Where | What it does |
 |---|---|---|
 | Where the records are | `this_mac` in `crates/store/src/caller.rs` | Reads `mac.json` before a store is opened, for each command, look and page request. On a joined Mac, or if the file is not understood, a command ends with 78, a page gets a 503, and no store is opened or made. Not read in safe mode. |
-| Who calls | `Caller` in the same file | `MILLRYTE_CALLER` for a command, the header `Millryte-Caller` for a page. What it says counts, and folder and environment say nothing. One that is not understood is refused: 78, or a 400. A command on the Mac with the records without it takes the Mac from `mac.json`, and the rest from its folder and environment. |
+| Who calls | `Caller` in the same file | `MILLRYTE_CALLER` for a command, the header `Millryte-Caller` for a page. What it says counts, and folder and environment say nothing. One that is not understood, or does not say `here`, is refused: 78, or a 400. A command on the Mac with the records without it takes the Mac from `mac.json`, and the rest from its folder and environment. |
 | Who wrote what | `work_for`, the tables `macs`, `agents` and `written` | Triggers of this connection alone note the agent with each row, in the same write. Shown beside a record as `writers`, never in it, so an export names no Mac. When you agree to an agent's edit, the words stay that agent's. |
 | Rows from before | the table `old_rows_mac` | The first Mac with the records is noted once and for good, by a page server before it first answers. `/health` shows its id. |
 | The start line of a page server | `this_mac` in `crates/server/src/from.rs` | If it names another Mac than `mac.json`, the server ends with 78 before the store is opened. If `mac.json` names another one later, every request gets a 503. |

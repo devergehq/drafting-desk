@@ -1,8 +1,9 @@
 //! Who a command or a page change comes from, when Millryte joins several Macs.
 //!
 //! The Millryte app says it in one JSON object (`MILLRYTE_CALLER` for a command, the header
-//! `Millryte-Caller` for a page). The object is a claim that can only take rights away: nothing
-//! in it confirms, chooses or answers anything. Without it, and without a `mac.json`, nothing in
+//! `Millryte-Caller` for a page). The object is a claim that takes rights away: nothing in it
+//! confirms, chooses or answers anything. With `here` = false an export needs no repository, so
+//! `here` has to be said, and what is not said is refused. Without it, and without a `mac.json`, nothing in
 //! this file does anything, and no row is written that was not written before.
 //!
 //! **Who wrote a row** is kept beside it, in `written`, and never in it, so that no row from
@@ -105,7 +106,10 @@ impl Caller {
         };
         Ok(Caller {
             mac: Mac::read(&v, "mac", "mac_name")?,
-            here: yes(&v, "here")?,
+            here: match &v["here"] {
+                Value::Null => return Err("`here` is missing".into()),
+                _ => yes(&v, "here")?,
+            },
             project: text(&v, "project")?,
             workspace: text(&v, "workspace")?,
             session: text(&v, "session")?,

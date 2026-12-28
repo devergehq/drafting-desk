@@ -1349,11 +1349,15 @@ fn an_agent_tool_exports_for_another_mac_to_no_other_place() {
         symlink(&repo, call.folder.join("link")).unwrap();
         call
     };
-    let beside = h.path("call-1-and-more");
+    // Its name begins as the folder of the call does, and it is another one.
+    let call = new();
+    let mut beside = call.folder.clone().into_os_string();
+    beside.push("-and-more");
     std::fs::create_dir_all(&beside).unwrap();
+    let no = export(call, beside.into());
+    assert!(no.contains(outside), "{no}");
     for to in [
         repo.clone(),
-        beside,
         h.path("not-there"),
         h.dir.path().to_path_buf(),
         PathBuf::from("/"),
@@ -1463,6 +1467,32 @@ fn on_this_mac_no_argument_exports_into_a_folder_without_a_repository() {
                 let no = export(more);
                 assert!(no.contains("is not an argument of this tool"), "{no}");
             }
+        }
+    }
+    // Nor does a caller that leaves `here` out, or says it in another way.
+    for joined in [false, true] {
+        if !joined {
+            std::fs::remove_file(h.path(".millryte/mac.json")).unwrap();
+        } else {
+            has_the_records(&h, TOWER, "Tower");
+        }
+        for here in [
+            None,
+            Some(json!(null)),
+            Some(json!("false")),
+            Some(json!(0)),
+        ] {
+            let mut who = caller(1);
+            match &here {
+                Some(v) => who["here"] = v.clone(),
+                None => drop(who.as_object_mut().unwrap().remove("here")),
+            }
+            let mut c = h.desk();
+            c.current_dir(&plain)
+                .env("MILLRYTE_CALLER", who.to_string());
+            let what = json!({"session": h.slug, "repo": plain});
+            let no = tool(c, "drafting_export", what).unwrap_err();
+            assert!(no.contains("MILLRYTE_CALLER cannot be used"), "{no}");
         }
     }
     assert_eq!(std::fs::read_dir(&plain).unwrap().count(), 0);

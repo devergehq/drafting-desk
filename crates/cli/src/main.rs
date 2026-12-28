@@ -2018,6 +2018,7 @@ fn run(
             let options = ExportOptions {
                 with_source,
                 accept_findings,
+                follow_links: true,
             };
             several_macs::may_touch(&repo)?;
             let report = export_with(&pkg, &repo, options)?;
