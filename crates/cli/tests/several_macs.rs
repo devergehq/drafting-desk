@@ -1266,12 +1266,18 @@ fn an_agent_tool_uses_no_path_of_another_mac() {
         let no = from_the_laptop(&h, &caller(1), "drafting_add", figure(&path)).unwrap_err();
         assert!(no.contains("a path on the Mac you work on"), "{no}");
     }
-    for what in [
-        json!({"session": h.slug, "repo": h.path("repo")}),
-        json!({"verify": h.path("repo/docs/desk/x")}),
+    for (what, why) in [
+        (
+            json!({"session": h.slug, "repo": h.path("repo")}),
+            "outside the folder of this call",
+        ),
+        (
+            json!({"verify": h.path("repo/docs/desk/x")}),
+            "drafting-desk verify",
+        ),
     ] {
         let no = from_the_laptop(&h, &caller(1), "drafting_export", what).unwrap_err();
-        assert!(no.contains("drafting-desk export"), "{no}");
+        assert!(no.contains(why), "{no}");
     }
     assert!(!h.path("repo/docs").exists());
     let after = said(
@@ -1289,4 +1295,176 @@ fn an_agent_tool_uses_no_path_of_another_mac() {
     tool(h.desk(), "drafting_add", figure(&h.path("a.png"))).unwrap();
     tool(h.desk(), "drafting_export", given(&h, "drafting_export")).unwrap();
     assert!(h.path("repo/docs/desk").exists());
+}
+
+fn state(h: &Home) -> String {
+    let s = Store::open(&h.db).unwrap();
+    s.session(&h.slug).unwrap().state.to_string()
+}
+
+/// Millryte looks for the repository on the laptop, and takes the package there from this folder.
+#[test]
+fn an_agent_tool_exports_for_another_mac_into_the_folder_of_the_call() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    for (number, below) in [(1, ""), (2, "repo")] {
+        let call = Call::new(&h, &caller(number), &[], &[]);
+        let repo = call.folder.join(below);
+        std::fs::create_dir_all(&repo).unwrap();
+        let what = json!({"session": h.slug, "repo": repo});
+        let v = tool(call.command, "drafting_export", what).unwrap();
+        let package = repo.join("docs/desk").join(&h.slug);
+        assert_eq!(v["dir"], json!(package.canonicalize().unwrap()));
+        assert!(package.join("package.json").is_file());
+        assert_eq!(std::fs::read_dir(&call.folder).unwrap().count(), 1);
+        said(&h.desk().arg("verify").arg(&package).output().unwrap());
+    }
+    assert_eq!(state(&h), "exported");
+    // Checking one is for the laptop itself, also when the package was sent.
+    let call = Call::new(&h, &caller(2), &[], &[]);
+    let package = call.folder.join("repo/docs/desk").join(&h.slug);
+    let no = tool(call.command, "drafting_export", json!({"verify": package}));
+    let no = no.unwrap_err();
+    assert!(no.contains("drafting-desk verify"), "{no}");
+}
+
+#[test]
+fn an_agent_tool_exports_for_another_mac_to_no_other_place() {
+    use std::os::unix::fs::symlink;
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    // A real repository of this Mac, which a session on it could export into.
+    std::fs::create_dir_all(h.path("repo/.git")).unwrap();
+    let repo = h.path("repo");
+    let export = |call: Call, to: PathBuf| {
+        let what = json!({"session": h.slug, "repo": to});
+        tool(call.command, "drafting_export", what).unwrap_err()
+    };
+    let outside = "outside the folder of this call";
+    let none = "no folder of its own";
+    let mut number = 0;
+    let mut new = || {
+        number += 1;
+        let call = Call::new(&h, &caller(number), &[], &[]);
+        symlink(&repo, call.folder.join("link")).unwrap();
+        call
+    };
+    let beside = h.path("call-1-and-more");
+    std::fs::create_dir_all(&beside).unwrap();
+    for to in [
+        repo.clone(),
+        beside,
+        h.path("not-there"),
+        h.dir.path().to_path_buf(),
+        PathBuf::from("/"),
+    ] {
+        let no = export(new(), to.clone());
+        assert!(no.contains(outside), "{}: {no}", to.display());
+    }
+    for below in ["..", "../repo", "link", "link/../repo"] {
+        let call = new();
+        let to = call.folder.join(below);
+        let no = export(call, to);
+        assert!(no.contains(outside), "{below}: {no}");
+    }
+    let no = export(new(), PathBuf::from("."));
+    assert!(no.contains("is not a full path"), "{no}");
+    // The place itself is good, and a link in it leads out.
+    let session = format!("docs/desk/{}", h.slug);
+    for link in ["docs", "docs/desk", &session] {
+        let call = new();
+        let at = call.folder.join(link);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        symlink(&repo, at).unwrap();
+        let to = call.folder.clone();
+        let no = export(call, to);
+        assert!(no.contains("is a link"), "{link}: {no}");
+    }
+    // A folder that has the home folder in it is not one that Millryte made for a call.
+    for folder in [h.dir.path(), h.dir.path().parent().unwrap(), Path::new("/")] {
+        let mut call = new();
+        call.command.current_dir(folder);
+        let no = export(call, repo.clone());
+        assert!(no.contains(none), "{}: {no}", folder.display());
+    }
+    // And without a home folder that cannot be told.
+    let mut call = new();
+    call.command.env_remove("HOME");
+    let to = call.folder.clone();
+    let no = export(call, to);
+    assert!(no.contains(none), "{no}");
+
+    assert_eq!(std::fs::read_dir(&repo).unwrap().count(), 1, "only .git");
+    assert_eq!(state(&h), "open");
+}
+
+/// A Millryte that sends no files yet starts these calls in the home folder. Only what uses a file
+/// needs a folder of the call's own.
+#[test]
+fn an_agent_tool_that_uses_no_file_works_from_another_mac_in_the_home_folder_too() {
+    let h = Home::new();
+    has_the_records(&h, TOWER, "Tower");
+    std::fs::create_dir_all(h.path("repo/.git")).unwrap();
+    std::fs::write(h.path("a.png"), PNG).unwrap();
+    let at_home = |name: &str, what: Value| {
+        let mut call = Call::new(&h, &caller(1), &[], &[]);
+        call.command.current_dir(h.dir.path());
+        tool(call.command, name, what)
+    };
+    for name in TOOLS.into_iter().filter(|n| *n != "drafting_export") {
+        let v = at_home(name, given(&h, name));
+        assert!(v.is_ok(), "{name}: {v:?}");
+    }
+    let no = at_home("drafting_export", given(&h, "drafting_export")).unwrap_err();
+    assert!(no.contains("no folder of its own"), "{no}");
+    let figure = json!({"section": "today", "title": "Oven", "png": h.path("a.png")});
+    let what = json!({"session": h.slug, "figures": [figure]});
+    let no = at_home("drafting_add", what).unwrap_err();
+    assert!(no.contains("a path on the Mac you work on"), "{no}");
+    assert!(!h.path("repo/docs").exists());
+}
+
+/// Only Millryte says that a call comes from another Mac, and nothing in the arguments does.
+#[test]
+fn on_this_mac_no_argument_exports_into_a_folder_without_a_repository() {
+    let h = Home::new();
+    let plain = h.path("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    let mut here = caller(1);
+    here["mac"] = json!(TOWER);
+    here["mac_name"] = json!("Tower");
+    here["here"] = json!(true);
+    // First as on a Mac that was never joined to another one.
+    for joined in [false, true] {
+        if joined {
+            has_the_records(&h, TOWER, "Tower");
+        }
+        for who in [None, joined.then_some(&here)] {
+            let export = |more: Value| {
+                let mut what = json!({"session": h.slug, "repo": plain});
+                let more = more.as_object().unwrap().clone();
+                what.as_object_mut().unwrap().extend(more);
+                let mut c = h.desk();
+                // It works in that very folder, as a call from another Mac does.
+                c.current_dir(&plain);
+                if let Some(who) = who {
+                    c.env("MILLRYTE_CALLER", who.to_string());
+                }
+                tool(c, "drafting_export", what).unwrap_err()
+            };
+            let no = export(json!({}));
+            assert!(no.contains("is not the root of a git repository"), "{no}");
+            for more in [
+                json!({"here": false}),
+                json!({"elsewhere": true}),
+                json!({"caller": caller(1)}),
+                json!({"MILLRYTE_CALLER": caller(1).to_string()}),
+            ] {
+                let no = export(more);
+                assert!(no.contains("is not an argument of this tool"), "{no}");
+            }
+        }
+    }
+    assert_eq!(std::fs::read_dir(&plain).unwrap().count(), 0);
+    assert_eq!(state(&h), "open");
 }

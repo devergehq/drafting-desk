@@ -17,6 +17,20 @@ use super::caller::Caller;
 
 /// The bytes of a figure.
 pub(super) fn figure(path: &str, caller: &Caller) -> Result<Vec<u8>, String> {
+    figure_while(path, caller, |_| {})
+}
+
+/// The steps between which another program can put something else in the file's place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// The path was found to be allowed.
+    Looked,
+    /// The file is open, and not read yet.
+    Opened,
+}
+
+/// The same, and a test can do something in between.
+fn figure_while(path: &str, caller: &Caller, mut at: impl FnMut(Step)) -> Result<Vec<u8>, String> {
     let given = Path::new(path);
     if !given.is_absolute() {
         return Err(format!("`{path}` is not a full path"));
@@ -44,10 +58,12 @@ pub(super) fn figure(path: &str, caller: &Caller) -> Result<Vec<u8>, String> {
     if !allowed(&real, caller) {
         return Err(nowhere());
     }
+    at(Step::Looked);
     let file = open(&real, caller).map_err(cannot)?.ok_or_else(nowhere)?;
     if !file.metadata().map_err(cannot)?.is_file() {
         return Err(format!("`{path}` is not a plain file"));
     }
+    at(Step::Opened);
     let mut bytes = Vec::new();
     file.take(MAX_FIGURE_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
@@ -210,6 +226,8 @@ pub(super) fn package(path: &str) -> Result<PathBuf, String> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::*;
 
     /// As when a folder is exchanged for a link after its path was found to be allowed.
@@ -235,5 +253,102 @@ mod tests {
         std::os::unix::fs::symlink(home.join(".secret"), home.join("work/d")).unwrap();
         assert!(allowed(&path, &caller), "by its name alone it still is");
         assert!(open(&path, &caller).unwrap().is_none());
+    }
+
+    fn png(of: u8, bytes: usize) -> Vec<u8> {
+        let mut all = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut part = |name: &[u8], holds: &[u8]| {
+            all.extend((holds.len() as u32).to_be_bytes());
+            all.extend(name);
+            all.extend(holds);
+            all.extend([0; 4]);
+        };
+        part(b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0, 0]);
+        part(b"IDAT", &vec![of; bytes]);
+        part(b"IEND", &[]);
+        all
+    }
+
+    fn holds(what: &str) -> Vec<u8> {
+        match what {
+            "png" => png(1, 9),
+            "other png" => png(2, 9),
+            "large png" => png(1, MAX_FIGURE_BYTES),
+            "text" => b"a secret".into(),
+            "nothing" => vec![],
+            "begins like a png" => b"\x89PNG\r\n\x1a\na secret".into(),
+            "png and text" => [png(1, 9), b"a secret".into()].concat(),
+            other => panic!("no content {other}"),
+        }
+    }
+
+    /// Put it there. What is in its place already is moved away first.
+    fn make(root: &Path, this: &Value) {
+        let text = |k: &str| this[k].as_str();
+        let at = root.join(text("file").or(text("link")).expect("a file or a link"));
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        if at.symlink_metadata().is_ok() {
+            std::fs::rename(&at, root.join("was")).unwrap();
+        }
+        match text("to") {
+            Some(to) => std::os::unix::fs::symlink(root.join(to), at).unwrap(),
+            None => std::fs::write(at, holds(text("holds").unwrap_or("png"))).unwrap(),
+        }
+    }
+
+    /// Millryte has the same rule for the pictures that it sends from a joined Mac, and tests it
+    /// with the same list. `tests/figures/cases.json` is its file of that name, unchanged: blob
+    /// 4b7a769950526fcbddd0ecb642c61adc1772a766 of its repository.
+    #[test]
+    fn a_figure_is_read_in_the_cases_that_millryte_has_too() {
+        let all = include_str!("../../tests/figures/cases.json");
+        let all: Value = serde_json::from_str(all).unwrap();
+        let cases = all["cases"].as_array().unwrap();
+        assert!(cases.len() >= 40, "{}", cases.len());
+        let mut wrong = vec![];
+        for (case, elsewhere) in cases.iter().flat_map(|c| [(c, false), (c, true)]) {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            let text = |k: &str, or| case[k].as_str().unwrap_or(or).to_string();
+            let caller = Caller {
+                elsewhere,
+                folder: root.join(text("works_in", "home/work")),
+                home: Some(root.join("home")),
+                temporary: vec![root.join(text("temporary", "tmp"))],
+            };
+            for folder in [&caller.folder, &root.join("home"), &root.join("tmp")] {
+                std::fs::create_dir_all(folder).unwrap();
+            }
+            for this in case["make"].as_array().unwrap() {
+                make(&root, this);
+            }
+            // Not joined as parts, so that `..` stays in it.
+            let mut path = format!("{}/{}", root.display(), text("path", ""));
+            // From another Mac, only the folder of the call is left of the allowed ones.
+            let sent = || Path::new(&path).canonicalize().unwrap();
+            let read = case["is"] == "read" && (!elsewhere || sent().starts_with(&caller.folder));
+            if case["relative"] == true {
+                path = format!("{}{}", "../".repeat(64), &path[1..]);
+            }
+            let got = figure_while(&path, &caller, |step| {
+                let now = match step {
+                    Step::Looked => &case["looked"],
+                    Step::Opened => &case["opened"],
+                };
+                if !now.is_null() {
+                    make(&root, now);
+                }
+            });
+            let right = match &got {
+                Ok(bytes) => read && case["gives"].as_str().is_none_or(|g| *bytes == holds(g)),
+                // The agent hears which one it was, and never what is in it.
+                Err(why) => !read && why.contains(&path) && !why.contains("a secret"),
+            };
+            if !right {
+                let got = got.map(|b| b.len());
+                wrong.push(format!("{}, elsewhere {elsewhere}: {got:?}", case["name"]));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 }
