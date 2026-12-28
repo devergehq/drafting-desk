@@ -3,7 +3,8 @@
 
 use std::path::PathBuf;
 
-use crate::several_macs::call_folder;
+use crate::export_to::FromAnotherMac;
+use crate::several_macs::{call_folder, home};
 
 /// What a tool has to know of the session that calls, beside who it is
 /// ([`crate::several_macs::Millryte::who`]).
@@ -17,6 +18,15 @@ pub(super) struct Caller {
     pub home: Option<PathBuf>,
     /// Where it may keep temporary files, with no link left in them.
     pub temporary: Vec<PathBuf>,
+}
+
+impl Caller {
+    pub fn sent_call(&self) -> Option<FromAnotherMac> {
+        self.elsewhere.then(|| FromAnotherMac {
+            folder: self.folder.clone(),
+            home: self.home.clone(),
+        })
+    }
 }
 
 fn named(name: &str) -> Option<String> {
@@ -49,7 +59,7 @@ pub(super) fn find(elsewhere: bool) -> Result<Caller, String> {
     Ok(Caller {
         elsewhere,
         folder,
-        home: named("HOME").map(PathBuf::from).and_then(real),
+        home: home(),
         temporary: temporary.into_iter().flatten().filter_map(real).collect(),
     })
 }
@@ -74,4 +84,19 @@ fn macos_temporary() -> Option<PathBuf> {
 #[cfg(not(target_os = "macos"))]
 fn macos_temporary() -> Option<PathBuf> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The folder that this process works in is not taken in its place: that one was never opened and
+    /// looked at.
+    #[test]
+    fn a_call_from_another_mac_has_the_folder_that_was_opened_for_it_or_none() {
+        assert_eq!(call_folder(), None, "no test in this process may set it");
+        let no = find(true).unwrap_err();
+        assert!(no.contains("which folder this session works in"), "{no}");
+        assert!(find(false).is_ok());
+    }
 }

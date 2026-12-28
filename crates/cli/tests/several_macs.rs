@@ -1302,104 +1302,200 @@ fn state(h: &Home) -> String {
     s.session(&h.slug).unwrap().state.to_string()
 }
 
-/// Millryte looks for the repository on the laptop, and takes the package there from this folder.
-#[test]
-fn an_agent_tool_exports_for_another_mac_into_the_folder_of_the_call() {
+/// The three ways to export: `export`, `project export` and the agent tool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Way {
+    Command,
+    Project,
+    Tool,
+}
+
+const WAYS: [Way; 3] = [Way::Command, Way::Project, Way::Tool];
+
+impl Way {
+    /// The folder that it writes, below the repository.
+    fn writes(self, h: &Home) -> PathBuf {
+        match self {
+            Way::Project => "docs/solution/p".into(),
+            _ => Path::new("docs/desk").join(&h.slug),
+        }
+    }
+
+    fn export(self, h: &Home, mut c: Command, repo: &Path) -> Result<Value, String> {
+        let words: &[&str] = match self {
+            Way::Command => &["export", "--session", &h.slug],
+            Way::Project => &["project", "export", "p"],
+            Way::Tool => {
+                let what = json!({"session": h.slug, "repo": repo});
+                return tool(c, "drafting_export", what);
+            }
+        };
+        let o = c.args(words).arg("--repo").arg(repo).output().unwrap();
+        match o.status.success() {
+            true => Ok(said(&o)),
+            false => Err(String::from_utf8(o.stderr).unwrap()),
+        }
+    }
+}
+
+/// A Mac with the records, and a project in them.
+fn with_a_project() -> Home {
     let h = Home::new();
     has_the_records(&h, TOWER, "Tower");
-    for (number, below) in [(1, ""), (2, "repo")] {
-        let call = Call::new(&h, &caller(number), &[], &[]);
-        let repo = call.folder.join(below);
-        std::fs::create_dir_all(&repo).unwrap();
-        let what = json!({"session": h.slug, "repo": repo});
-        let v = tool(call.command, "drafting_export", what).unwrap();
-        let package = repo.join("docs/desk").join(&h.slug);
-        assert_eq!(v["dir"], json!(package.canonicalize().unwrap()));
-        assert!(package.join("package.json").is_file());
-        assert_eq!(std::fs::read_dir(&call.folder).unwrap().count(), 1);
-        said(&h.desk().arg("verify").arg(&package).output().unwrap());
+    let mut store = Store::open(&h.db).unwrap();
+    store.create_project("p", "P", "", "").unwrap();
+    h
+}
+
+/// Millryte looks for the repository on the laptop, and takes the package there from this folder.
+#[test]
+fn an_export_for_another_mac_goes_into_the_folder_of_the_call() {
+    for way in WAYS {
+        let h = with_a_project();
+        for (number, below) in [(1, ""), (2, "repo")] {
+            let call = Call::new(&h, &caller(number), &[], &[]);
+            let repo = call.folder.join(below);
+            std::fs::create_dir_all(&repo).unwrap();
+            let v = way.export(&h, call.command, &repo).unwrap();
+            let package = repo.join(way.writes(&h));
+            assert_eq!(v["dir"], json!(package.canonicalize().unwrap()), "{way:?}");
+            assert!(package.join("README.md").is_file(), "{way:?}");
+            assert_eq!(std::fs::read_dir(&call.folder).unwrap().count(), 1);
+            said(&h.desk().arg("verify").arg(&package).output().unwrap());
+        }
+        let is = if way == Way::Project {
+            "open"
+        } else {
+            "exported"
+        };
+        assert_eq!(state(&h), is, "{way:?}");
     }
-    assert_eq!(state(&h), "exported");
-    // Checking one is for the laptop itself, also when the package was sent.
-    let call = Call::new(&h, &caller(2), &[], &[]);
-    let package = call.folder.join("repo/docs/desk").join(&h.slug);
+    // Without `--repo` a command takes the folder that it runs in.
+    let h = with_a_project();
+    for (number, way) in [(1, Way::Command), (2, Way::Project)] {
+        let call = Call::new(&h, &caller(number), &[], &[]);
+        way.export(&h, call.command, Path::new(".")).unwrap();
+        assert!(call.folder.join(way.writes(&h)).is_dir(), "{way:?}");
+    }
+}
+
+/// Checking one is for the laptop itself, also when the package was sent.
+#[test]
+fn an_agent_tool_checks_no_package_of_another_mac() {
+    let h = with_a_project();
+    let call = Call::new(&h, &caller(1), &[], &[]);
+    let folder = call.folder.clone();
+    Way::Tool.export(&h, call.command, &folder).unwrap();
+    let package = folder.join(Way::Tool.writes(&h));
+    let call = Call::new(&h, &caller(1), &[], &[]);
     let no = tool(call.command, "drafting_export", json!({"verify": package}));
     let no = no.unwrap_err();
     assert!(no.contains("drafting-desk verify"), "{no}");
 }
 
 #[test]
-fn an_agent_tool_exports_for_another_mac_to_no_other_place() {
+fn an_export_for_another_mac_goes_to_no_other_place() {
     use std::os::unix::fs::symlink;
-    let h = Home::new();
-    has_the_records(&h, TOWER, "Tower");
-    // A real repository of this Mac, which a session on it could export into.
-    std::fs::create_dir_all(h.path("repo/.git")).unwrap();
-    let repo = h.path("repo");
-    let export = |call: Call, to: PathBuf| {
-        let what = json!({"session": h.slug, "repo": to});
-        tool(call.command, "drafting_export", what).unwrap_err()
-    };
-    let outside = "outside the folder of this call";
-    let none = "no folder of its own";
-    let mut number = 0;
-    let mut new = || {
-        number += 1;
-        let call = Call::new(&h, &caller(number), &[], &[]);
-        symlink(&repo, call.folder.join("link")).unwrap();
-        call
-    };
-    // Its name begins as the folder of the call does, and it is another one.
-    let call = new();
-    let mut beside = call.folder.clone().into_os_string();
-    beside.push("-and-more");
-    std::fs::create_dir_all(&beside).unwrap();
-    let no = export(call, beside.into());
-    assert!(no.contains(outside), "{no}");
-    for to in [
-        repo.clone(),
-        h.path("not-there"),
-        h.dir.path().to_path_buf(),
-        PathBuf::from("/"),
-    ] {
-        let no = export(new(), to.clone());
-        assert!(no.contains(outside), "{}: {no}", to.display());
-    }
-    for below in ["..", "../repo", "link", "link/../repo"] {
+    for way in WAYS {
+        let h = with_a_project();
+        // A real repository of this Mac, which a session on it could export into.
+        std::fs::create_dir_all(h.path("repo/.git")).unwrap();
+        let repo = h.path("repo");
+        let export = |call: Call, to: &Path| way.export(&h, call.command, to).unwrap_err();
+        let outside = "outside the folder of this call";
+        let none = "no folder of its own";
+        let mut number = 0;
+        let mut new = || {
+            number += 1;
+            let call = Call::new(&h, &caller(number), &[], &[]);
+            symlink(&repo, call.folder.join("link")).unwrap();
+            call
+        };
+        // Its name begins as the folder of the call does, and it is another one.
         let call = new();
-        let to = call.folder.join(below);
-        let no = export(call, to);
-        assert!(no.contains(outside), "{below}: {no}");
-    }
-    let no = export(new(), PathBuf::from("."));
-    assert!(no.contains("is not a full path"), "{no}");
-    // The place itself is good, and a link in it leads out.
-    let session = format!("docs/desk/{}", h.slug);
-    for link in ["docs", "docs/desk", &session] {
-        let call = new();
-        let at = call.folder.join(link);
-        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-        symlink(&repo, at).unwrap();
-        let to = call.folder.clone();
-        let no = export(call, to);
-        assert!(no.contains("is a link"), "{link}: {no}");
-    }
-    // A folder that has the home folder in it is not one that Millryte made for a call.
-    for folder in [h.dir.path(), h.dir.path().parent().unwrap(), Path::new("/")] {
+        let mut beside = call.folder.clone().into_os_string();
+        beside.push("-and-more");
+        std::fs::create_dir_all(&beside).unwrap();
+        let no = export(call, Path::new(&beside));
+        assert!(no.contains(outside), "{way:?}: {no}");
+        for to in [
+            repo.clone(),
+            h.path("not-there"),
+            h.dir.path().to_path_buf(),
+            PathBuf::from("/"),
+        ] {
+            let no = export(new(), &to);
+            assert!(no.contains(outside), "{way:?}, {}: {no}", to.display());
+        }
+        for below in ["..", "../repo", "link", "link/../repo"] {
+            let call = new();
+            let to = call.folder.join(below);
+            let no = export(call, &to);
+            assert!(no.contains(outside), "{way:?}, {below}: {no}");
+            let no = export(new(), Path::new(below));
+            let says = if way == Way::Tool {
+                "is not a full path"
+            } else {
+                outside
+            };
+            assert!(no.contains(says), "{way:?}, {below}: {no}");
+        }
+        // The place itself is good, and a link in it leads out.
+        let last = way.writes(&h);
+        for link in [Path::new("docs"), last.parent().unwrap(), &last] {
+            let call = new();
+            let at = call.folder.join(link);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            symlink(&repo, at).unwrap();
+            let to = call.folder.clone();
+            let no = export(call, &to);
+            assert!(
+                no.contains("is a link"),
+                "{way:?}, {}: {no}",
+                link.display()
+            );
+        }
+        // A folder that has the home folder in it is not one that Millryte made for a call.
+        for folder in [h.dir.path(), h.dir.path().parent().unwrap(), Path::new("/")] {
+            let mut call = new();
+            call.command.current_dir(folder);
+            let no = export(call, &repo);
+            assert!(no.contains(none), "{way:?}, {}: {no}", folder.display());
+        }
+        // And without a home folder that cannot be told.
         let mut call = new();
-        call.command.current_dir(folder);
-        let no = export(call, repo.clone());
-        assert!(no.contains(none), "{}: {no}", folder.display());
-    }
-    // And without a home folder that cannot be told.
-    let mut call = new();
-    call.command.env_remove("HOME");
-    let to = call.folder.clone();
-    let no = export(call, to);
-    assert!(no.contains(none), "{no}");
+        call.command.env_remove("HOME");
+        let to = call.folder.clone();
+        let no = export(call, &to);
+        assert!(no.contains(none), "{way:?}: {no}");
 
-    assert_eq!(std::fs::read_dir(&repo).unwrap().count(), 1, "only .git");
-    assert_eq!(state(&h), "open");
+        assert_eq!(std::fs::read_dir(&repo).unwrap().count(), 1, "only .git");
+        assert_eq!(state(&h), "open", "{way:?}");
+    }
+}
+
+/// On one Mac the commands write where the user says: without a repository, and through a link.
+#[test]
+fn on_this_mac_the_commands_export_as_before() {
+    let h = Home::new();
+    let mut store = Store::open(&h.db).unwrap();
+    store.create_project("p", "P", "", "").unwrap();
+    for joined in [false, true] {
+        if joined {
+            has_the_records(&h, TOWER, "Tower");
+        }
+        for way in [Way::Command, Way::Project] {
+            let at = h.path(&format!("{way:?}-{joined}"));
+            std::fs::create_dir_all(at.join("real/docs-elsewhere")).unwrap();
+            std::os::unix::fs::symlink("docs-elsewhere", at.join("real/docs")).unwrap();
+            std::os::unix::fs::symlink("real", at.join("link")).unwrap();
+            way.export(&h, h.desk(), &at.join("link")).unwrap();
+            let last = way.writes(&h);
+            let below = last.strip_prefix("docs").unwrap();
+            let there = at.join("real/docs-elsewhere").join(below);
+            assert!(there.join("README.md").is_file(), "{way:?}");
+        }
+    }
 }
 
 /// A Millryte that sends no files yet starts these calls in the home folder. Only what uses a file

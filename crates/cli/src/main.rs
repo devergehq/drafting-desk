@@ -12,6 +12,7 @@
 //! (or needs no session, [`SESSIONLESS`]), and a write on a closed session is refused
 //! before it runs. So a command added later is refused on a closed session by default.
 
+mod export_to;
 mod lock;
 mod mcp;
 mod place;
@@ -23,10 +24,11 @@ use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use export_to::{export_to, By, To};
 use several_macs::Millryte;
 
 use clap::{ArgMatches, Args, CommandFactory, FromArgMatches, Parser, Subcommand};
-use drafting_desk_store::export::{export_with, verify, ExportOptions};
+use drafting_desk_store::export::{export_into, export_with, verify, ExportOptions};
 use drafting_desk_store::*;
 use serde_json::{json, Value};
 use std::result::Result;
@@ -2016,13 +2018,17 @@ fn run(
             accept_findings,
         } => {
             let pkg = store.package(&session)?;
+            let call = several_macs::from_another_mac();
+            let to = export_to(&repo, By::Command, call.as_ref())?;
             let options = ExportOptions {
                 with_source,
                 accept_findings,
-                follow_links: true,
+                follow_links: matches!(to, To::Named(_)),
             };
-            several_macs::may_touch(&repo)?;
-            let report = export_with(&pkg, &repo, options)?;
+            let report = match to {
+                To::Named(repo) => export_with(&pkg, &repo, options)?,
+                To::Opened(repo) => export_into(&pkg, &repo, options)?,
+            };
             store.mark_exported(&session)?;
             // Open points are not part of the package. Export reports them rather than
             // refusing, so the developer sees what was still undecided when it shipped.
@@ -2122,8 +2128,12 @@ fn run(
             repo,
             accept_findings,
         }) => {
-            several_macs::may_touch(&repo)?;
-            let r = store.export_project(&slug, &repo, accept_findings.as_deref())?;
+            let call = several_macs::from_another_mac();
+            let findings = accept_findings.as_deref();
+            let r = match export_to(&repo, By::Command, call.as_ref())? {
+                To::Named(repo) => store.export_project(&slug, &repo, findings)?,
+                To::Opened(repo) => store.export_project_into(&slug, &repo, findings)?,
+            };
             print(serde_json::to_value(&r).unwrap_or_default());
         }
         Cmd::Ruling(RulingCmd::Add {

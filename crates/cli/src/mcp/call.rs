@@ -7,9 +7,10 @@ use serde_json::{json, Value};
 use super::caller::{self, Caller};
 use super::words::{for_a_tool, is_refusal};
 use super::{check, files, read};
+use crate::export_to::{export_to, By, To};
 use crate::several_macs::Millryte;
 use crate::{store_path, Fail};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::result::Result;
 
 /// The most characters in one answer. Claude Code puts one above 50,000 in a file.
@@ -550,7 +551,12 @@ fn export(store: &mut Store, given: &Value, caller: &Caller) -> Done<Value> {
     };
     store.ensure_open(&session)?;
     let pkg = store.package(&session)?;
-    let repo = files::repository(&repo, caller).map_err(Not::Refused)?;
+    let call = caller.sent_call();
+    let to = export_to(Path::new(&repo), By::Tool, call.as_ref()).map_err(Not::Refused)?;
+    // Only a command gets the other kind. Nobody would have looked for `.git` in it.
+    let To::Opened(repo) = to else {
+        return refuse("the repository was not opened, so no package is written into it");
+    };
     let report = export_into(&pkg, &repo, ExportOptions::default())?;
     store.mark_exported(&session)?;
     let open: Vec<String> = store
