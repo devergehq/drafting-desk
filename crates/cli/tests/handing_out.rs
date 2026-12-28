@@ -107,10 +107,90 @@ fn a_command_whose_agent_was_killed_ends_and_takes_no_message() {
         assert!(soon(5 * SEC, || !left.runs()), "it still waits");
         assert_eq!(std::fs::read_to_string(h.path("out")).unwrap(), "");
         let why = std::fs::read_to_string(h.path("err")).unwrap();
-        assert!(why.contains("No message was taken"), "{why}");
+        assert!(why.contains("nobody is listening here"), "{why}");
         assert_eq!(next_look(&h), [m], "one shell more: {one_more}");
         assert!(next_look(&h).is_empty(), "and only once");
     }
+}
+
+/// It ends by itself, also when the user writes nothing.
+#[test]
+fn a_command_whose_agent_was_killed_ends_without_a_message_too() {
+    let h = Home::new();
+    let mut left = waiting(&h, false);
+    left.shell.kill().unwrap();
+    left.shell.wait().unwrap();
+    assert!(soon(5 * SEC, || !left.runs()), "it still waits");
+}
+
+/// It has taken the messages and writes them out when its agent is killed. More than a pipe holds,
+/// so it is in the middle of that until the test reads on.
+#[test]
+fn a_command_whose_agent_is_killed_while_it_writes_marks_nothing() {
+    let h = Home::new();
+    let all: Vec<i64> = (0..4)
+        .map(|_| write(&h, &"Bread ".repeat(20_000)))
+        .collect();
+    let mut c = Command::new("/bin/sh");
+    c.args([
+        "-c",
+        r#""$DESK" inbox --session "$SLUG" --wait 2> err & wait"#,
+    ])
+    .env("DESK", h.desk().get_program())
+    .env("SLUG", &h.slug)
+    .env("HOME", h.dir.path())
+    .env("DRAFTING_DESK_DB", &h.db)
+    .env_remove("MILLRYTE_LOCK_FD")
+    .current_dir(h.dir.path())
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped());
+    let mut shell = spawn(&mut c);
+    let mut out = shell.stdout.take().unwrap();
+    // It writes.
+    out.read_exact(&mut [0; 1]).unwrap();
+    shell.kill().unwrap();
+    shell.wait().unwrap();
+    // To the end, which comes when the command has ended too.
+    let mut rest = Vec::new();
+    out.read_to_end(&mut rest).unwrap();
+    assert!(rest.len() > 400_000, "all was written: {}", rest.len());
+    let why = std::fs::read_to_string(h.path("err")).unwrap();
+    assert!(why.contains("nobody is listening here"), "{why}");
+    assert_eq!(next_look(&h), all);
+    assert!(next_look(&h).is_empty());
+}
+
+/// As launchd or `nohup` starts one: it never had an agent above it, so none is missed.
+#[test]
+fn a_command_that_had_no_parent_when_it_began_goes_on_waiting() {
+    let h = Home::new();
+    let mut c = Command::new("/bin/sh");
+    // The shell has ended for a second when the command begins.
+    c.args(["-c", r#"(sleep 1; exec "$DESK" inbox --session "$SLUG" --wait --timeout 30 > out 2> err) & exit"#])
+        .env("DESK", h.desk().get_program())
+        .env("SLUG", &h.slug)
+        .env("HOME", h.dir.path())
+        .env("DRAFTING_DESK_DB", &h.db)
+        .env_remove("MILLRYTE_LOCK_FD")
+        .current_dir(h.dir.path())
+        .stdin(Stdio::null());
+    assert!(spawn(&mut c).wait().unwrap().success());
+    let listening = || {
+        let s = Store::open(&h.db).unwrap();
+        s.desk(&h.slug).unwrap().activity.listening
+    };
+    assert!(soon(20 * SEC, listening));
+    // Some looks later it still waits, and takes the message.
+    std::thread::sleep(3 * SEC);
+    write(&h, "Good");
+    let said = || std::fs::read_to_string(h.path("out")).unwrap();
+    assert!(
+        soon(10 * SEC, || said().trim_end().ends_with('}')),
+        "{}",
+        std::fs::read_to_string(h.path("err")).unwrap()
+    );
+    assert!(said().contains("Good"));
+    assert!(soon(5 * SEC, || next_look(&h).is_empty()));
 }
 
 /// It waits for the store while its agent is killed. Then it gets the store, and a message is there.

@@ -1156,7 +1156,7 @@ fn look(
     let still_wanted = || {
         match starter.is_some_and(|s| s.gone()) {
         true => Err(StoreError::Invalid(
-            "The program that started this command has ended, so nobody is listening here. No message was taken.".into(),
+            "The program that started this command has ended, so nobody is listening here. What was unread stays unread.".into(),
         )),
         false => Ok(()),
     }
@@ -1195,6 +1195,8 @@ fn look(
                 "The answer could not be written ({e}). What was unread stays unread."
             ))
         })?;
+        // Whoever asked may have been killed while this was written, and a file takes everything.
+        still_wanted()?;
         Ok(true)
     })
 }
