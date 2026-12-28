@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::io::{BufRead, BufReader, Read};
+use std::io::Read;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::Instant;
 
@@ -39,76 +39,166 @@ fn ids(o: &Output) -> Vec<i64> {
     all.iter().map(|m| m["id"].as_i64().unwrap()).collect()
 }
 
-/// A command that waits, with shells between it and this test. It ends with the test.
-struct Left {
-    shell: Child,
-    id: i32,
+/// The agent of these tests: this program once more, because an agent is no shell. It runs `SCRIPT`,
+/// goes on living, and says its number in the file `agent`. With `ABOVE`, it is the app that starts it.
+#[test]
+fn stand_in() {
+    let Ok(folder) = std::env::var("STAND_IN") else {
+        return;
+    };
+    let folder = std::path::Path::new(&folder);
+    let mut c = if std::env::var_os("ABOVE").is_some() {
+        let mut c = Command::new(std::env::current_exe().unwrap());
+        c.args(["--exact", "stand_in"]).env_remove("ABOVE");
+        c
+    } else {
+        put(folder, "agent", &std::process::id().to_string());
+        let mut c = Command::new("/bin/sh");
+        c.args(["-c", &std::env::var("SCRIPT").unwrap()]);
+        c
+    };
+    let mut child = c.spawn().unwrap();
+    // Not for ever, should the test end without it.
+    let _ = soon(60 * SEC, || child.try_wait().unwrap().is_some());
+    std::thread::sleep(60 * SEC);
 }
 
-impl Left {
-    fn runs(&self) -> bool {
-        unsafe { libc::kill(self.id, 0) == 0 }
+/// Whole or not at all, for somebody who waits for it.
+fn put(folder: &std::path::Path, name: &str, text: &str) {
+    std::fs::write(folder.join("new"), text).unwrap();
+    std::fs::rename(folder.join("new"), folder.join(name)).unwrap();
+}
+
+/// An agent with its command. All of it ends with the test.
+struct Agent<'a> {
+    h: &'a Home,
+    first: Child,
+}
+
+/// The command, as a shell runs it. What it says goes to files, which take everything, also when
+/// nobody will ever read them.
+const WAITS: &str = r#""$DESK" inbox --session "$SLUG" --wait > out 2> err"#;
+/// So that the test knows its number.
+const ID: &str = "echo $! > id.new; mv id.new id";
+
+impl Agent<'_> {
+    fn start<'a>(h: &'a Home, script: &str, above: bool) -> Agent<'a> {
+        let mut c = h.desk();
+        let desk = c.get_program().to_owned();
+        c = {
+            let mut own = Command::new(std::env::current_exe().unwrap());
+            for (name, value) in c.get_envs() {
+                match value {
+                    Some(v) => own.env(name, v),
+                    None => own.env_remove(name),
+                };
+            }
+            own
+        };
+        c.args(["--exact", "stand_in"])
+            .env("STAND_IN", h.dir.path())
+            .env("SCRIPT", script)
+            .env("DESK", desk)
+            .env("SLUG", &h.slug)
+            .current_dir(h.dir.path())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null());
+        if above {
+            c.env("ABOVE", "1");
+        }
+        let first = spawn(&mut c);
+        Agent { h, first }
+    }
+
+    /// Start one whose command waits, and see that it does.
+    fn waiting<'a>(h: &'a Home, script: &str, above: bool) -> Agent<'a> {
+        let a = Agent::start(h, script, above);
+        let listening = || {
+            let s = Store::open(&h.db).unwrap();
+            s.desk(&h.slug).unwrap().activity.listening
+        };
+        assert!(soon(20 * SEC, || h.path("id").exists() && listening()));
+        a
+    }
+
+    fn number(&self, name: &str) -> Option<i32> {
+        let text = std::fs::read_to_string(self.h.path(name)).ok()?;
+        text.trim().parse().ok()
+    }
+
+    fn command_runs(&self) -> bool {
+        unsafe { libc::kill(self.number("id").unwrap(), 0) == 0 }
+    }
+
+    /// SIGKILL: it can tell nobody.
+    fn kill(&mut self) {
+        unsafe { libc::kill(self.number("agent").unwrap(), libc::SIGKILL) };
+        if self.number("agent") == Some(self.first.id() as i32) {
+            self.first.wait().unwrap();
+        }
+    }
+
+    fn kill_the_one_above(&mut self) {
+        self.first.kill().unwrap();
+        self.first.wait().unwrap();
+    }
+
+    /// The user writes, and the command gives it to the agent.
+    fn takes_a_message(&self) {
+        write(self.h, "Good");
+        let said = || std::fs::read_to_string(self.h.path("out")).unwrap();
+        let whole = soon(10 * SEC, || said().trim_end().ends_with('}'));
+        let why = std::fs::read_to_string(self.h.path("err")).unwrap();
+        assert!(whole && said().contains("Good"), "{why}");
+        assert!(soon(5 * SEC, || !self.command_runs()));
+        assert!(next_look(self.h).is_empty(), "given once");
+    }
+
+    /// It ended by itself, and took nothing.
+    fn ended_for_nothing(&self) {
+        assert!(soon(5 * SEC, || !self.command_runs()), "it still waits");
+        assert_eq!(std::fs::read_to_string(self.h.path("out")).unwrap(), "");
+        let why = std::fs::read_to_string(self.h.path("err")).unwrap();
+        assert!(why.contains("nobody is listening here"), "{why}");
     }
 }
 
-impl Drop for Left {
+impl Drop for Agent<'_> {
     fn drop(&mut self) {
-        let _ = self.shell.kill();
-        let _ = self.shell.wait();
-        if self.runs() {
-            unsafe { libc::kill(self.id, libc::SIGKILL) };
+        let _ = self.first.kill();
+        let _ = self.first.wait();
+        // Only what still runs: a number that is free can be somebody else's soon.
+        for name in ["agent", "id"] {
+            if let Some(id) = self.number(name).filter(|id| ours(*id)) {
+                unsafe { libc::kill(id, libc::SIGKILL) };
+            }
         }
     }
 }
 
-/// `inbox --wait` in a shell that this test can kill, or in one more shell inside that one. What it
-/// says goes to files, which take everything, also when nobody will ever read them.
-fn waiting(h: &Home, one_more: bool) -> Left {
-    let inner = r#""$DESK" inbox --session "$SLUG" --wait > out 2> err & echo $!; wait"#;
-    let mut c = Command::new("/bin/sh");
-    // The second command keeps the outer shell from handing its place to the inner one.
-    match one_more {
-        true => c.args(["-c", r#"/bin/sh -c "$INNER"; exit"#]),
-        false => c.args(["-c", inner]),
-    };
-    c.env("INNER", inner)
-        .env("DESK", h.desk().get_program())
-        .env("SLUG", &h.slug)
-        .env("HOME", h.dir.path())
-        .env("DRAFTING_DESK_DB", &h.db)
-        .env_remove("MILLRYTE_LOCK_FD")
-        .current_dir(h.dir.path())
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped());
-    let mut shell = spawn(&mut c);
-    let mut line = String::new();
-    BufReader::new(shell.stdout.take().unwrap())
-        .read_line(&mut line)
-        .unwrap();
-    let id = line.trim().parse().unwrap();
-    let left = Left { shell, id };
-    let listening = || {
-        let s = Store::open(&h.db).unwrap();
-        s.desk(&h.slug).unwrap().activity.listening
-    };
-    assert!(soon(20 * SEC, listening));
-    left
+/// Whether this number is still a program of these tests.
+fn ours(id: i32) -> bool {
+    let o = Command::new("ps")
+        .args(["-o", "command=", "-p", &id.to_string()])
+        .output();
+    let line = o.map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+    line.is_ok_and(|l| l.contains("stand_in") || l.contains("drafting-desk"))
 }
 
 #[test]
 fn a_command_whose_agent_was_killed_ends_and_takes_no_message() {
-    for one_more in [false, true] {
+    let through_a_shell = format!("{WAITS} & {ID}; wait");
+    let in_its_place = format!("echo $$ > id; exec {WAITS}");
+    let deep = "/bin/sh ./script; exit".to_string();
+    for script in [&through_a_shell, &in_its_place, &deep] {
         let h = Home::new();
-        let mut left = waiting(&h, one_more);
-        // SIGKILL: nothing can tell the command.
-        left.shell.kill().unwrap();
-        left.shell.wait().unwrap();
+        let inner = format!("/bin/sh -c '{through_a_shell}'; exit");
+        std::fs::write(h.path("script"), inner).unwrap();
+        let mut a = Agent::waiting(&h, script, false);
+        a.kill();
         let m = write(&h, "Good");
-        assert!(soon(5 * SEC, || !left.runs()), "it still waits");
-        assert_eq!(std::fs::read_to_string(h.path("out")).unwrap(), "");
-        let why = std::fs::read_to_string(h.path("err")).unwrap();
-        assert!(why.contains("nobody is listening here"), "{why}");
-        assert_eq!(next_look(&h), [m], "one shell more: {one_more}");
+        a.ended_for_nothing();
+        assert_eq!(next_look(&h), [m], "{script}");
         assert!(next_look(&h).is_empty(), "and only once");
     }
 }
@@ -117,10 +207,57 @@ fn a_command_whose_agent_was_killed_ends_and_takes_no_message() {
 #[test]
 fn a_command_whose_agent_was_killed_ends_without_a_message_too() {
     let h = Home::new();
-    let mut left = waiting(&h, false);
-    left.shell.kill().unwrap();
-    left.shell.wait().unwrap();
-    assert!(soon(5 * SEC, || !left.runs()), "it still waits");
+    let mut a = Agent::waiting(&h, &format!("{WAITS} & {ID}; wait"), false);
+    a.kill();
+    a.ended_for_nothing();
+}
+
+/// What stands between them ends, and the agent lives: at once, or while the command waits.
+#[test]
+fn a_command_goes_on_when_only_the_shell_between_has_ended() {
+    for then in ["exit", "sleep 2; exit"] {
+        let h = Home::new();
+        let a = Agent::waiting(&h, &format!("{WAITS} & {ID}; {then}"), false);
+        std::thread::sleep(4 * SEC);
+        assert!(a.command_runs(), "after {then}");
+        a.takes_a_message();
+    }
+    // It still knows its agent then.
+    let h = Home::new();
+    let script = format!("{WAITS} & {ID}; sleep 2; exit");
+    let mut a = Agent::waiting(&h, &script, false);
+    std::thread::sleep(3 * SEC);
+    a.kill();
+    a.ended_for_nothing();
+}
+
+/// The app that started the agent ends, and the agent goes on without it.
+#[test]
+fn a_command_goes_on_when_only_the_app_above_its_agent_has_ended() {
+    for script in [
+        format!("{WAITS} & {ID}; wait"),
+        format!("echo $$ > id; exec {WAITS}"),
+    ] {
+        let h = Home::new();
+        let mut a = Agent::waiting(&h, &script, true);
+        a.kill_the_one_above();
+        std::thread::sleep(3 * SEC);
+        assert!(a.command_runs(), "{script}");
+        a.takes_a_message();
+    }
+}
+
+/// As launchd starts one: it never had an agent above it, so none is missed.
+#[test]
+fn a_command_that_had_no_parent_when_it_began_goes_on_waiting() {
+    let h = Home::new();
+    // The shells above it have ended for a second when it begins.
+    let script = format!("(sleep 1; exec {WAITS}) & {ID}; exit");
+    let mut a = Agent::waiting(&h, &script, false);
+    a.kill();
+    std::thread::sleep(3 * SEC);
+    assert!(a.command_runs());
+    a.takes_a_message();
 }
 
 /// It has taken the messages and writes them out when its agent is killed. More than a pipe holds,
@@ -131,25 +268,13 @@ fn a_command_whose_agent_is_killed_while_it_writes_marks_nothing() {
     let all: Vec<i64> = (0..4)
         .map(|_| write(&h, &"Bread ".repeat(20_000)))
         .collect();
-    let mut c = Command::new("/bin/sh");
-    c.args([
-        "-c",
-        r#""$DESK" inbox --session "$SLUG" --wait 2> err & wait"#,
-    ])
-    .env("DESK", h.desk().get_program())
-    .env("SLUG", &h.slug)
-    .env("HOME", h.dir.path())
-    .env("DRAFTING_DESK_DB", &h.db)
-    .env_remove("MILLRYTE_LOCK_FD")
-    .current_dir(h.dir.path())
-    .stdin(Stdio::null())
-    .stdout(Stdio::piped());
-    let mut shell = spawn(&mut c);
-    let mut out = shell.stdout.take().unwrap();
+    let out = std::ffi::CString::new(h.path("out").to_str().unwrap()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(out.as_ptr(), 0o600) }, 0);
+    let mut a = Agent::start(&h, &format!("{WAITS} & {ID}; wait"), false);
     // It writes.
+    let mut out = std::fs::File::open(h.path("out")).unwrap();
     out.read_exact(&mut [0; 1]).unwrap();
-    shell.kill().unwrap();
-    shell.wait().unwrap();
+    a.kill();
     // To the end, which comes when the command has ended too.
     let mut rest = Vec::new();
     out.read_to_end(&mut rest).unwrap();
@@ -160,51 +285,16 @@ fn a_command_whose_agent_is_killed_while_it_writes_marks_nothing() {
     assert!(next_look(&h).is_empty());
 }
 
-/// As launchd or `nohup` starts one: it never had an agent above it, so none is missed.
-#[test]
-fn a_command_that_had_no_parent_when_it_began_goes_on_waiting() {
-    let h = Home::new();
-    let mut c = Command::new("/bin/sh");
-    // The shell has ended for a second when the command begins.
-    c.args(["-c", r#"(sleep 1; exec "$DESK" inbox --session "$SLUG" --wait --timeout 30 > out 2> err) & exit"#])
-        .env("DESK", h.desk().get_program())
-        .env("SLUG", &h.slug)
-        .env("HOME", h.dir.path())
-        .env("DRAFTING_DESK_DB", &h.db)
-        .env_remove("MILLRYTE_LOCK_FD")
-        .current_dir(h.dir.path())
-        .stdin(Stdio::null());
-    assert!(spawn(&mut c).wait().unwrap().success());
-    let listening = || {
-        let s = Store::open(&h.db).unwrap();
-        s.desk(&h.slug).unwrap().activity.listening
-    };
-    assert!(soon(20 * SEC, listening));
-    // Some looks later it still waits, and takes the message.
-    std::thread::sleep(3 * SEC);
-    write(&h, "Good");
-    let said = || std::fs::read_to_string(h.path("out")).unwrap();
-    assert!(
-        soon(10 * SEC, || said().trim_end().ends_with('}')),
-        "{}",
-        std::fs::read_to_string(h.path("err")).unwrap()
-    );
-    assert!(said().contains("Good"));
-    assert!(soon(5 * SEC, || next_look(&h).is_empty()));
-}
-
 /// It waits for the store while its agent is killed. Then it gets the store, and a message is there.
 #[test]
 fn a_command_whose_agent_is_killed_while_it_waits_for_the_store_takes_nothing() {
     let h = Home::new();
-    let mut left = waiting(&h, false);
+    let mut a = Agent::waiting(&h, &format!("{WAITS} & {ID}; wait"), false);
     let held = write_and_hold(&h);
     std::thread::sleep(2 * SEC);
-    left.shell.kill().unwrap();
-    left.shell.wait().unwrap();
+    a.kill();
     held.execute_batch("COMMIT").unwrap();
-    assert!(soon(5 * SEC, || !left.runs()), "it still waits");
-    assert_eq!(std::fs::read_to_string(h.path("out")).unwrap(), "");
+    a.ended_for_nothing();
     assert_eq!(next_look(&h).len(), 1);
 }
 

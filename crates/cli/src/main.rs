@@ -1145,18 +1145,18 @@ fn hand_out(v: &Value) -> std::io::Result<()> {
 }
 
 /// One look of `inbox`. Whether it said something and is done, or still waits. What it says is
-/// written before the messages count as read. `starter` is who waits for it, with `--wait`.
+/// written before the messages count as read. `starter` is the agent that waits for it, if one is known.
 fn look(
     store: &mut Store,
     session: &str,
+    wait: bool,
     starter: Option<&starter::Starter>,
     timed_out: bool,
 ) -> Result<bool, StoreError> {
-    let wait = starter.is_some();
     let still_wanted = || {
         match starter.is_some_and(|s| s.gone()) {
         true => Err(StoreError::Invalid(
-            "The program that started this command has ended, so nobody is listening here. What was unread stays unread.".into(),
+            "The agent that started this command has ended, so nobody is listening here. What was unread stays unread.".into(),
         )),
         false => Ok(()),
     }
@@ -1620,7 +1620,7 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
             timeout,
         } => {
             let started = std::time::Instant::now();
-            let starter = wait.then(starter::Starter::find);
+            let starter = wait.then(starter::Starter::find).flatten();
             let updated = || {
                 print(json!({
                     "session": session,
@@ -1632,7 +1632,7 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
             };
             loop {
                 let timed_out = timeout > 0 && started.elapsed().as_secs() >= timeout;
-                match look(&mut store, &session, starter.as_ref(), timed_out) {
+                match look(&mut store, &session, wait, starter.as_ref(), timed_out) {
                     // A newer version upgraded the store while this one waited. A slow upgrade can
                     // land between any two steps of a look.
                     Err(StoreError::Upgraded) => {

@@ -159,8 +159,7 @@ you ── drafting-desk serve ── dashboard: Board, Conversation, Workbook �
   `drafting-desk say`.
 - **Keep `drafting-desk inbox --session <slug> --wait` running in the background** (Claude
   Code's `run_in_background`). It exits when you write something, which wakes the agent. It
-  also exits, and leaves your messages unread, when the program that started it ends while it
-  waits. So start it from the agent, and not with `&` in a shell that ends.
+  also exits, and leaves your messages unread, when the agent that started it has ended.
   While it waits, the top bar shows the agent as listening; without it, the strip says
   **Not listening** and what you send waits in its queue.
 - **Optionally, use your own words** (all have fallbacks): `section set <key> --summary "…"`
