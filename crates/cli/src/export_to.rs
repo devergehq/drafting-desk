@@ -103,6 +103,8 @@ fn in_the_call(path: &Path, call: &FromAnotherMac, at: impl FnOnce()) -> Result<
             path.display()
         )
     };
+    // The look further down decides. This one is here so that no folder outside is even opened: macOS
+    // could ask the user of this Mac whether this program may.
     let real = path.canonicalize().ok();
     let real = real.filter(|real| real.starts_with(own));
     let real = real.ok_or_else(outside)?;
@@ -116,6 +118,28 @@ fn in_the_call(path: &Path, call: &FromAnotherMac, at: impl FnOnce()) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_outside_the_call_is_not_even_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(home.join("call")).unwrap();
+        std::fs::create_dir_all(home.join("away")).unwrap();
+        std::os::unix::fs::symlink(home.join("away"), home.join("call/link")).unwrap();
+        let call = FromAnotherMac {
+            folder: home.join("call"),
+            home: Some(home.clone()),
+        };
+        for by in [By::Command, By::Tool] {
+            for path in ["away", "call/link", "call/../away"] {
+                let got = export_to_while(&home.join(path), by, Some(&call), || {
+                    panic!("{path} would be opened")
+                });
+                let no = got.err().expect(path);
+                assert!(no.contains("outside the folder of this call"), "{no}");
+            }
+        }
+    }
 
     #[test]
     fn a_folder_exchanged_for_a_link_is_not_exported_into() {

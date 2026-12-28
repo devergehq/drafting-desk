@@ -1,6 +1,6 @@
 //! What each tool does: the same functions as the commands, with lists.
 
-use drafting_desk_store::export::{export_into, export_with, verify, ExportOptions};
+use drafting_desk_store::export::{export_into, verify, ExportOptions};
 use drafting_desk_store::*;
 use serde_json::{json, Value};
 
@@ -553,10 +553,11 @@ fn export(store: &mut Store, given: &Value, caller: &Caller) -> Done<Value> {
     let pkg = store.package(&session)?;
     let call = caller.sent_call();
     let to = export_to(Path::new(&repo), By::Tool, call.as_ref()).map_err(Not::Refused)?;
-    let report = match to {
-        To::Opened(repo) => export_into(&pkg, &repo, ExportOptions::default())?,
-        To::Named(repo) => export_with(&pkg, &repo, ExportOptions::default())?,
+    // Only a command gets the other kind. Nobody would have looked for `.git` in it.
+    let To::Opened(repo) = to else {
+        return refuse("the repository was not opened, so no package is written into it");
     };
+    let report = export_into(&pkg, &repo, ExportOptions::default())?;
     store.mark_exported(&session)?;
     let open: Vec<String> = store
         .desk(&session)?

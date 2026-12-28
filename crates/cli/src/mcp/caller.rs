@@ -85,3 +85,18 @@ fn macos_temporary() -> Option<PathBuf> {
 fn macos_temporary() -> Option<PathBuf> {
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The folder that this process works in is not taken in its place: that one was never opened and
+    /// looked at.
+    #[test]
+    fn a_call_from_another_mac_has_the_folder_that_was_opened_for_it_or_none() {
+        assert_eq!(call_folder(), None, "no test in this process may set it");
+        let no = find(true).unwrap_err();
+        assert!(no.contains("which folder this session works in"), "{no}");
+        assert!(find(false).is_ok());
+    }
+}
