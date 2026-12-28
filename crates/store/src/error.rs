@@ -41,6 +41,10 @@ pub enum StoreError {
     #[error("Drafting Desk was updated while this command was running. Start it again.")]
     Upgraded,
 
+    /// The agent that a command waits for has ended, so what it was about to give out stays unread.
+    #[error("The agent that started this command has ended, so nobody is listening here. What was unread stays unread. Start it again to go on listening.")]
+    NobodyWaits,
+
     /// What an export would have written holds what looks like a key or a mail address. The
     /// text says what and where, and never the value.
     #[error("Nothing was exported. {found} Take it out, or if the developer says that exactly this may stay, export with --accept-findings {code}.")]
