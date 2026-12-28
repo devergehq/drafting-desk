@@ -1116,6 +1116,8 @@ const EX_USAGE: u8 = 64;
 const EX_TEMPFAIL: u8 = 75;
 /// `serve --from-app`: the store is refused. The app does not try again.
 const EX_CONFIG: u8 = 78;
+/// `inbox --wait`: the agent that started it has ended. No message was taken.
+const EX_NOBODY_WAITS: u8 = 79;
 
 /// How long the output of `inbox` may wait for its reader. The store is held meanwhile.
 const READ_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
@@ -1153,13 +1155,9 @@ fn look(
     starter: Option<&starter::Starter>,
     timed_out: bool,
 ) -> Result<bool, StoreError> {
-    let still_wanted = || {
-        match starter.is_some_and(|s| s.gone()) {
-        true => Err(StoreError::Invalid(
-            "The agent that started this command has ended, so nobody is listening here. What was unread stays unread.".into(),
-        )),
+    let still_wanted = || match starter.is_some_and(|s| s.gone()) {
+        true => Err(StoreError::NobodyWaits),
         false => Ok(()),
-    }
     };
     still_wanted()?;
     store.unchanged()?;
@@ -1638,6 +1636,9 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
                     Err(StoreError::Upgraded) => {
                         updated();
                         break;
+                    }
+                    Err(e @ StoreError::NobodyWaits) => {
+                        return Err(Fail::Coded(EX_NOBODY_WAITS, e.to_string()))
                     }
                     Err(e) => return Err(e.into()),
                     Ok(true) => break,

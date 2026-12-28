@@ -76,8 +76,11 @@ struct Agent<'a> {
 }
 
 /// The command, as a shell runs it. What it says goes to files, which take everything, also when
-/// nobody will ever read them.
-const WAITS: &str = r#""$DESK" inbox --session "$SLUG" --wait > out 2> err"#;
+/// nobody will ever read them. None outlives a failed test for long.
+const WAITS: &str = r#""$DESK" inbox --session "$SLUG" --wait --timeout 60 > out 2> err"#;
+/// The same, and the exit code goes to a file.
+const AND_CODE: &str =
+    r#""$DESK" inbox --session "$SLUG" --wait --timeout 60 > out 2> err; echo $? > code"#;
 /// So that the test knows its number.
 const ID: &str = "echo $! > id.new; mv id.new id";
 
@@ -210,6 +213,20 @@ fn a_command_whose_agent_was_killed_ends_without_a_message_too() {
     let mut a = Agent::waiting(&h, &format!("{WAITS} & {ID}; wait"), false);
     a.kill();
     a.ended_for_nothing();
+}
+
+/// Whoever is still there can start it again: one line, and an exit code that nothing else has.
+#[test]
+fn a_command_whose_agent_was_killed_says_so_with_a_code_of_its_own() {
+    let h = Home::new();
+    let mut a = Agent::waiting(&h, &format!("({AND_CODE}) & {ID}; wait"), false);
+    a.kill();
+    assert!(soon(5 * SEC, || h.path("code").exists()
+        && a.number("code").is_some()));
+    assert_eq!(a.number("code"), Some(79));
+    let why = std::fs::read_to_string(h.path("err")).unwrap();
+    assert_eq!(why.lines().count(), 1, "{why}");
+    assert!(why.contains("Start it again"), "{why}");
 }
 
 /// What stands between them ends, and the agent lives: at once, or while the command waits.
