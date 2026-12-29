@@ -22,7 +22,7 @@ async function fixture<T>(name: 'sessions' | 'projects' | 'project'): Promise<T 
   return null
 }
 
-/** What was said about a change that was made, or may have been, until the desk has answered it. */
+/** What was said about a change that was made, or may have been, until it is saved. */
 const open = new Map<string, NoAnswer>()
 /** Everything the developer signs or sends: only from a press that counts, and once. It is never
  *  sent again by itself: without an answer nobody knows whether the desk has it. */
@@ -38,8 +38,12 @@ async function write<T>(path: string, body: object): Promise<T> {
   }
   catch (e) {
     if (!(e instanceof NoAnswer) || e.says === 'no_right') useSignIn().askAgain()
-    if (!(e instanceof NoAnswer) || e.kind === 'stopped') throw e
     const before = open.get(change)
+    if (!(e instanceof NoAnswer) || e.kind === 'stopped') {
+      // Refused now, which says nothing about the one before. The reader needs the reason as well.
+      if (before) throw new NoAnswer(`${before.message} ${e instanceof Error ? e.message : String(e)}`, before.kind, before.says)
+      throw e
+    }
     const maybe = e.kind === 'unreachable' || e.says === 'done' || e.says === 'unknown'
     // "Nothing was done" and "cannot be reached" are about this press only: the one before it may
     // have been recorded.

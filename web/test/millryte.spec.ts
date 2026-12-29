@@ -104,8 +104,8 @@ describe('an answer of Millryte itself', () => {
     expect(await said('later 1', unknown, done, notDone)).toEqual([UNKNOWN[2], DONE[2], DONE[2]])
     expect(await said('later 2', unknown, saved, notDone)).toEqual([UNKNOWN[2], 'saved', NOT_DONE[2]])
     expect(await said('later 3', done, unknown)).toEqual([DONE[2], DONE[2]])
-    // The desk may refuse the second one for another reason, such as a sign-in that is gone.
-    expect(await said('later 4', unknown, refuses, notDone)).toEqual([UNKNOWN[2], 'Nothing was saved: It changed.', UNKNOWN[2]])
+    // The desk refuses the second one: its reason is shown as well.
+    expect(await said('later 4', unknown, refuses, notDone)).toEqual([UNKNOWN[2], `${UNKNOWN[2]} It changed.`, UNKNOWN[2]])
   })
   it('once it is saved, the same change made later stands for itself', async () => {
     const confirm = () => useDesk().confirm('s', [{ ref: 'R-1', hash: 'saved' }])
@@ -119,11 +119,20 @@ describe('an answer of Millryte itself', () => {
   it('a press that did not arrive leaves nothing open', async () => {
     expect(await said('not there', () => from(...SAID[0]), () => from(...NOT_DONE))).toEqual([SAID[0][2], NOT_DONE[2]])
   })
-  it('it holds for that press only, and on a single Mac everything is as before', async () => {
+  it('the sign-in is gone at the second press: both are said, and the page asks who is signed in', async () => {
+    const gone = 'Only the developer can do that. Open Drafting Desk from the Millryte menu.'
+    const refuses = () => Response.json({ error: gone }, { status: 401 })
+    expect(await said('signed out', () => from(...UNKNOWN), refuses)).toEqual([UNKNOWN[2], `${UNKNOWN[2]} ${gone}`])
+    expect(asked).toHaveBeenCalledTimes(1)
+    // Alone, it is as before.
+    expect(await said('signed out, first', refuses)).toEqual([`Nothing was saved: ${gone}`])
+  })
+  it('it holds for that press only, and for a desk that has stopped since', async () => {
     await said('one', () => from(...UNKNOWN))
     expect(await said('two', () => from(...NOT_DONE))).toEqual([NOT_DONE[2]])
     const stopped = 'Drafting Desk is not running. Start it from the Millryte menu.'
-    expect((await said('three', () => { throw new Error('gone') }, () => from(null, 503, stopped)))[1]).toBe(`Nothing was saved: ${stopped}`)
+    expect((await said('three', () => { throw new Error('gone') }, () => from(null, 503, stopped)))[1]).toBe(`The desk did not answer: gone. It may or may not be saved: check before you press again. ${stopped}`)
+    expect(await said('four', () => from(null, 503, stopped))).toEqual([`Nothing was saved: ${stopped}`])
   })
 
   it.each(['something_new', '', 'DONE', 'done, done'])('with the word "%s" counts as unknown', async (word) => {
@@ -141,7 +150,9 @@ describe('an answer of Millryte itself', () => {
   })
 
   it('without the word everything is as on a single Mac', async () => {
-    const say = () => failure(useDesk().say('s', 'board', null, 'as before'))
+    // Each is a press of its own.
+    let n = 0
+    const say = () => failure(useDesk().say('s', 'board', null, `as before ${++n}`))
     answer(() => from(null, 503, 'Drafting Desk is not running. Start it from the Millryte menu.'))
     let e = await say()
     expect(e).toMatchObject({ kind: 'stopped', says: undefined })
