@@ -109,7 +109,7 @@ describe('a sign-in that Millryte answered', () => {
   afterEach(leave)
   /** A page of its own that a link is opened on, and what the desk says after that about who is
    *  signed in. `before`: the page was open already, and the desk said this. */
-  async function opened(link: Response, who: () => Response, before?: () => Response) {
+  async function opened(link: Response, who: () => Response, before?: () => Response, meanwhile?: (s: { lookAgain: () => void }) => void) {
     leave()
     vi.resetModules()
     const listen = window.addEventListener.bind(window)
@@ -118,13 +118,22 @@ describe('a sign-in that Millryte answered', () => {
       gone.push(() => window.removeEventListener(type, f!))
     })
     let traded = !before
+    let s!: ReturnType<typeof import('../app/composables/useSignIn').useSignIn>
     vi.stubGlobal('fetch', async (path: string) => {
-      if (path !== '/api/auth') return (traded ? who : before!)()
+      if (path !== '/api/auth') {
+        const r = (traded ? who : before!)()
+        // Without an answer it takes longer to know that there is none.
+        if (meanwhile && r.headers.has('millryte-says')) {
+          meanwhile(s)
+          await new Promise(done => setTimeout(done, 5))
+        }
+        return r
+      }
       traded = true
       return link.clone()
     })
     const page = await import('../app/composables/useSignIn')
-    const s = page.useSignIn()
+    s = page.useSignIn()
     history.replaceState(null, '', before ? '/' : `/#auth=${TOKEN}`)
     page.watchForLinks()
     await s.signIn()
@@ -175,6 +184,38 @@ describe('a sign-in that Millryte answered', () => {
       await vi.waitFor(() => expect(s.noSignOff.value).toBe(may ? null : why))
       expect([s.developer.value, s.signed.value]).toEqual([may, true])
     }
+  })
+  it('is not told that it is not, when only another question at the same time was answered with yes', async () => {
+    let asks = 0
+    // Signed in; then the link's question gets no answer, and the one from the focus gets a yes.
+    const who = () => ++asks === 1 ? away() : developer(true)()
+    const lost = SAID[6]
+    const s = await opened(from(...lost), who, developer(true), page => page.lookAgain())
+    expect(asks).toBe(2)
+    expect(s.signed.value).toBe(true)
+    expect(s.linkNotice.value).toBeNull()
+  })
+  it.each([true, false])('the desk answers later (signed in: %s): that takes the place of the sentence', async (yes) => {
+    let there = false
+    const lost = SAID[2]
+    const s = await opened(from(...lost), () => there ? developer(yes)() : away(), developer(yes))
+    expect(s.linkNotice.value).toBe(lost[2])
+    s.lookAgain()
+    await new Promise(done => setTimeout(done, 20))
+    expect(s.linkNotice.value).toBe(lost[2])
+    there = true
+    s.lookAgain()
+    await vi.waitFor(() => expect(s.linkNotice.value).toBe(yes ? null : S1))
+    expect(s.signed.value).toBe(yes)
+  })
+  it('a sentence that was closed does not come back when the desk answers', async () => {
+    let there = false
+    const s = await opened(from(...SAID[2]), () => there ? developer(false)() : away(), developer(false))
+    s.linkNotice.value = null
+    there = true
+    s.lookAgain()
+    await new Promise(done => setTimeout(done, 20))
+    expect(s.linkNotice.value).toBeNull()
   })
   it('without the word: as on a single Mac', async () => {
     expect((await opened(from(null, 503, 'no server'), developer(false))).linkNotice.value).toBe('The sign-in did not reach Drafting Desk. Open a new link.')

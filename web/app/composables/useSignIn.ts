@@ -17,6 +17,10 @@ const byApp = ref(false)
 /** What became of the last link, until the person closes it. */
 const linkNotice = ref<string | null>(null)
 
+const NOT_SIGNED_IN = 'You are not signed in. Open Drafting Desk from the Millryte menu again.'
+/** What Millryte said about a link, while the desk could not be asked who is signed in. */
+let unsure: string | null = null
+
 /** Signing in is quick, and nothing else is on the page until it is over. */
 const SOON_MS = 5000
 
@@ -62,6 +66,9 @@ async function ask(): Promise<boolean> {
     // Whatever was wrong with a link does not matter any more.
     if (who.developer && !signed.value) linkNotice.value = null
     signed.value = who.developer
+    // Now the desk can be asked, and its answer takes the place of what Millryte said.
+    if (unsure !== null && linkNotice.value === unsure) linkNotice.value = who.developer ? null : NOT_SIGNED_IN
+    unsure = null
     noSignOff.value = who.no_sign_off ?? null
     developerName.value = who.name ?? null
     byApp.value = who.app ?? false
@@ -83,7 +90,7 @@ let links = 0
 async function trade(token: string, open: boolean) {
   const mine = ++links
   const say = (words: string) => { if (mine === links) linkNotice.value = words }
-  linkNotice.value = null
+  linkNotice.value = unsure = null
   try {
     await call('/api/auth', { method: 'POST', body: JSON.stringify({ token }) }, SOON_MS)
   }
@@ -92,7 +99,11 @@ async function trade(token: string, open: boolean) {
       // This browser may have the sign-in already, from an earlier link. So the page says that it
       // has not only when the desk says so now.
       const before = heard
-      void ask().then((yes) => { if (!yes) say(heard === before ? e.message : 'You are not signed in. Open Drafting Desk from the Millryte menu again.') })
+      void ask().then(() => {
+        if (heard !== before) return signed.value ? undefined : say(NOT_SIGNED_IN)
+        say(e.message)
+        if (mine === links) unsure = e.message
+      })
       return
     }
     if (e instanceof NoAnswer) {
