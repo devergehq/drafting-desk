@@ -22,16 +22,33 @@ async function fixture<T>(name: 'sessions' | 'projects' | 'project'): Promise<T 
   return null
 }
 
+/** What was said about a change that was made, or may have been, until the desk has answered it. */
+const open = new Map<string, NoAnswer>()
 /** Everything the developer signs or sends: only from a press that counts, and once. It is never
  *  sent again by itself: without an answer nobody knows whether the desk has it. */
 async function write<T>(path: string, body: object): Promise<T> {
   spendPress()
+  const sent = JSON.stringify(body)
+  // The same change sent again. A number is in it, where it has one.
+  const change = `${path}\n${sent}`
   try {
-    return await call<T>(path, { method: 'POST', body: JSON.stringify(body) })
+    const r = await call<T>(path, { method: 'POST', body: sent })
+    open.delete(change)
+    return r
   }
   catch (e) {
     if (!(e instanceof NoAnswer) || e.says === 'no_right') useSignIn().askAgain()
-    if (e instanceof NoAnswer && e.kind === 'unreachable') throw new NoAnswer(`${e.message}. It may or may not be saved: check before you press again.`, e.kind)
+    if (!(e instanceof NoAnswer) || e.kind === 'stopped') throw e
+    const before = open.get(change)
+    const maybe = e.kind === 'unreachable' || e.says === 'done' || e.says === 'unknown'
+    // "Nothing was done" and "cannot be reached" are about this press only: the one before it may
+    // have been recorded.
+    if (before && (!maybe || before.says === 'done')) throw before
+    if (maybe) {
+      const told = e.kind === 'said' ? e : new NoAnswer(`${e.message}. It may or may not be saved: check before you press again.`, e.kind)
+      open.set(change, told)
+      throw told
+    }
     throw e
   }
 }

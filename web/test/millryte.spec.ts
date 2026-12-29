@@ -25,6 +25,8 @@ vi.stubGlobal('ref', (value: unknown) => ({ value }))
 vi.stubGlobal('computed', (get: () => unknown) => ({ get value() { return get() } }))
 vi.stubGlobal('readonly', (r: unknown) => r)
 vi.stubGlobal('spendPress', () => {})
+vi.stubGlobal('asRead', () => {})
+vi.stubGlobal('readOf', () => [])
 vi.stubGlobal('useSignIn', () => ({ askAgain: asked }))
 const { useDesk } = await import('../app/composables/useDesk')
 
@@ -64,6 +66,64 @@ describe('an answer of Millryte itself', () => {
     const [first, second] = sent.mock.calls.map(c => c[2].press)
     expect(first).toMatch(/^[0-9a-f]{32}$/)
     expect(second).toBe(first)
+  })
+
+  /** What the page says after each of these answers to the same press, made again and again. */
+  async function said(words: string, ...answers: (() => Response)[]) {
+    const all: string[] = []
+    for (const a of answers) {
+      answer(a)
+      all.push(await useDesk().say('s', 'board', null, words).then(() => 'saved', (e: unknown) => failed('Nothing was saved', e)))
+    }
+    return all
+  }
+  const [NOT_DONE, DONE, UNKNOWN, NO_RIGHT] = [SAID[2], SAID[5], SAID[6], SAID[7]]
+
+  it.each([UNKNOWN, DONE])('%s (%i): the same press, made again and not done, does not take that back', async (word, status, text) => {
+    const first = () => from(word, status, text)
+    const again = [() => from(...NOT_DONE), () => from(...SAID[0]), () => from(...NO_RIGHT)]
+    expect(await said(`first ${text}`, first, ...again)).toEqual([text, text, text, text])
+    // The right may have gone all the same.
+    expect(asked).toHaveBeenCalledTimes(1)
+    // Confirming has no number.
+    const confirm = () => failure(useDesk().confirm('s', [{ ref: 'R-1', hash: text }]))
+    answer(first)
+    expect((await confirm()).message).toBe(text)
+    answer(() => from(...NOT_DONE))
+    expect((await confirm()).message).toBe(text)
+  })
+  it('nor does it when the page itself got no answer the first time', async () => {
+    const [first, second] = await said('no answer', () => { throw new Error('gone') }, () => from(...NOT_DONE))
+    expect(first).toBe('The desk did not answer: gone. It may or may not be saved: check before you press again.')
+    expect(second).toBe(first)
+  })
+  it('what is learned later counts, and is not forgotten for less', async () => {
+    const saved = () => Response.json({ id: 1 })
+    const refuses = () => Response.json({ error: 'It changed.' }, { status: 409 })
+    const [unknown, notDone, done] = [UNKNOWN, NOT_DONE, DONE].map(s => () => from(s[0], s[1], s[2])) as [() => Response, () => Response, () => Response]
+    expect(await said('later 1', unknown, done, notDone)).toEqual([UNKNOWN[2], DONE[2], DONE[2]])
+    expect(await said('later 2', unknown, saved, notDone)).toEqual([UNKNOWN[2], 'saved', NOT_DONE[2]])
+    expect(await said('later 3', done, unknown)).toEqual([DONE[2], DONE[2]])
+    // The desk may refuse the second one for another reason, such as a sign-in that is gone.
+    expect(await said('later 4', unknown, refuses, notDone)).toEqual([UNKNOWN[2], 'Nothing was saved: It changed.', UNKNOWN[2]])
+  })
+  it('once it is saved, the same change made later stands for itself', async () => {
+    const confirm = () => useDesk().confirm('s', [{ ref: 'R-1', hash: 'saved' }])
+    answer(() => from(...UNKNOWN))
+    expect((await failure(confirm())).message).toBe(UNKNOWN[2])
+    answer(() => Response.json({ confirmed: 1 }))
+    await confirm()
+    answer(() => from(...NOT_DONE))
+    expect((await failure(confirm())).message).toBe(NOT_DONE[2])
+  })
+  it('a press that did not arrive leaves nothing open', async () => {
+    expect(await said('not there', () => from(...SAID[0]), () => from(...NOT_DONE))).toEqual([SAID[0][2], NOT_DONE[2]])
+  })
+  it('it holds for that press only, and on a single Mac everything is as before', async () => {
+    await said('one', () => from(...UNKNOWN))
+    expect(await said('two', () => from(...NOT_DONE))).toEqual([NOT_DONE[2]])
+    const stopped = 'Drafting Desk is not running. Start it from the Millryte menu.'
+    expect((await said('three', () => { throw new Error('gone') }, () => from(null, 503, stopped)))[1]).toBe(`Nothing was saved: ${stopped}`)
   })
 
   it.each(['something_new', '', 'DONE', 'done, done'])('with the word "%s" counts as unknown', async (word) => {
