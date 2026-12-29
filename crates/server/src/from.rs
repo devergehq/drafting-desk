@@ -118,7 +118,7 @@ fn why(state: &AppState, who: &Caller) -> String {
         None => "the Mac with the records".into(),
     };
     format!(
-        "{} may not confirm, choose or answer. That right is switched on in Millryte on {there}.",
+        "{} may not confirm, choose or answer. You can allow that in Millryte on {there}.",
         who.mac.called()
     )
 }

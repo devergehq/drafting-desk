@@ -213,17 +213,17 @@ test('when the desk does not save them, the list says so, or the page if the lis
   await tick('R-2').check()
   const to = `**/api/sessions/${slug}/changes`
   const full = { status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'The disk is full.' }) }
-  await page.route(to, r => r.abort())
-  await page.waitForTimeout(READ)
-  await go.click()
-  await expect(said).toHaveText(/^Your answer on R-1 and R-2: The desk did not answer.*It may or may not be saved: check before you press again\.$/)
-  await page.unroute(to)
   await page.route(to, r => r.fulfill(full))
   await page.waitForTimeout(READ)
   await go.click()
   await expect(said).toHaveText('Nothing was saved: The disk is full.')
+  await page.unroute(to)
+  await page.route(to, r => r.abort())
+  await page.waitForTimeout(READ)
+  await go.click()
+  await expect(said).toHaveText(/^Your answer on R-1 and R-2: The desk did not answer.*It may or may not be saved: check before you press again\.$/)
   await expect(tick('R-1')).toBeChecked()
-  // Closed before the answer is there.
+  // Closed before the answer is there. The one before it may have been recorded all the same.
   await page.unroute(to)
   let fail = () => {}
   const wait = new Promise<void>((r) => { fail = r })
@@ -233,7 +233,7 @@ test('when the desk does not save them, the list says so, or the page if the lis
   await page.keyboard.press('Escape')
   await expect(list).toHaveCount(0)
   fail()
-  await expect(page.getByTestId('your-call').locator('.status')).toHaveText('Your answer on R-1 and R-2 was not saved: The disk is full.')
+  await expect(page.getByTestId('your-call').locator('.status')).toHaveText(/^Your answer on R-1 and R-2: The desk did not answer.*It may or may not be saved: check before you press again\. The disk is full\.$/)
   await page.context().close()
 })
 

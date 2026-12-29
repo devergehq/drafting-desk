@@ -17,6 +17,10 @@ const byApp = ref(false)
 /** What became of the last link, until the person closes it. */
 const linkNotice = ref<string | null>(null)
 
+const NOT_SIGNED_IN = 'You are not signed in. Open Drafting Desk from the Millryte menu again.'
+/** What Millryte said about a link, while the desk could not be asked who is signed in. */
+let unsure: string | null = null
+
 /** Signing in is quick, and nothing else is on the page until it is over. */
 const SOON_MS = 5000
 
@@ -62,6 +66,9 @@ async function ask(): Promise<boolean> {
     // Whatever was wrong with a link does not matter any more.
     if (who.developer && !signed.value) linkNotice.value = null
     signed.value = who.developer
+    // Now the desk can be asked, and its answer takes the place of what Millryte said.
+    if (unsure !== null && linkNotice.value === unsure) linkNotice.value = who.developer ? null : NOT_SIGNED_IN
+    unsure = null
     noSignOff.value = who.no_sign_off ?? null
     developerName.value = who.name ?? null
     byApp.value = who.app ?? false
@@ -83,13 +90,24 @@ let links = 0
 async function trade(token: string, open: boolean) {
   const mine = ++links
   const say = (words: string) => { if (mine === links) linkNotice.value = words }
-  linkNotice.value = null
+  linkNotice.value = unsure = null
   try {
     await call('/api/auth', { method: 'POST', body: JSON.stringify({ token }) }, SOON_MS)
   }
   catch (e) {
+    if (e instanceof NoAnswer && e.kind === 'said' && e.says !== 'no_right') {
+      // This browser may have the sign-in already, from an earlier link. So the page says that it
+      // has not only when the desk says so now.
+      const before = heard
+      void ask().then(() => {
+        if (heard !== before) return signed.value ? undefined : say(NOT_SIGNED_IN)
+        say(e.message)
+        if (mine === links) unsure = e.message
+      })
+      return
+    }
     if (e instanceof NoAnswer) {
-      say(e.kind === 'stopped' ? e.message : 'The sign-in did not reach Drafting Desk. Open a new link.')
+      say(e.kind !== 'unreachable' ? e.message : 'The sign-in did not reach Drafting Desk. Open a new link.')
       if (!known.value) void ask()
       return
     }
@@ -119,8 +137,8 @@ export function useSignIn() {
     linkNotice,
     /** Use the link the page was opened with, if any, and see who is signed in. Once. */
     signIn: () => first ??= opened ? trade(opened, false) : ask().then(() => {}),
-    /** Another tab may have signed in, which signs this one in too. The right to sign off may have been switched. */
-    lookAgain: () => { if (!developer.value) void ask() },
+    /** Another tab may have signed in, which signs this one in too. The right to sign off may have been switched, on or off. */
+    lookAgain: () => { void ask() },
     /** The desk refused something. The right to sign off may have been taken away meanwhile. */
     askAgain: () => { void ask() },
     /** How to get the sign-in, in words. */

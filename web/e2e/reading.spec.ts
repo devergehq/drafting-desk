@@ -1554,9 +1554,11 @@ test.describe('one press, one act, on every control that signs or cannot be take
       await page.goto(view === 'area' ? areaUrl(name) : listUrl(slug))
       const path = '**/api/sessions/*/confirm'
       const cases = [
-        ['no answer', (r: import('@playwright/test').Route) => r.abort(), 'It may or may not be saved: check before you press again.'],
-        ['stopped', (r: import('@playwright/test').Route) => r.fulfill({ status: 503, body: 'Drafting Desk is not running.' }), 'Drafting Desk is not running. Start it from the Millryte menu.'],
         ['signed out', (r: import('@playwright/test').Route) => r.fulfill({ status: 403, json: { error: 'Sign in again.' } }), view === 'area' ? `RD:${name}-1 was not confirmed: Sign in again.` : 'Nothing was saved: Sign in again.'],
+        ['no answer', (r: import('@playwright/test').Route) => r.abort(), 'It may or may not be saved: check before you press again.'],
+        ['stopped', (r: import('@playwright/test').Route) => r.fulfill({ status: 503, body: 'Drafting Desk is not running.' }), 'It may or may not be saved: check before you press again. Drafting Desk is not running. Start it from the Millryte menu.'],
+        // The press before the last one may have been recorded: no refusal takes that back.
+        ['signed out later', (r: import('@playwright/test').Route) => r.fulfill({ status: 403, json: { error: 'Sign in again.' } }), 'It may or may not be saved: check before you press again. Sign in again.'],
       ] as const
       for (const [i, [what, answer, words]] of cases.entries()) {
         await page.route(path, answer)
@@ -1573,7 +1575,7 @@ test.describe('one press, one act, on every control that signs or cannot be take
       await page.waitForTimeout(700)
       await page.keyboard.press('c')
       await expect(said).toContainText('Confirmed', { timeout: 15_000 })
-      expect(sent).toHaveLength(4)
+      expect(sent).toHaveLength(cases.length + 1)
       await page.context().close()
     })
   }
