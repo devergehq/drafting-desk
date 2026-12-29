@@ -88,8 +88,15 @@ async function trade(token: string, open: boolean) {
     await call('/api/auth', { method: 'POST', body: JSON.stringify({ token }) }, SOON_MS)
   }
   catch (e) {
+    if (e instanceof NoAnswer && e.kind === 'said' && e.says !== 'no_right') {
+      // This browser may have the sign-in already, from an earlier link. So the page says that it
+      // has not only when the desk says so now.
+      const before = heard
+      void ask().then((yes) => { if (!yes) say(heard === before ? e.message : 'You are not signed in. Open Drafting Desk from the Millryte menu again.') })
+      return
+    }
     if (e instanceof NoAnswer) {
-      say(e.kind === 'stopped' ? e.message : 'The sign-in did not reach Drafting Desk. Open a new link.')
+      say(e.kind !== 'unreachable' ? e.message : 'The sign-in did not reach Drafting Desk. Open a new link.')
       if (!known.value) void ask()
       return
     }
@@ -119,8 +126,8 @@ export function useSignIn() {
     linkNotice,
     /** Use the link the page was opened with, if any, and see who is signed in. Once. */
     signIn: () => first ??= opened ? trade(opened, false) : ask().then(() => {}),
-    /** Another tab may have signed in, which signs this one in too. The right to sign off may have been switched. */
-    lookAgain: () => { if (!developer.value) void ask() },
+    /** Another tab may have signed in, which signs this one in too. The right to sign off may have been switched, on or off. */
+    lookAgain: () => { void ask() },
     /** The desk refused something. The right to sign off may have been taken away meanwhile. */
     askAgain: () => { void ask() },
     /** How to get the sign-in, in words. */

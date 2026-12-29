@@ -1,7 +1,17 @@
+/** What Millryte says with its own answer, in `Millryte-Says`: on a Mac that uses the records on
+ *  another one it answers in place of the desk when that Mac cannot be reached, when it is not
+ *  known what became of a change, or when this Mac may not make it. */
+const WORDS = ['unreachable', 'not_done', 'done', 'unknown', 'no_right'] as const
+export type Says = typeof WORDS[number]
+
 /** No answer from the desk itself. */
 export class NoAnswer extends Error {
-  /** `stopped`: the Millryte app answered for a desk that is not running. */
-  constructor(message: string, readonly kind: 'stopped' | 'unreachable') { super(message) }
+  /**
+   * `stopped`: the Millryte app answered for a desk that is not running. `said`: Millryte says what
+   * happened, and `says` is its word for it. Its sentence is shown as it is: it says itself what
+   * became of a change.
+   */
+  constructor(message: string, readonly kind: 'stopped' | 'unreachable' | 'said', readonly says?: Says) { super(message) }
 }
 
 /**
@@ -30,6 +40,9 @@ export async function call<T>(path: string, init?: RequestInit, limit = LIMIT_MS
     if (over.aborted) throw new NoAnswer(`The desk did not answer within ${limit / 1000} seconds`, 'unreachable')
     throw new NoAnswer(`The desk did not answer: ${e instanceof Error ? e.message : String(e)}`, 'unreachable')
   }
+  // First: some of its sentences would look like another answer below.
+  const word = res.headers.get('millryte-says')
+  if (word !== null && text.trim()) throw new NoAnswer(text.trim(), 'said', WORDS.find(w => w === word) ?? 'unknown')
   let body: { error?: string } | null = null
   try { body = JSON.parse(text) }
   catch { /* not from the desk's API */ }
@@ -43,9 +56,9 @@ export async function call<T>(path: string, init?: RequestInit, limit = LIMIT_MS
   throw new Error(said)
 }
 
-/** What to say when a write failed: that it was not done, unless nobody knows. `on`: the item, where
+/** What to say when a write failed: that it was not done, unless nobody knows or Millryte says it. `on`: the item, where
  *  the reader may have gone on to another one. */
 export function failed(not: string, e: unknown, on = ''): string {
-  if (e instanceof NoAnswer && e.kind === 'unreachable') return on ? `Your answer on ${on}: ${e.message}` : e.message
+  if (e instanceof NoAnswer && e.kind !== 'stopped') return on ? `Your answer on ${on}: ${e.message}` : e.message
   return `${not}: ${e instanceof Error ? e.message : String(e)}`
 }

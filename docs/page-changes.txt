@@ -1,0 +1,15 @@
+POST /api/auth
+POST /api/projects/{slug}/questions
+POST /api/projects/{slug}/questions/{reference}/answer
+POST /api/sessions/{slug}/changes
+POST /api/sessions/{slug}/changes/{id}
+POST /api/sessions/{slug}/close
+POST /api/sessions/{slug}/confirm
+POST /api/sessions/{slug}/decisions/{reference}/not-why
+POST /api/sessions/{slug}/messages
+POST /api/sessions/{slug}/messages/{id}/reply
+POST /api/sessions/{slug}/points/{reference}/choose
+POST /api/sessions/{slug}/points/{reference}/heard/{id}
+POST /api/sessions/{slug}/points/{reference}/withdrawal/{id}
+POST /api/sessions/{slug}/reopen
+POST /use

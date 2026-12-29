@@ -1,0 +1,182 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { call, failed } from '../app/utils/call'
+import type { NoAnswer } from '../app/utils/call'
+
+// What Millryte answers in place of the desk, on a Mac that uses the records on another one: a
+// sentence as plain text, and a word for it in `Millryte-Says`.
+const SAID = [
+  ['unreachable', 503, 'Tower cannot be reached right now.'],
+  ['unreachable', 502, 'Tower gave an answer for Drafting Desk that cannot be shown here.'],
+  ['not_done', 503, 'The link to Tower broke before this arrived. Nothing was done.'],
+  ['not_done', 413, 'This is too large to send to Tower: at most 4 MB. Nothing was done.'],
+  ['not_done', 400, 'This request cannot be passed on to Tower.'],
+  ['done', 502, 'This was done. Load the page again.'],
+  ['unknown', 502, 'It is not known whether this was done. Load the page again and look.'],
+  ['no_right', 403, 'This Mac may not sign off. You can allow that in Millryte on Tower. Nothing was done.'],
+] as const
+const from = (word: string | null, status: number, text: string) => new Response(`${text}\n`, {
+  status, headers: { 'content-type': 'text/plain; charset=utf-8', ...(word === null ? {} : { 'millryte-says': word }) },
+})
+
+// Nuxt hands these to the page's code by itself; here they are given by hand.
+const asked = vi.fn()
+vi.stubGlobal('ref', (value: unknown) => ({ value }))
+vi.stubGlobal('computed', (get: () => unknown) => ({ get value() { return get() } }))
+vi.stubGlobal('readonly', (r: unknown) => r)
+vi.stubGlobal('spendPress', () => {})
+vi.stubGlobal('useSignIn', () => ({ askAgain: asked }))
+const { useDesk } = await import('../app/composables/useDesk')
+
+/** The error of something that has to fail. */
+const failure = (p: Promise<unknown>) => p.then(() => { throw new Error('it did not fail') }, (e: unknown) => e as NoAnswer)
+
+describe('an answer of Millryte itself', () => {
+  const sent = vi.fn()
+  const answer = (make: () => Response) => vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+    sent(path, init.method ?? 'GET', init.body ? JSON.parse(init.body as string) : null)
+    return make()
+  })
+  beforeEach(() => { sent.mockClear(); asked.mockClear() })
+
+  it.each(SAID)('%s (%i) is shown as it is when something is read', async (word, status, text) => {
+    answer(() => from(word, status, text))
+    for (const read of [() => call('/api/x'), () => useDesk().projects(), () => useDesk().desk('s')]) {
+      expect(await failure(read())).toMatchObject({ kind: 'said', says: word, message: text })
+    }
+  })
+
+  it.each(SAID)('%s (%i) is shown as it is after a change, and nothing is said about it besides', async (word, status, text) => {
+    answer(() => from(word, status, text))
+    const words = `${word} ${status}`
+    const e = await failure(useDesk().say('s', 'board', null, words))
+    expect(e).toMatchObject({ says: word, message: text })
+    expect(failed('Nothing was saved', e)).toBe(text)
+    expect(failed('Your answer on D-1 was not saved', e, 'D-1')).toBe(`Your answer on D-1: ${text}`)
+    // Not sent again by itself.
+    expect(sent).toHaveBeenCalledTimes(1)
+    // The right may have been taken away meanwhile: then the desk says so as well.
+    expect(asked).toHaveBeenCalledTimes(word === 'no_right' ? 1 : 0)
+
+    // Pressed again it has the same number, so it is not recorded twice.
+    answer(() => Response.json({ id: 1 }))
+    await useDesk().say('s', 'board', null, words)
+    const [first, second] = sent.mock.calls.map(c => c[2].press)
+    expect(first).toMatch(/^[0-9a-f]{32}$/)
+    expect(second).toBe(first)
+  })
+
+  it.each(['something_new', '', 'DONE', 'done, done'])('with the word "%s" counts as unknown', async (word) => {
+    answer(() => from(word, 503, 'A sentence of a newer Millryte.'))
+    const e = await failure(useDesk().say('s', 'board', null, `strange ${word}`))
+    expect(e).toMatchObject({ says: 'unknown', message: 'A sentence of a newer Millryte.' })
+    expect(failed('Nothing was saved', e)).toBe('A sentence of a newer Millryte.')
+  })
+
+  it('is not taken for the app\'s answer on a single Mac, whatever it says', async () => {
+    answer(() => from('unreachable', 503, 'Drafting Desk is not running on Tower.'))
+    expect(await failure(call('/api/x'))).toMatchObject({ kind: 'said', message: 'Drafting Desk is not running on Tower.' })
+    answer(() => from('not_done', 503, '{"error":"text, and no JSON of the desk"}'))
+    expect(await failure(call('/api/x'))).toMatchObject({ kind: 'said', message: '{"error":"text, and no JSON of the desk"}' })
+  })
+
+  it('without the word everything is as on a single Mac', async () => {
+    const say = () => failure(useDesk().say('s', 'board', null, 'as before'))
+    answer(() => from(null, 503, 'Drafting Desk is not running. Start it from the Millryte menu.'))
+    let e = await say()
+    expect(e).toMatchObject({ kind: 'stopped', says: undefined })
+    expect(failed('Nothing was saved', e)).toBe('Nothing was saved: Drafting Desk is not running. Start it from the Millryte menu.')
+    answer(() => from(null, 502, 'no server'))
+    e = await say()
+    expect(e.kind).toBe('unreachable')
+    expect(failed('Nothing was saved', e)).toMatch(/^The desk did not answer: 502.*It may or may not be saved: check before you press again\.$/)
+    // A header without a sentence is no sentence to show.
+    answer(() => from('unknown', 502, ''))
+    expect((await say()).kind).toBe('unreachable')
+    expect(asked).not.toHaveBeenCalled()
+    answer(() => Response.json({ error: 'Only the developer can do that.' }, { status: 401 }))
+    expect(failed('Nothing was saved', await say())).toBe('Nothing was saved: Only the developer can do that.')
+    expect(asked).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a sign-in that Millryte answered', () => {
+  const S1 = 'You are not signed in. Open Drafting Desk from the Millryte menu again.'
+  const TOKEN = 'a'.repeat(32)
+  /** The pages share one window here: each one's listeners go before the next one opens. */
+  let gone: (() => void)[] = []
+  const leave = () => { vi.restoreAllMocks(); gone.forEach(f => f()); gone = [] }
+  afterEach(leave)
+  /** A page of its own that a link is opened on, and what the desk says after that about who is
+   *  signed in. `before`: the page was open already, and the desk said this. */
+  async function opened(link: Response, who: () => Response, before?: () => Response) {
+    leave()
+    vi.resetModules()
+    const listen = window.addEventListener.bind(window)
+    vi.spyOn(window, 'addEventListener').mockImplementation((type: string, f: EventListenerOrEventListenerObject | null) => {
+      listen(type, f!)
+      gone.push(() => window.removeEventListener(type, f!))
+    })
+    let traded = !before
+    vi.stubGlobal('fetch', async (path: string) => {
+      if (path !== '/api/auth') return (traded ? who : before!)()
+      traded = true
+      return link.clone()
+    })
+    const page = await import('../app/composables/useSignIn')
+    const s = page.useSignIn()
+    history.replaceState(null, '', before ? '/' : `/#auth=${TOKEN}`)
+    page.watchForLinks()
+    await s.signIn()
+    if (before) {
+      expect(s.known.value).toBe(true)
+      history.replaceState(null, '', `/#auth=${TOKEN}`)
+      window.dispatchEvent(new Event('hashchange'))
+    }
+    await vi.waitFor(() => expect(traded).toBe(true))
+    await new Promise(done => setTimeout(done, 20))
+    return s
+  }
+  const developer = (yes: boolean) => () => Response.json({ developer: yes, name: 'e2e', app: true })
+  const away = () => from('unreachable', 503, 'Tower cannot be reached right now.')
+
+  it.each(SAID.filter(([w]) => w !== 'no_right'))('%s (%i): it says what to do', async (word, status, text) => {
+    expect((await opened(from(word, status, text), developer(false))).linkNotice.value).toBe(S1)
+    // The desk cannot be asked now, whether or not it said so earlier: then only what is known.
+    expect((await opened(from(word, status, text), away, developer(false))).linkNotice.value).toBe(text)
+    expect((await opened(from(word, status, text), away)).linkNotice.value).toBe(text)
+  })
+  it('a word it does not know: the same', async () => {
+    expect((await opened(from('something_new', 503, 'A sentence.'), developer(false))).linkNotice.value).toBe(S1)
+  })
+  it('no right: the sentence itself', async () => {
+    const text = SAID.at(-1)![2]
+    expect((await opened(from('no_right', 403, text), developer(false))).linkNotice.value).toBe(text)
+  })
+  it('a browser that is signed in already is not told that it is not', async () => {
+    const lost = SAID[6]
+    expect(lost[0]).toBe('unknown')
+    const s = await opened(from(...lost), developer(true), developer(true))
+    expect(s.signed.value).toBe(true)
+    expect(s.linkNotice.value).toBeNull()
+    // The desk cannot be asked: the page still says "Signed in", so it shows Millryte's sentence.
+    const t = await opened(from(...lost), away, developer(true))
+    expect(t.signed.value).toBe(true)
+    expect(t.linkNotice.value).toBe(lost[2])
+  })
+  it('looking again, the page hears that the right to sign off was switched, off and on', async () => {
+    const why = 'Laptop may not confirm, choose or answer.'
+    let may = true
+    const who = () => Response.json({ developer: true, name: 'e2e', app: true, ...(may ? {} : { no_sign_off: why }) })
+    const s = await opened(Response.json({ developer: true }), who)
+    expect(s.developer.value).toBe(true)
+    for (may of [false, true]) {
+      s.lookAgain()
+      await vi.waitFor(() => expect(s.noSignOff.value).toBe(may ? null : why))
+      expect([s.developer.value, s.signed.value]).toEqual([may, true])
+    }
+  })
+  it('without the word: as on a single Mac', async () => {
+    expect((await opened(from(null, 503, 'no server'), developer(false))).linkNotice.value).toBe('The sign-in did not reach Drafting Desk. Open a new link.')
+  })
+})

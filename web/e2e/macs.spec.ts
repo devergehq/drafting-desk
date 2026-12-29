@@ -68,7 +68,7 @@ test('a Mac without the right can write, is told why it cannot decide, and its w
   await page.goto(`/sessions/${slug}`)
   await expect(page.getByTestId('who')).toContainText('No sign-off on this Mac')
   const proposal = page.getByTestId('proposal')
-  await expect(proposal.getByTestId('no-sign-off')).toHaveText(/^Laptop may not confirm, choose or answer\. That right is switched on in Millryte on Tower/)
+  await expect(proposal.getByTestId('no-sign-off')).toContainText('Laptop may not confirm, choose or answer. You can allow that in Millryte on Tower, the Mac with the records.')
   for (const id of ['accept', 'close-open', 'choose-confirm', 'review-all']) await expect(page.getByTestId(id)).toHaveCount(0)
   await page.getByTestId('composer').fill('Yes, do it')
   await page.getByTestId('send').click()
