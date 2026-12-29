@@ -116,6 +116,62 @@ describe('an answer of Millryte itself', () => {
     answer(() => from(...NOT_DONE))
     expect((await failure(confirm())).message).toBe(NOT_DONE[2])
   })
+  describe('without a number: what was said of a press ends when the page sees the thing in a newer state', () => {
+    /** The page reads the session: closed or reopened so often, and R-1 as it is by then. */
+    async function reads(slug: string, closes: number, item: object = {}) {
+      const r = { ref: 'R-1', revision: 1, last_confirmed_at: null, ...item }
+      answer(() => Response.json({ requirements: [r], sheets: [], decisions: [], closes: Array(closes).fill({}) }))
+      await useDesk().pkg(slug)
+      await useDesk().desk(slug)
+    }
+    const press = (r: () => Response, send: () => Promise<unknown>) => {
+      answer(r)
+      return send().then(() => 'saved', (e: Error) => e.message)
+    }
+    const notDone = () => from(...NOT_DONE)
+    const saved = () => Response.json({ session: {} })
+    const reopen = (slug: string) => () => useDesk().reopen(slug)
+    const close = (slug: string) => () => useDesk().close(slug, 'shipped', '', [], [])
+    const confirm = (slug: string) => () => useDesk().confirm(slug, [{ ref: 'R-1', hash: 'same' }])
+
+    for (const [word, status, text] of [DONE, UNKNOWN]) {
+      const first = () => from(word, status, text)
+      it.each([['reopen', reopen, close, 1], ['close', close, reopen, 2]] as const)(`${word}: %s, then the other one, then it again`, async (what, it_, other, closes) => {
+        const slug = `${word}-${what}`
+        await reads(slug, closes)
+        expect(await press(first, it_(slug))).toBe(text)
+        // Not seen yet: it is the same press made again.
+        expect(await press(notDone, it_(slug))).toBe(text)
+        expect(await press(saved, other(slug))).toBe('saved')
+        expect(await press(notDone, it_(slug))).toBe(NOT_DONE[2])
+      })
+      it.each([['reopen', reopen, 1], ['close', close, 2]] as const)(`${word}: %s, and somebody else did the other one`, async (what, it_, closes) => {
+        const slug = `${word}-${what}-elsewhere`
+        await reads(slug, closes)
+        expect(await press(first, it_(slug))).toBe(text)
+        await reads(slug, closes + 2)
+        expect(await press(notDone, it_(slug))).toBe(NOT_DONE[2])
+      })
+      it.each([['confirmed since', { last_confirmed_at: '2026-01-02' }], ['written anew', { revision: 3 }]])(`${word}: confirm, and the item was %s`, async (what, item) => {
+        const slug = `${word}-${what}`
+        await reads(slug, 0)
+        expect(await press(first, confirm(slug))).toBe(text)
+        await reads(slug, 0, item)
+        expect(await press(notDone, confirm(slug))).toBe(NOT_DONE[2])
+      })
+      it(`${word}: read again and nothing newer, or something else is newer: it still counts`, async () => {
+        const slug = `${word}-as-it-was`
+        await reads(slug, 1)
+        for (const send of [reopen(slug), confirm(slug)]) expect(await press(first, send)).toBe(text)
+        await reads(slug, 1)
+        for (const send of [reopen(slug), confirm(slug)]) expect(await press(notDone, send)).toBe(text)
+        // The item was confirmed; the session is as it was. And another session altogether.
+        await reads(slug, 1, { last_confirmed_at: '2026-01-02' })
+        await reads('another', 5)
+        expect(await press(notDone, reopen(slug))).toBe(text)
+      })
+    }
+  })
   it('a press that did not arrive leaves nothing open', async () => {
     expect(await said('not there', () => from(...SAID[0]), () => from(...NOT_DONE))).toEqual([SAID[0][2], NOT_DONE[2]])
   })

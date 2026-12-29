@@ -24,16 +24,20 @@ async function fixture<T>(name: 'sessions' | 'projects' | 'project'): Promise<T 
 
 /** What was said about a change that was made, or may have been, until it is saved. */
 const open = new Map<string, NoAnswer>()
+/** The state in which the page last saw a session (by its slug) and each item (`slug/ref`). A change
+ *  without a number is the same one again only while what it is about is in the same state. */
+const states = new Map<string, string>()
 /** Everything the developer signs or sends: only from a press that counts, and once. It is never
  *  sent again by itself: without an answer nobody knows whether the desk has it. */
-async function write<T>(path: string, body: object): Promise<T> {
+async function write<T>(path: string, body: object, about: string[] = []): Promise<T> {
   spendPress()
   const sent = JSON.stringify(body)
   // The same change sent again. A number is in it, where it has one.
-  const change = `${path}\n${sent}`
+  const change = [path, sent, ...about.map(a => states.get(a))].join('\n')
   try {
     const r = await call<T>(path, { method: 'POST', body: sent })
     open.delete(change)
+    for (const a of about) states.set(a, `${states.get(a)}, then saved`)
     return r
   }
   catch (e) {
@@ -104,13 +108,21 @@ export function useDesk() {
     /** Answer a question: recorded on it and as a ruling with the same ref. */
     answerQuestion: (slug: string, q: ProjectQuestion, answer: string) =>
       sign([readQuestion(slug, q)], 'answer', () => record<{ question: ProjectQuestion, ruling: Ruling }>(`/api/projects/${encodeURIComponent(slug)}/questions/${encodeURIComponent(q.ref)}/answer`, { answer, question: q.question, keys: q.keys })),
-    pkg: (slug: string) => call<Package>(`/api/sessions/${encodeURIComponent(slug)}`),
-    desk: (slug: string) => call<Desk>(`/api/sessions/${encodeURIComponent(slug)}/desk`),
+    pkg: async (slug: string) => {
+      const p = await call<Package>(`/api/sessions/${encodeURIComponent(slug)}`)
+      for (const i of [...p.requirements, ...p.sheets, ...p.decisions]) states.set(`${slug}/${i.ref}`, `${'revision' in i ? i.revision : ''} ${i.last_confirmed_at}`)
+      return p
+    },
+    desk: async (slug: string) => {
+      const d = await call<Desk>(`/api/sessions/${encodeURIComponent(slug)}/desk`)
+      states.set(slug, `${d.closes.length}`)
+      return d
+    },
     /** What is running: version, commit, store, schema, address, start, and the session. */
     about: (slug?: string | null) => call<About>(slug ? `/api/about?session=${encodeURIComponent(slug)}` : '/api/about'),
     /** Confirm exactly these items, as shown: each with the content hash that was on screen. */
     confirm: (slug: string, items: { ref: string, hash: string, label?: string }[]) =>
-      sign(readOf(slug, items), 'confirm', () => write<{ confirmed: string[] }>(`/api/sessions/${encodeURIComponent(slug)}/confirm`, { items: items.map(({ ref, hash }) => ({ ref, hash })) })),
+      sign(readOf(slug, items), 'confirm', () => write<{ confirmed: string[] }>(`/api/sessions/${encodeURIComponent(slug)}/confirm`, { items: items.map(({ ref, hash }) => ({ ref, hash })) }, items.map(i => `${slug}/${i.ref}`))),
     /** Agree to a change of something confirmed, or keep it as it is: for both items as shown. */
     answerChange: (slug: string, c: Change, agreed: boolean, note: string) =>
       sign(readChange(slug, c), 'answer', () => record<{ agreed: boolean }>(`/api/sessions/${encodeURIComponent(slug)}/changes/${c.id}`, { agreed, seen: seenIn(c), note })),
@@ -119,9 +131,9 @@ export function useDesk() {
       sign(these.flatMap(c => readChange(slug, c)), 'tick it', () => record<{ agreed: string[] }>(`/api/sessions/${encodeURIComponent(slug)}/changes`, { agreed: these.map(c => ({ id: c.id, seen: seenIn(c) })) })),
     /** Close the session out, Shipped or Dropped. The developer's alone, like confirming. */
     close: (slug: string, outcome: Outcome, note: string, left: Unfinished[], read: Read[]) =>
-      sign(read, 'close', () => write<{ session: Session }>(`/api/sessions/${encodeURIComponent(slug)}/close`, { outcome, note, left: left.map(({ ref, hash }) => ({ ref, hash })) })),
+      sign(read, 'close', () => write<{ session: Session }>(`/api/sessions/${encodeURIComponent(slug)}/close`, { outcome, note, left: left.map(({ ref, hash }) => ({ ref, hash })) }, [slug])),
     reopen: (slug: string) =>
-      write<{ session: Session }>(`/api/sessions/${encodeURIComponent(slug)}/reopen`, {}),
+      write<{ session: Session }>(`/api/sessions/${encodeURIComponent(slug)}/reopen`, {}, [slug]),
     /** Write to the agent. It reads this with `drafting-desk inbox`. */
     say: (slug: string, section: string, ref: string | null, body: string) =>
       record<{ id: number }>(`/api/sessions/${encodeURIComponent(slug)}/messages`, { section, ref, body }, words),
