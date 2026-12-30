@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { isIssue, ticketTone } from '~/utils/linear'
 import { plainText } from '~/utils/markdown'
-import { safeUrl } from '~/utils/project'
+import { safeUrl, whoText } from '~/utils/project'
 import type { LinearLink } from '~/utils/types'
 
 // What one link points at: its id (opening Linear), the state, title, assignee and milestone
@@ -17,7 +17,7 @@ const REGISTER_TONE: Record<string, string> = { decided: 'ok', answered: 'ok', r
     <span v-if="link.ticket" class="tag" :class="ticketTone(link.ticket.state_type)" data-test="ticket-state">{{ link.ticket.state }}</span>
     <span v-else-if="isIssue(link.linear)" class="tag open" data-test="ticket-state">state not read</span>
     <span v-else-if="link.kind" class="tag">{{ link.kind }}</span>
-    <span v-if="link.register" class="tag" :class="REGISTER_TONE[link.register.state] ?? ''" :title="`This desk's own record${link.register.who ? `: ${link.register.who}` : ''}`">desk: {{ link.register.state }}</span>
+    <span v-if="link.register" class="tag" :class="REGISTER_TONE[link.register.state] ?? ''" :title="`This desk's own record${link.register.who ? `: ${whoText(link.register.who, link.register.by_agent ? { by: 'agent' } : undefined)}` : ''}`">desk: {{ link.register.state }}</span>
   </span>
   <span v-if="link.ticket" class="tt">{{ plainText(link.ticket.title) }}</span>
   <span v-if="link.ticket" class="faint who">{{ link.ticket.assignee ?? 'Unassigned' }} · {{ link.ticket.milestone ?? 'no milestone' }}</span>

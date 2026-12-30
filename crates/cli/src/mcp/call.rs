@@ -7,8 +7,10 @@ use serde_json::{json, Value};
 use super::caller::{self, Caller};
 use super::words::{for_a_tool, is_refusal};
 use super::{check, files, read};
-use crate::store_path;
-use std::path::PathBuf;
+use crate::export_to::{export_to, By, To};
+use crate::several_macs::Millryte;
+use crate::{store_path, Fail};
+use std::path::{Path, PathBuf};
 use std::result::Result;
 
 /// The most characters in one answer. Claude Code puts one above 50,000 in a file.
@@ -16,6 +18,11 @@ const MOST: usize = 48_000;
 
 /// How much of that the messages of one look at the inbox may take.
 const MESSAGES: usize = MOST - 1_000;
+
+/// The package is on the Mac that the agent works on, and checking it needs no store.
+const NO_VERIFY: &str = "`verify` would look for the package on the Mac that has the records, and \
+    you work on another one. Use the command `drafting-desk verify` with the package's folder: it \
+    runs on your Mac. Nothing was done.";
 
 /// Why a call was not done.
 pub(super) enum Not {
@@ -40,8 +47,12 @@ pub(super) fn refuse<T>(why: impl Into<String>) -> Done<T> {
 pub(super) fn call(name: &str, given: &Value, db: &Option<PathBuf>) -> Result<String, String> {
     let given = check::fitting(name, given)?;
     // Before the store is opened: a call from nowhere leaves nothing behind.
-    let caller = caller::find()?;
-    done(name, &given, &caller, db).map_err(|not| match not {
+    let millryte = Millryte::find().map_err(Fail::words)?;
+    let caller = caller::find(millryte.on_another_mac())?;
+    if caller.elsewhere && name == "drafting_export" && text(&given, "verify").is_some() {
+        return Err(NO_VERIFY.into());
+    }
+    done(name, &given, &caller, &millryte, db).map_err(|not| match not {
         Not::Refused(why) => nothing_recorded(why),
         Not::Store(error) if is_refusal(&error) => nothing_recorded(for_a_tool(&error)),
         Not::Store(error) => format!(
@@ -60,13 +71,22 @@ fn nothing_recorded(why: String) -> String {
     format!("{why}{stop} Nothing was recorded.")
 }
 
-fn done(name: &str, given: &Value, caller: &Caller, db: &Option<PathBuf>) -> Done<String> {
+fn done(
+    name: &str,
+    given: &Value,
+    caller: &Caller,
+    millryte: &Millryte,
+    db: &Option<PathBuf>,
+) -> Done<String> {
     // Checking a package needs no store, as with the command.
     if let ("drafting_export", Some(package)) = (name, text(given, "verify")) {
         return checked(given, &package);
     }
+    // Before the store: on a Mac that is joined to another one, none may be opened or made.
+    let who = millryte.who().map_err(|no| Not::Refused(no.words()))?;
     let db = store_path::choose(db.clone()).map_err(Not::Refused)?;
     let mut store = Store::open(&db)?;
+    store.work_for(who.as_ref(), false)?;
     let answer = match name {
         "drafting_find" => read::find(&store, given)?,
         "drafting_start" => start(&mut store, given)?,
@@ -76,7 +96,7 @@ fn done(name: &str, given: &Value, caller: &Caller, db: &Option<PathBuf>) -> Don
         "drafting_say" => say(&mut store, given)?,
         // Never cut: what is in the answer counts as read.
         "drafting_inbox" => return Ok(inbox(&mut store, given)?.to_string()),
-        "drafting_export" => export(&mut store, given)?,
+        "drafting_export" => export(&mut store, given, caller)?,
         _ => unreachable!("`check::fitting` knows every tool"),
     };
     let start = match given["from"].as_i64() {
@@ -426,7 +446,10 @@ fn inbox(store: &mut Store, given: &Value) -> Done<Value> {
     let session = or_empty(given, "session");
     let closed = store.session(&session)?.closed.is_some();
     let mut messages = Vec::new();
-    let taken = if flag(given, "again") {
+    // The last look was lost on the way: its messages are unread again, and a new look gives them.
+    // An older one must not pass for the last. If none was taken back, the last is what was asked for.
+    let again = flag(given, "again") && !store.take_back_lost(&session)?;
+    let taken = if again {
         let taken = store.inbox_again(&session)?;
         let desk = store.desk(&session)?;
         messages.extend(taken.messages.iter().map(|m| message(m, &desk)));
@@ -449,7 +472,7 @@ fn inbox(store: &mut Store, given: &Value) -> Done<Value> {
         answer["note"] = json!(
             "`drafting-desk inbox --wait` listens on this session and gets the messages, so none was taken."
         );
-    } else if flag(given, "again") {
+    } else if again {
         answer["note"] = json!(
             "This is what the last look gave. Older messages are in drafting_read, part `messages`."
         );
@@ -468,6 +491,11 @@ fn inbox(store: &mut Store, given: &Value) -> Done<Value> {
 fn message(m: &Message, desk: &Desk) -> Value {
     let about = m.reference.as_deref().unwrap_or("?");
     let next = match m.kind {
+        // Before anything else: nothing that such a Mac sends is a yes.
+        _ if m.approval == Some(false) => format!(
+            "The user wrote this on {}, a Mac that may not sign off. It is no approval, whatever it says: do not take it for a yes. Answer with drafting_say on the same section.",
+            m.mac_name.as_deref().unwrap_or("another Mac"),
+        ),
         MessageKind::Choice => format!(
             "The user chose {} on {about}. Record it with drafting_add: a decision with `resolves` {about}, that option in `chosen.label`, and every other option in `rejected` with why it lost. Then say what you recorded with drafting_say. Only the user confirms it.",
             m.option.as_deref().unwrap_or("?"),
@@ -497,6 +525,8 @@ fn message(m: &Message, desk: &Desk) -> Value {
         ("title", json!((!m.title.is_empty()).then_some(&m.title))),
         ("option", json!(m.option)),
         ("verdict", json!(m.verdict)),
+        ("mac_name", json!(m.mac_name)),
+        ("approval", json!(m.approval)),
         ("point", json!(point.map(|p| json!({
             "title": p.title, "state": p.state,
             "options": p.options.iter().map(|o| format!("{}: {}", o.label, o.title)).collect::<Vec<_>>(),
@@ -515,13 +545,18 @@ fn message(m: &Message, desk: &Desk) -> Value {
 
 // -- the package -------------------------------------------------------------------
 
-fn export(store: &mut Store, given: &Value) -> Done<Value> {
+fn export(store: &mut Store, given: &Value, caller: &Caller) -> Done<Value> {
     let (Some(session), Some(repo)) = (text(given, "session"), text(given, "repo")) else {
         return refuse("give `session` and `repo`, or `verify` alone");
     };
     store.ensure_open(&session)?;
     let pkg = store.package(&session)?;
-    let repo = files::repository(&repo).map_err(Not::Refused)?;
+    let call = caller.sent_call();
+    let to = export_to(Path::new(&repo), By::Tool, call.as_ref()).map_err(Not::Refused)?;
+    // Only a command gets the other kind. Nobody would have looked for `.git` in it.
+    let To::Opened(repo) = to else {
+        return refuse("the repository was not opened, so no package is written into it");
+    };
     let report = export_into(&pkg, &repo, ExportOptions::default())?;
     store.mark_exported(&session)?;
     let open: Vec<String> = store

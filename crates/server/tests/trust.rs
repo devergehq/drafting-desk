@@ -53,6 +53,7 @@ fn start() -> Fixture {
         hostname: Some(NAME.into()),
         token: TOKEN.into(),
         developer: "developer".into(),
+        mac_file: None,
     };
     std::thread::spawn(move || {
         serve(cfg, |addr| tx.send(addr).unwrap()).unwrap();
@@ -1283,6 +1284,7 @@ fn started_again(f: &Fixture) -> SocketAddr {
         hostname: None,
         token: TOKEN.into(),
         developer: "developer".into(),
+        mac_file: None,
     };
     std::thread::spawn(move || serve(cfg, |addr| tx.send(addr).unwrap()).unwrap());
     rx.recv().unwrap()

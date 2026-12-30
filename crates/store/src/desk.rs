@@ -456,6 +456,12 @@ pub struct Message {
     /// decision's write-up back (the ref is the decision). Empty otherwise.
     pub intent: String,
     pub created_at: String,
+    /// The Mac whose page it was written on, when Macs are joined.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mac_name: Option<String>,
+    /// `false`: that Mac had no right to sign off, so this is no approval, whatever it says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approval: Option<bool>,
 }
 
 /// What the agent posts through the CLI.
@@ -1674,7 +1680,15 @@ impl Store {
     pub fn desk_at(&self, slug: &str, now: i64) -> Result<Desk> {
         let mut desk = self.desk_of(&self.package(slug)?)?;
         desk.closes = self.session_events(slug)?;
-        desk.activity = self.activity_at(session_id(&self.conn, slug)?, &desk, now)?;
+        let sid = session_id(&self.conn, slug)?;
+        let from = self.page_messages(sid)?;
+        for m in &mut desk.messages {
+            if let Some((w, may)) = from.get(&m.id) {
+                m.mac_name = Some(w.mac_name.clone());
+                m.approval = (!may).then_some(false);
+            }
+        }
+        desk.activity = self.activity_at(sid, &desk, now)?;
         Ok(desk)
     }
 
@@ -1796,6 +1810,8 @@ impl Store {
                     label,
                     intent,
                     created_at,
+                    mac_name: None,
+                    approval: None,
                 });
             }
         }

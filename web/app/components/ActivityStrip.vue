@@ -2,6 +2,7 @@
 import { ACTIVITY_HINT, ACTIVITY_LABEL, placeLabel, queueLabel, targetFor } from '~/utils/activity'
 import type { Target } from '~/utils/activity'
 import { plainText } from '~/utils/markdown'
+import { activityWho, listeningOn } from '~/utils/writer'
 
 // The strip in the top bar, the same on every view: what state the agent is in, what it
 // is handling, and what you sent that it has not picked up yet.
@@ -17,6 +18,7 @@ function go(t: Target) {
   else s.openBoard()
 }
 const onPlace = computed(() => a.value.on ? placeLabel(s.desk.value!, a.value.on.section, a.value.on.ref) : null)
+const on = computed(() => listeningOn(a.value))
 const waiting = computed(() => queueLabel(a.value.queue))
 
 function outside(e: MouseEvent) {
@@ -37,9 +39,9 @@ onUnmounted(() => {
 
 <template>
   <div ref="root" class="strip" :class="a.state" data-test="activity" :data-state="a.state">
-    <span class="state" :title="ACTIVITY_HINT[a.state]" data-test="activity-state">
+    <span class="state" :title="[ACTIVITY_HINT[a.state], activityWho(a)].filter(Boolean).join(' ')" data-test="activity-state">
       <span class="ind" :class="{ pulse: a.state === 'working' }" aria-hidden="true" />
-      {{ ACTIVITY_LABEL[a.state] }}
+      {{ ACTIVITY_LABEL[a.state] }}<span v-if="on" class="macs" data-test="listening-on">{{ on }}</span>
     </span>
     <button
       v-if="a.on" class="on" data-test="activity-on" :title="a.on.source === 'activity' ? plainText(a.on.text) : a.on.text"
@@ -88,6 +90,7 @@ button { font: inherit; border: 0; background: transparent; cursor: pointer; col
 .on:hover, .item:hover { background: var(--panel) }
 .place { color: var(--agent); white-space: nowrap; font-size: 11.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis }
 .what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--ink) }
+.macs { font-weight: 400; color: var(--muted); max-width: 120px; overflow: hidden; text-overflow: ellipsis }
 .queue { white-space: nowrap; padding: 3px 9px; border-radius: 999px; background: var(--open-soft); color: var(--open); font-weight: 600 }
 .not_listening .queue { background: var(--gap-soft); color: var(--gap) }
 .pop { position: absolute; top: calc(100% + 6px); right: 0; width: 380px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / .12); padding: 10px; display: grid; gap: 4px; z-index: 20 }

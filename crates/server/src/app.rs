@@ -15,11 +15,11 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use drafting_desk_store::util::safe_mode;
-use drafting_desk_store::StoreError;
+use drafting_desk_store::{Mac, StoreError};
 use serde_json::Value;
 use tokio::sync::watch;
 
-use crate::{link, routes, AppState, Config, Token, AGREEMENT, LINK_LIFE, TOOL};
+use crate::{from, link, routes, AppState, Config, Token, AGREEMENT, LINK_LIFE, TOOL};
 
 /// How long the request being answered may still take once the server is told to stop.
 const FINISH: Duration = Duration::from_secs(3);
@@ -35,6 +35,8 @@ pub struct Started {
     /// An update is trying this version on a copy of the store, at the tool's own name.
     /// Nothing may ever be changed there.
     trial: bool,
+    /// This Mac, if it has the records of several.
+    mac: Option<Mac>,
     input: BufReader<Stdin>,
 }
 
@@ -114,6 +116,10 @@ pub fn start() -> Result<Option<Started>, String> {
     let changes = v["changes"]
         .as_bool()
         .ok_or("`changes` must be true or false")?;
+    let mac = match &v["mac"] {
+        Value::Null => None,
+        m => Some(Mac::read(m, "id", "name").map_err(|e| format!("`mac`: {e}"))?),
+    };
     let safe = safe_mode();
     may_be_called(name, safe, changes)?;
     if safe && hostname.is_some() {
@@ -140,6 +146,7 @@ pub fn start() -> Result<Option<Started>, String> {
         hostname,
         changes,
         trial: safe && name == TOOL,
+        mac,
         input,
     }))
 }
@@ -204,12 +211,19 @@ impl axum::serve::Listener for Both {
 pub enum Failed {
     /// The store was refused or could not be opened.
     Store(StoreError),
+    /// No store may be opened here, or not for the Mac that the start line names.
+    NotHere(String),
     Io(std::io::Error),
 }
 
 /// Serve until standard input ends or SIGTERM comes. Then take no new request, finish the
 /// one being answered for up to [`FINISH`], and close the store.
-pub fn serve(started: Started, db: PathBuf, developer: String) -> Result<(), Failed> {
+pub fn serve(
+    started: Started,
+    db: PathBuf,
+    developer: String,
+    mac_file: Option<PathBuf>,
+) -> Result<(), Failed> {
     let cfg = Config {
         db,
         port: started.port,
@@ -217,12 +231,20 @@ pub fn serve(started: Started, db: PathBuf, developer: String) -> Result<(), Fai
         // Not used: with the app there is no token until it asks for a link.
         token: String::new(),
         developer,
+        mac_file,
     };
     // Only in the build the browser tests use, which have no app to be given a link by.
     let tokens = crate::e2e_token().map(|value| Token { value, until: None });
-    let state = AppState::new(cfg, Some(started.own), tokens.into_iter().collect());
+    let tokens = tokens.into_iter().collect();
+    // Before the store is opened, whether changes are on or off: the start line may not name
+    // another Mac than `mac.json`.
+    from::this_mac(&started.mac, &cfg.mac_file).map_err(Failed::NotHere)?;
+    let state = AppState::new(cfg, Some(started.own), tokens, started.mac);
     let state = Arc::new(state.map_err(Failed::Store)?);
     state.changes.store(started.changes, Ordering::SeqCst);
+    if started.changes {
+        state.note_this_mac().map_err(Failed::Store)?;
+    }
 
     let (stop, stopped) = watch::channel(false);
     let stop = Arc::new(stop);
@@ -267,6 +289,11 @@ pub fn serve(started: Started, db: PathBuf, developer: String) -> Result<(), Fai
 fn heard(state: &Weak<AppState>, v: &Value, trial: bool) {
     let Some(state) = state.upgrade() else { return };
     if let Some(changes) = v["changes"].as_bool().filter(|_| !trial) {
+        if changes {
+            // Started without changes, it is still to be noted. If it cannot be done now, the next
+            // change does it.
+            let _ = state.note_this_mac();
+        }
         state.changes.store(changes, Ordering::SeqCst);
     }
     if let Some(ticket) = v["open"].as_str() {
@@ -374,9 +401,10 @@ mod tests {
             hostname: None,
             token: String::new(),
             developer: "developer".into(),
+            mac_file: None,
         };
         let own = format!("{TOOL}.localhost:{port}");
-        Arc::new(AppState::new(cfg, Some(own), Vec::new()).unwrap())
+        Arc::new(AppState::new(cfg, Some(own), Vec::new(), None).unwrap())
     }
 
     #[test]

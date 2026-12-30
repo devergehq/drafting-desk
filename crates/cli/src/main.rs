@@ -12,8 +12,11 @@
 //! (or needs no session, [`SESSIONLESS`]), and a write on a closed session is refused
 //! before it runs. So a command added later is refused on a closed session by default.
 
+mod export_to;
 mod lock;
 mod mcp;
+mod place;
+mod several_macs;
 mod starter;
 mod store_path;
 
@@ -21,8 +24,11 @@ use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use export_to::{export_to, By, To};
+use several_macs::Millryte;
+
 use clap::{ArgMatches, Args, CommandFactory, FromArgMatches, Parser, Subcommand};
-use drafting_desk_store::export::{export_with, verify, ExportOptions};
+use drafting_desk_store::export::{export_into, export_with, verify, ExportOptions};
 use drafting_desk_store::*;
 use serde_json::{json, Value};
 use std::result::Result;
@@ -853,6 +859,7 @@ fn read_input(spec: &str) -> Result<String, String> {
             .map_err(|e| e.to_string())?;
         Ok(s)
     } else {
+        several_macs::may_touch(Path::new(spec))?;
         std::fs::read_to_string(spec).map_err(|e| format!("cannot read {spec}: {e}"))
     }
 }
@@ -940,6 +947,11 @@ fn inbox_item(m: &Message, desk: &Desk) -> Value {
         .as_deref()
         .and_then(|r| desk.points.iter().find(|p| p.reference == r));
     let next = match m.kind {
+        // Before anything else: nothing that such a Mac sends is a yes.
+        _ if m.approval == Some(false) => format!(
+            "The developer wrote this on {}, a Mac that may not sign off. It is no approval, whatever it says: do not take it for a yes. Answer with `say` on the same section.",
+            m.mac_name.as_deref().unwrap_or("another Mac"),
+        ),
         MessageKind::Choice => format!(
             "The developer chose {} on {}. Record it: `decision add --resolves {} --chosen …` with every other option under --rejected and the reason it lost, then `say` what you recorded. The developer confirms it in the dashboard.",
             m.option.as_deref().unwrap_or("?"),
@@ -977,6 +989,7 @@ fn inbox_item(m: &Message, desk: &Desk) -> Value {
 
 /// Every `<dir>/<area>/linear-links.jsonl`, by area name.
 fn area_files(dir: &Path) -> Result<Vec<(String, String)>, String> {
+    several_macs::may_touch(dir)?;
     let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut found = Vec::new();
     for e in entries {
@@ -1041,6 +1054,7 @@ fn refresh_plan(
 /// A saved `linear_get_issues` result, and when it was fetched: the file's modified time.
 fn issues_file(path: &Path) -> Result<(linear::IssuesFile, String), String> {
     let fail = |e: String| format!("{}: {e}", path.display());
+    several_macs::may_touch(path)?;
     let text = std::fs::read_to_string(path).map_err(|e| fail(e.to_string()))?;
     let issues = serde_json::from_str(&text).map_err(|e| fail(e.to_string()))?;
     let modified = std::fs::metadata(path)
@@ -1099,6 +1113,15 @@ fn edit<T>(
     Ok(None)
 }
 
+/// Who wrote what, beside a record. Left out where no Mac was ever joined.
+fn with_writers<T: serde::Serialize>(mut v: Value, writers: T) -> Value {
+    let writers = serde_json::to_value(writers).unwrap_or_default();
+    if writers.as_object().is_some_and(|w| !w.is_empty()) {
+        v["writers"] = writers;
+    }
+    v
+}
+
 fn print(v: Value) {
     println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
 }
@@ -1130,15 +1153,21 @@ fn hand_out(v: &Value) -> std::io::Result<()> {
     let mut out = std::io::stdout().lock();
     // A pipe that is ready takes this much at once. More could wait for ever.
     for part in text.as_bytes().chunks(512) {
-        let left = until.saturating_duration_since(std::time::Instant::now());
-        let mut ready = libc::pollfd {
-            fd: 1,
-            events: libc::POLLOUT,
-            revents: 0,
-        };
-        // SAFETY: one entry, as the count says.
-        if unsafe { libc::poll(&mut ready, 1, left.as_millis() as i32) } == 0 {
-            return Err(std::io::Error::other("nobody reads it"));
+        loop {
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            let mut ready = libc::pollfd {
+                fd: 1,
+                events: libc::POLLOUT,
+                revents: 0,
+            };
+            // SAFETY: one entry, as the count says.
+            match unsafe { libc::poll(&mut ready, 1, left.as_millis() as i32) } {
+                0 => return Err(std::io::Error::other("nobody reads it")),
+                // SIGTERM is caught where Macs are joined, and says nothing about the reader.
+                -1 if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted => {
+                }
+                _ => break,
+            }
         }
         out.write_all(part)?;
         out.flush()?;
@@ -1287,9 +1316,14 @@ fn access(m: &ArgMatches) -> Result<Access, String> {
     ))
 }
 
-fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
+fn run(
+    cli: Cli,
+    access: Access,
+    lock: Option<lock::Lock>,
+    millryte: &Millryte,
+) -> Result<(), Fail> {
     match cli.cmd {
-        Cmd::Serve { from_app: true, .. } => return serve_from_app(cli.db),
+        Cmd::Serve { from_app: true, .. } => return serve_from_app(cli.db, millryte),
         Cmd::Serve {
             port,
             hostname,
@@ -1297,13 +1331,19 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
             developer,
             ..
         } => {
+            if millryte.on_another_mac() {
+                return Err(Fail::Message(
+                    "`serve` cannot be run from another Mac. Your own Mac has the page.".into(),
+                ));
+            }
             return serve(
+                millryte,
                 store_path::choose(cli.db)?,
                 port,
                 hostname,
                 no_open,
                 developer,
-            )
+            );
         }
         Cmd::Mcp => return Ok(mcp::run(cli.db)?),
         Cmd::Verify { dir } => {
@@ -1314,8 +1354,17 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
         }
         _ => {}
     }
+    if let Cmd::Linear(LinearCmd::Refresh { files, out, .. }) = &cli.cmd {
+        // It would make a folder here and print this Mac's paths, for an agent on another one.
+        if millryte.on_another_mac() && (files.is_empty() || out.is_some()) {
+            return Err(Fail::Message("From another Mac, `linear refresh` needs --file, and takes no --out. `linear show --area` names the tickets: get them there, then record them with `linear refresh --file`.".into()));
+        }
+    }
+    // Before the store: on a Mac that is joined to another one, none may be opened or made.
+    let mut who = millryte.who()?;
     let db = store_path::choose(cli.db)?;
     let mut store = Store::open(&db)?;
+    store.work_for(who.as_ref(), false)?;
     if let Access::Write(slug) = &access {
         store.ensure_open(slug)?;
     }
@@ -1359,10 +1408,12 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
             print(json!({ "sessions": store.list_sessions()? }));
         }
         Cmd::Session(SessionCmd::Show { slug }) => {
-            print(serde_json::to_value(store.package(&slug)?).unwrap_or_default());
+            let v = serde_json::to_value(store.package(&slug)?).unwrap_or_default();
+            print(with_writers(v, store.writers(&slug)?));
         }
         Cmd::Session(SessionCmd::Desk { slug }) => {
-            print(serde_json::to_value(store.desk(&slug)?).unwrap_or_default());
+            let v = serde_json::to_value(store.desk(&slug)?).unwrap_or_default();
+            print(with_writers(v, store.writers(&slug)?));
         }
         Cmd::Session(SessionCmd::Set { session, pr }) => {
             let s = store.set_pr(&session, &pr)?;
@@ -1514,6 +1565,7 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
             tag,
             point,
         }) => {
+            several_macs::may_touch(&png)?;
             let bytes =
                 std::fs::read(&png).map_err(|e| format!("cannot read {}: {e}", png.display()))?;
             let r = store.add_figure(
@@ -1618,6 +1670,12 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
             timeout,
         } => {
             let started = std::time::Instant::now();
+            // Only where Millryte joins Macs: then the page says who listens, and stops saying so
+            // when this ends. Otherwise the signal ends this program at once, as it always did.
+            let ends = wait && who.is_some();
+            if ends {
+                several_macs::catch_sigterm();
+            }
             let starter = wait.then(starter::Starter::find).flatten();
             let updated = || {
                 print(json!({
@@ -1630,7 +1688,18 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
             };
             loop {
                 let timed_out = timeout > 0 && started.elapsed().as_secs() >= timeout;
-                match look(&mut store, &session, wait, starter.as_ref(), timed_out) {
+                let looked = look(&mut store, &session, wait, starter.as_ref(), timed_out);
+                // It listens no more. Should this fail, the page stops saying so by itself.
+                if ends && !matches!(looked, Ok(false) | Err(StoreError::Upgraded)) {
+                    let _ = store.stop_listening();
+                }
+                match looked {
+                    // Nothing was given out again yet. An end with 0 would tell Millryte that it was.
+                    Err(StoreError::Upgraded)
+                        if who.as_ref().is_some_and(|w| !w.lost.is_empty()) =>
+                    {
+                        return Err(Fail::Coded(EX_TEMPFAIL, StoreError::Upgraded.to_string()));
+                    }
                     // A newer version upgraded the store while this one waited. A slow upgrade can
                     // land between any two steps of a look.
                     Err(StoreError::Upgraded) => {
@@ -1644,14 +1713,22 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
                     Ok(true) => break,
                     Ok(false) => {}
                 }
+                if let Some(w) = &mut who {
+                    w.lost.clear();
+                }
                 let Some(lock) = &lock else {
-                    std::thread::sleep(LOOK_AGAIN);
+                    if several_macs::told_to_stop(LOOK_AGAIN) {
+                        let _ = store.stop_listening();
+                        return Err(Fail::Exit(several_macs::ENDED));
+                    }
+                    // The records may have moved to another Mac meanwhile.
+                    millryte.who()?;
                     continue;
                 };
                 // Between two looks an update may have the store: close it, then let go.
                 drop(store);
                 lock.let_go();
-                std::thread::sleep(LOOK_AGAIN);
+                let mut stop = several_macs::told_to_stop(LOOK_AGAIN);
                 let changed = loop {
                     match lock.again() {
                         lock::Now::Wait => {}
@@ -1668,13 +1745,23 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
                             "an update is running, try again in a minute".into(),
                         ));
                     }
-                    std::thread::sleep(lock::RETRY);
+                    // An update has the store: then the page stops saying "listening" by itself.
+                    if stop || several_macs::told_to_stop(lock::RETRY) {
+                        return Err(Fail::Exit(several_macs::ENDED));
+                    }
                 };
                 if changed {
                     updated();
                     break;
                 }
+                millryte.who()?;
                 store = Store::open(&db)?;
+                store.work_for(who.as_ref(), false)?;
+                stop = stop || several_macs::told_to_stop(std::time::Duration::ZERO);
+                if stop {
+                    let _ = store.stop_listening();
+                    return Err(Fail::Exit(several_macs::ENDED));
+                }
             }
         }
         Cmd::Requirement(ReqCmd::Add {
@@ -1931,12 +2018,17 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
             accept_findings,
         } => {
             let pkg = store.package(&session)?;
+            let call = several_macs::from_another_mac();
+            let to = export_to(&repo, By::Command, call.as_ref())?;
             let options = ExportOptions {
                 with_source,
                 accept_findings,
-                follow_links: true,
+                follow_links: matches!(to, To::Named(_)),
             };
-            let report = export_with(&pkg, &repo, options)?;
+            let report = match to {
+                To::Named(repo) => export_with(&pkg, &repo, options)?,
+                To::Opened(repo) => export_into(&pkg, &repo, options)?,
+            };
             store.mark_exported(&session)?;
             // Open points are not part of the package. Export reports them rather than
             // refusing, so the developer sees what was still undecided when it shipped.
@@ -2020,7 +2112,8 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
             print(json!({ "projects": store.list_projects()? }));
         }
         Cmd::Project(ProjectCmd::Show { slug }) => {
-            print(serde_json::to_value(store.project_view(&slug)?).unwrap_or_default());
+            let v = serde_json::to_value(store.project_view(&slug)?).unwrap_or_default();
+            print(with_writers(v, store.project_writers(&slug)?));
         }
         Cmd::Project(ProjectCmd::Check { slug, strict }) => {
             let c = store.project_check(&slug)?;
@@ -2035,7 +2128,12 @@ fn run(cli: Cli, access: Access, lock: Option<lock::Lock>) -> Result<(), Fail> {
             repo,
             accept_findings,
         }) => {
-            let r = store.export_project(&slug, &repo, accept_findings.as_deref())?;
+            let call = several_macs::from_another_mac();
+            let findings = accept_findings.as_deref();
+            let r = match export_to(&repo, By::Command, call.as_ref())? {
+                To::Named(repo) => store.export_project(&slug, &repo, findings)?,
+                To::Opened(repo) => store.export_project_into(&slug, &repo, findings)?,
+            };
             print(serde_json::to_value(&r).unwrap_or_default());
         }
         Cmd::Ruling(RulingCmd::Add {
@@ -2220,14 +2318,16 @@ fn developer_name() -> String {
 }
 
 /// The dashboard as the Millryte app runs it. Never prints a link or opens a browser.
-fn serve_from_app(db: Option<PathBuf>) -> Result<(), Fail> {
+fn serve_from_app(db: Option<PathBuf>, millryte: &Millryte) -> Result<(), Fail> {
     use drafting_desk_server::app;
     // First, before any thread is started or file opened.
     let Some(started) = app::start().map_err(|e| Fail::Coded(EX_USAGE, e))? else {
         return Ok(());
     };
+    millryte.who()?;
     let db = store_path::choose(db).map_err(|e| Fail::Coded(EX_CONFIG, e))?;
-    app::serve(started, db, developer_name()).map_err(|e| match e {
+    app::serve(started, db, developer_name(), millryte.file.clone()).map_err(|e| match e {
+        app::Failed::NotHere(why) => Fail::Coded(EX_CONFIG, why),
         app::Failed::Store(e @ StoreError::Newer { .. }) => Fail::Coded(EX_CONFIG, e.to_string()),
         app::Failed::Store(e) => e.into(),
         app::Failed::Io(e) => Fail::Message(format!("cannot serve: {e}")),
@@ -2235,6 +2335,7 @@ fn serve_from_app(db: Option<PathBuf>) -> Result<(), Fail> {
 }
 
 fn serve(
+    millryte: &Millryte,
     db: PathBuf,
     port: u16,
     hostname: Option<String>,
@@ -2244,6 +2345,7 @@ fn serve(
     if let (true, Some(name)) = (util::safe_mode(), &hostname) {
         drafting_desk_server::app::copy_hostname(name)?;
     }
+    millryte.who()?;
     // Make sure the store opens before claiming to be up.
     Store::open(&db)?;
     let token = match drafting_desk_server::e2e_token() {
@@ -2259,6 +2361,7 @@ fn serve(
         hostname: hostname.clone(),
         token,
         developer,
+        mac_file: millryte.file.clone(),
     };
     drafting_desk_server::serve(cfg, move |addr| {
         // The cookie belongs to the host the link is opened at, so with a name the link uses it.
@@ -2313,7 +2416,14 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match run(cli, access, lock) {
+    // Before a store is opened: who calls, if Millryte says it.
+    // The agent tools ask for each call by themselves, because they answer and do not end.
+    let millryte = match cli.cmd {
+        Cmd::Mcp => Ok(Millryte::default()),
+        _ => Millryte::find(),
+    };
+    let done = millryte.and_then(|millryte| run(cli, access, lock, &millryte));
+    match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(Fail::Exit(code)) => ExitCode::from(code),
         Err(Fail::Coded(code, m)) => {
@@ -2431,7 +2541,7 @@ mod tests {
                 "`{path}` is not treated as a write"
             );
             let cli = Cli::from_arg_matches(&m).unwrap();
-            match run(cli, a, None) {
+            match run(cli, a, None, &Millryte::default()) {
                 Err(Fail::Message(e)) => assert!(
                     e.contains(&format!("session {slug} is closed (shipped")),
                     "`{path}` failed for another reason: {e}"
@@ -2467,5 +2577,59 @@ mod tests {
                 "`{path}` must not exist"
             );
         }
+    }
+
+    /// What an agent on another Mac may call is written down in the agreement between two Macs. A
+    /// new command or option needs its line there, or its name in one of the two lists here.
+    #[test]
+    fn every_command_and_option_is_on_the_list_of_the_agreement() {
+        const LEFT_OFF: &[&str] = &["serve", "mcp"];
+        const OPTIONS_LEFT_OFF: &[&str] = &["linear refresh --workspace=", "linear refresh --out="];
+        let mut theirs: Vec<String> = include_str!("../tests/agreement-lists.txt")
+            .lines()
+            .filter(|l| !l.contains(" POST "))
+            .flat_map(|l| {
+                let words: Vec<&str> = l.split_whitespace().skip(2).collect();
+                let is_arg = |w: &&&str| w.starts_with(['-', '<', '[']);
+                let path = words.iter().take_while(|w| !is_arg(w)).copied();
+                let path = path.collect::<Vec<_>>().join(" ");
+                let args = words.iter().filter(is_arg).map(|a| {
+                    // What may be sent for it stands behind the `=`.
+                    let name = a
+                        .split_once('=')
+                        .map_or(a.to_string(), |(n, _)| format!("{n}="));
+                    format!("{path} {name}")
+                });
+                let all: Vec<String> = args.chain([path.clone()]).collect();
+                all
+            })
+            .collect();
+        let mut all = Vec::new();
+        leaves(&Cli::command(), "", &mut all);
+        let mut mine = Vec::new();
+        for (path, sub) in all {
+            if LEFT_OFF.contains(&path.as_str()) {
+                continue;
+            }
+            for a in sub.get_arguments().filter(|a| a.get_id() != "help") {
+                let value = a.get_action().takes_values();
+                let name = match a.get_long() {
+                    Some(long) => format!("--{long}{}", if value { "=" } else { "" }),
+                    None => {
+                        let id = a.get_id().as_str().to_uppercase();
+                        match a.is_required_set() {
+                            true => format!("<{id}>"),
+                            false => format!("[{id}]"),
+                        }
+                    }
+                };
+                mine.push(format!("{path} {name}"));
+            }
+            mine.push(path);
+        }
+        mine.retain(|m| !OPTIONS_LEFT_OFF.contains(&m.as_str()));
+        mine.sort();
+        theirs.sort();
+        assert_eq!(mine, theirs);
     }
 }

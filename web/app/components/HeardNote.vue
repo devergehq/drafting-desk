@@ -29,6 +29,7 @@ async function answer(agreed: boolean) {
         <button class="btn" data-test="heard-no" :data-busy="s.busy.value || null" v-signs:heard-no="{ on: 'no', items }" @click="answer(false)">No, that's not my answer</button>
       </div>
     </template>
+    <SignOffWhy v-else-if="s.canWrite.value" />
   </section>
 </template>
 

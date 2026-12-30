@@ -32,6 +32,7 @@ const resolves = computed(() => s.desk.value?.points.find(p => p.resolved_by ===
           v-if="s.developer.value && plan" class="btn accept" :data-busy="s.busy.value || null"
           :data-confirm="decision.ref" v-signs:card-confirm="{ items: readOf(s.slug.value, plan.items) }" @click="s.confirm(plan.items)"
         >✓ {{ plan.label }}</button>
+        <SignOffWhy v-else-if="s.canWrite.value && plan" short />
       </div>
     </header>
     <ChangedNote v-if="s.developer.value && plan" :items="readOf(s.slug.value, plan.items)" />
@@ -53,6 +54,7 @@ const resolves = computed(() => s.desk.value?.points.find(p => p.resolved_by ===
     </div>
     <ItemChips :refs="decision.refs" :links="decision.links" />
     <p class="mono faint small">Answers {{ local.map(l => l.requirement).join(', ') || 'nothing in this area' }}<template v-if="decision.repo"> · lands in {{ decision.repo }}</template><template v-if="decision.supersedes && !decision.replaces"> · supersedes {{ decision.supersedes }}</template><template v-if="decision.superseded_by"> · superseded by {{ decision.superseded_by }}</template></p>
+    <WrittenBy :of="s.pkg.value?.writers?.[decision.ref]" />
   </article>
 </template>
 

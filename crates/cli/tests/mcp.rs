@@ -407,6 +407,8 @@ fn the_tools_name_no_function_that_is_the_developers() {
             "INTO heard",
             "INTO withdrawal_answers",
             "UPDATE changes",
+            "INTO came_in",
+            "By::Page",
         ] {
             assert!(!names(&code, more), "{} names {more}", path.display());
         }

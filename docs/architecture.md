@@ -93,7 +93,7 @@ One more table, `presence`: one row per session, written only by the CLI the age
 
 | Field | Written by | Meaning |
 |---|---|---|
-| `listening_at` | `inbox --wait`, on every 750 ms poll | The heartbeat. Stale after 10 s. |
+| `listening_at` | `inbox --wait`, on every 750 ms poll | The heartbeat. Stale after 10 s. Where Macs are joined, each one that listens has a row of its own in `listeners` instead ([below](#several-macs)). |
 | `activity`, `activity_section`, `activity_ref`, `activity_at` | `activity` (optional) | The agent's own line. Cleared by its next `say` or `activity --clear`; stale after 15 min. |
 
 It is not hashed, not exported and confers nothing: it cannot confirm, answer or decide.
@@ -426,7 +426,8 @@ Every command prints JSON. Exit 1 on an error, 3 for `coverage --strict` with ga
 `verify` on a modified export, or on a project export from before 0.18.0, 79 for `inbox --wait`
 when the agent that started it has ended. Two more only with the Millryte app: 64 and 78 from
 `serve --from-app`, and 75 from a command that waited too long for an update
-([below](#with-the-millryte-app)).
+([below](#with-the-millryte-app)). Where Macs are joined, any command can end with 78, and
+`inbox --wait` with 143 when it is stopped ([below](#several-macs)).
 
 | Command | Does |
 |---|---|
@@ -507,9 +508,9 @@ Only as commands: rules, rulings, requirements from a spec, answers to a project
 |---|---|---|
 | `GET /api/sessions` | none | Every session with coverage, counts, `open_points` and `needs_you`. |
 | `GET /api/sessions/{slug}` | none | The whole package with statuses, and for each item `last_confirmed_at` and `changed` (why it needs reconfirming). |
-| `GET /health` | none | Whether the store can be read (`503` if not), this version, the store's path, version and row counts, and when a page was last used. The names in `counts` keep their meaning for good: the app compares them between two versions. |
+| `GET /health` | none | Whether the store can be read (`503` if not), this version, the store's path, version and row counts, and when a page was last used. The names in `counts` keep their meaning for good: the app compares them between two versions. Where Macs are joined, also `old_rows_mac`. |
 | `POST /use` `{unsent: bool}` | none | A page says that a person typed or clicked, and whether text is left unsent. At most once a minute, and at once when the text is sent or cleared. Changes no record. |
-| `GET /api/whoami` | cookie | `{developer: bool, name, app: bool}`. `app`: the Millryte app runs this server. |
+| `GET /api/whoami` | cookie | `{developer: bool, name, app: bool}`. `app`: the Millryte app runs this server. `no_sign_off`: on a page of a Mac that may not decide, why. |
 | `GET /api/about[?session=slug]` | none | Version, git commit, store path, schema version, server address and start time; with `session`, its title, slug and source. |
 | `POST /api/auth` `{token}` | one-time token | Spends the token; sets a separate random developer cookie. |
 | `POST /api/sessions/{slug}/confirm` `{items: [{ref, hash}]}` | cookie | Confirms exactly the items and content hashes the dashboard showed, all or nothing, requirements first. `409` if any item changed since it was shown. |
@@ -571,7 +572,7 @@ every Drafting Desk, move `desk.db`, `desk.db-wal` and `desk.db-shm` away, and c
 running when a newer version upgrades the store** stops using it from 0.12.0 on: the server reads the
 number at each request, and each write reads it again under its lock. Before that they
 went on, which does no harm with version 11: it only adds a table. **Version 12** adds the tables
-`changes` and `earlier`, **version 13** the table `edits`, **version 14** the table `settled_before`, **version 15** the tables `heard` and `heard_answers`, **version 16** the tables `withdrawals` and `withdrawal_answers`, and **version 17** five indexes; none changes a row. **Any change to what is stored raises `SCHEMA_VERSION`**, even when no
+`changes` and `earlier`, **version 13** the table `edits`, **version 14** the table `settled_before`, **version 15** the tables `heard` and `heard_answers`, **version 16** the tables `withdrawals` and `withdrawal_answers`, **version 17** five indexes, and **version 18** the tables for [several Macs](#several-macs); none changes a row. **Any change to what is stored raises `SCHEMA_VERSION`**, even when no
 table changes.
 
 **The front page's two lists** read every session, and the page asks for them every 4 seconds. So the
@@ -582,6 +583,29 @@ depends on its content hash. A query in `Store::package` or `Store::desk` runs o
 so it must read that session's rows only, through an index.
 
 Run by hand, `serve` works as it always did: `127.0.0.1` only, its own port, no redirect.
+
+## Several Macs
+
+Millryte can join a Mac to the one that has the records. The commands of agents on the joined Mac
+then run here, on the Mac with the records, and its pages are passed on to this server. How is an
+agreement kept in the Millryte repository (`docs/mac-agreement.md`). **Without Millryte's
+`~/.millryte/mac.json` and without a caller, nothing below happens:** no output, exit code or row differs.
+
+| Part | Where | What it does |
+|---|---|---|
+| Where the records are | `this_mac` in `crates/store/src/caller.rs` | Reads `mac.json` before a store is opened, for each command, look and page request. On a joined Mac, or if the file is not understood, a command ends with 78, a page gets a 503, and no store is opened or made. Not read in safe mode. |
+| Who calls | `Caller` in the same file | `MILLRYTE_CALLER` for a command, the header `Millryte-Caller` for a page. What it says counts, and folder and environment say nothing. One that is not understood, or does not say `here`, is refused: 78, or a 400. A command on the Mac with the records without it takes the Mac from `mac.json`, and the rest from its folder and environment. |
+| Who wrote what | `work_for`, the tables `macs`, `agents` and `written` | Triggers of this connection alone note the agent with each row, in the same write. Shown beside a record as `writers`, never in it, so an export names no Mac. When you agree to an agent's edit, the words stay that agent's. |
+| Rows from before | the table `old_rows_mac` | The first Mac with the records is noted once and for good, by a page server before it first answers. `/health` shows its id. |
+| The start line of a page server | `this_mac` in `crates/server/src/from.rs` | If it names another Mac than `mac.json`, the server ends with 78 before the store is opened. If `mac.json` names another one later, every request gets a 503. |
+| The right to decide | `decides` in `crates/server/src/from.rs` | From a Mac without it, every change is refused with a 403, except signing in, `/use`, a message that does not stand, and a question raised. **A new route is refused until it is listed there.** The right does not replace the sign-in. |
+| Messages | `message_reads`, `reads_by_call` | A message keeps the Mac it came from and whether that Mac could decide then. The agent gets `mac_name`, and `"approval": false` if it could not. A call that names earlier ones in `lost` first gives their messages out again. |
+| Listening | `listeners`, `crates/cli/src/several_macs.rs` | Each `inbox --wait` has a row, which goes when it ends, also by SIGTERM. One that was killed goes stale after 10 s. |
+| Agent tools | `crates/cli/src/mcp/call.rs` | The same for each call as for a command. Where a command ends with 78, the call gets the text with `isError`, and the program stays. From another Mac, `drafting_add` takes a picture only from the folder of the call, and `drafting_export` writes only there and asks for no `.git`: Millryte looks for the repository on the joined Mac. `verify` is refused, because the command runs on the joined Mac. A call that starts in the home folder, above it or in `/` can use no file. |
+| Files | `may_touch` in `crates/cli/src/several_macs.rs` | A command from another Mac reads and writes in its own working folder only. `serve` is refused, and so is `linear refresh` without `--file`. |
+
+`crates/cli/tests/agreement-lists.txt` holds the agreement's lines for this tool. A new command,
+option or route fails a test until it is there, and then it belongs in the agreement as well.
 
 ## Trust boundary
 

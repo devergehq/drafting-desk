@@ -19,7 +19,7 @@ const count = (t: string) => rows.value.filter(r => r.tag === t).length
       <tbody>
         <tr v-for="(e, i) in rows" :key="e.ref" :class="e.tag === 'open' ? 'open' : e.tag === 'gap' ? 'gap' : ''" :data-ref="e.ref">
           <td class="num faint">{{ String(i + 1).padStart(2, '0') }}</td>
-          <td><InlineText :text="e.text" /></td>
+          <td><InlineText :text="e.text" /> <WrittenBy :of="s.pkg.value?.writers?.[e.ref]" /></td>
           <td class="muted">
             <button v-if="e.point" class="linkish" @click="s.openPoint(e.point)">{{ plainText(e.detail) || e.point }}</button>
             <InlineText v-else :text="e.detail" />

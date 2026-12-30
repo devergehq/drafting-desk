@@ -3,8 +3,12 @@
 //! Which messages are unread and that they are read now is one transaction: two readers at the
 //! same moment never get the same message. Only what is handed out is marked, and for a command
 //! only once its output is written ([`Store::hand_out`]).
+//!
+//! From another Mac, an answer can be lost on the way. The next call names the lost one, and what
+//! that had marked is unread again first, in the same transaction ([`Store::taking`]). So if the
+//! next answer cannot be given either, everything is as before it, and still owed.
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::params;
 
 use crate::activity::LISTENING_STALE_SECS;
 use crate::desk::{Desk, Message};
@@ -42,7 +46,8 @@ impl Store {
 
     /// Hand the unread messages to `give`, oldest first, and mark them read once it has given them
     /// on. If it fails, they stay unread. The store is held meanwhile, so that no other look gives
-    /// them too: `give` must not wait long. Without an unread message it gets none, and nothing is held.
+    /// them too: `give` must not wait long. Without an unread message it gets none, and nothing is
+    /// held unless something was lost.
     pub fn hand_out<T>(
         &mut self,
         slug: &str,
@@ -58,14 +63,54 @@ impl Store {
         give: impl FnOnce(&Store, &[Message]) -> Result<T>,
     ) -> Result<T> {
         // A waiting command looks more than once a second, and must not take the write lock for it.
-        if self.unread(slug)? == 0 {
+        if !self.has_lost() && self.unread(slug)? == 0 {
             return give(self, &[]);
         }
         let mut all = |_: &Message, _: &Desk| true;
-        self.whole(|s| {
+        self.taking(|s| {
             let new = s.take(slug, secs, &mut all)?.messages;
             give(s, &new)
         })
+    }
+
+    /// Take back what this caller's lost answers had marked, as each look does first. Whether a
+    /// message of this session was taken back and not given out since, by this call or by any
+    /// before it: a look at another session takes back the messages of this one too.
+    pub fn take_back_lost(&mut self, slug: &str) -> Result<bool> {
+        if self.has_lost() {
+            self.whole(|s| s.take_back())?;
+            self.nothing_lost_now();
+        }
+        let sid = session_id(&self.conn, slug)?;
+        Ok(self.conn.ask(
+            "SELECT EXISTS (SELECT 1 FROM messages m JOIN reads_by_call c ON c.message_id = m.id
+             WHERE m.session_id = ?1
+               AND NOT EXISTS (SELECT 1 FROM message_reads r WHERE r.message_id = m.id))",
+            [sid],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Whether this caller has lost answers that were not taken back yet.
+    fn has_lost(&self) -> bool {
+        self.working.as_ref().is_some_and(|w| !w.lost.is_empty())
+    }
+
+    /// Once the marks are back, and not before: a write that failed is tried again whole.
+    fn nothing_lost_now(&mut self) {
+        if let Some(w) = &mut self.working {
+            w.lost.clear();
+        }
+    }
+
+    /// One look, in one transaction, after what was lost is unread again. That is done once.
+    fn taking<T>(&mut self, look: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
+        let done = self.whole(|s| {
+            s.take_back()?;
+            look(s)
+        })?;
+        self.nothing_lost_now();
+        Ok(done)
     }
 
     /// [`Store::inbox`] for an agent's tool. Nothing is taken while something listens. `fits` is
@@ -76,19 +121,12 @@ impl Store {
         slug: &str,
         mut fits: impl FnMut(&Message, &Desk) -> bool,
     ) -> Result<Taken> {
-        self.whole(|s| {
+        self.taking(|s| {
             let now = now_secs();
             let sid = session_id(&s.conn, slug)?;
-            let heard: Option<String> = s
-                .conn
-                .ask(
-                    "SELECT listening_at FROM presence WHERE session_id = ?1",
-                    [sid],
-                    |r| r.get(0),
-                )
-                .optional()?
-                .flatten();
-            if heard.is_some_and(|t| t >= format_utc(now - LISTENING_STALE_SECS)) {
+            if s.last_heard(sid)?
+                .is_some_and(|t| t >= format_utc(now - LISTENING_STALE_SECS))
+            {
                 return Ok(Taken {
                     left: s.unread(slug)?,
                     listening: true,
@@ -162,6 +200,17 @@ impl Store {
                 "INSERT INTO message_reads (message_id, read_at) VALUES (?1, ?2)",
                 params![m.id, at],
             )?;
+            // Whoever had it before, from now on only this look counts.
+            self.conn
+                .execute("DELETE FROM reads_by_call WHERE message_id = ?1", [m.id])?;
+            if let Some(w) = &self.working {
+                if let Some(call) = &w.call {
+                    self.conn.execute(
+                        "INSERT INTO reads_by_call (message_id, mac, call) VALUES (?1, ?2, ?3)",
+                        params![m.id, w.mac, call],
+                    )?;
+                }
+            }
             messages.push((*m).clone());
         }
         Ok(Taken {

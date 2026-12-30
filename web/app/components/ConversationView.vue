@@ -52,6 +52,7 @@ const { unseen, jump } = useStickyScroll(scroller, () => thread.value, { scope: 
           <span class="state mono" data-test="thread-agent-state"><span class="dot" :class="stateTone(d.activity.state)" /> {{ panelLabel(d.activity.state) }}</span>
         </div>
         <BlockText v-if="current.context" class="muted" data-field="point-context" :text="current.context" />
+        <WrittenBy :of="s.pkg.value?.writers?.[current.ref]" />
         <OpenAgain :point="current" />
       </header>
       <div ref="scroller" class="scroll" data-test="conversation-thread">
@@ -74,6 +75,7 @@ const { unseen, jump } = useStickyScroll(scroller, () => thread.value, { scope: 
             >✓ Choose {{ o.label }}</button>
           </div>
         </div>
+        <SignOffWhy v-if="current.state === 'open' && s.canWrite.value" />
         <p v-if="s.closed.value && current.state === 'open'" class="faint" data-test="closed-why">Closed: reopen the session to choose.</p>
         <p v-if="current.state === 'answered'" class="answered" data-test="answered">You chose {{ current.answer?.option }}.<template v-if="current.answer?.heard"> Said in the conversation.</template></p>
         <TrailNote v-if="current.state === 'answered' || current.state === 'resolved'" :point="current.ref" />
@@ -100,11 +102,11 @@ const { unseen, jump } = useStickyScroll(scroller, () => thread.value, { scope: 
       </template>
       <template v-if="states.length">
         <p class="eyebrow">States</p>
-        <ul class="dl"><li v-for="e in states" :key="e.ref"><span class="dot" :class="tagTone(e.tag)" /><span><InlineText :text="e.text" /></span></li></ul>
+        <ul class="dl"><li v-for="e in states" :key="e.ref"><span class="dot" :class="tagTone(e.tag)" /><span><InlineText :text="e.text" /> <WrittenBy :of="s.pkg.value?.writers?.[e.ref]" /></span></li></ul>
       </template>
       <template v-if="notes.length">
         <p class="eyebrow">Where this lives</p>
-        <ul class="dl mono small"><li v-for="e in notes" :key="e.ref"><span class="dot" /><span><InlineText :text="e.text" /><template v-if="e.detail"> · <InlineText :text="e.detail" /></template></span></li></ul>
+        <ul class="dl mono small"><li v-for="e in notes" :key="e.ref"><span class="dot" /><span><InlineText :text="e.text" /><template v-if="e.detail"> · <InlineText :text="e.detail" /></template> <WrittenBy :of="s.pkg.value?.writers?.[e.ref]" /></span></li></ul>
       </template>
       <button class="btn quiet" @click="s.openSection(current.section)">Open the {{ sectionLabel(d, current.section) }} page →</button>
     </aside>

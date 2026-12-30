@@ -33,6 +33,7 @@
 
 pub mod app;
 pub mod assets;
+mod from;
 pub mod link;
 
 use std::collections::HashSet;
@@ -49,7 +50,8 @@ use axum::middleware::{self, Next};
 use axum::routing::{get, post};
 use axum::Router;
 use drafting_desk_store::{
-    ChangeAnswer, DeveloperMessage, Place, Store, StoreError, Verdict, WithdrawalAnswer,
+    ChangeAnswer, DeveloperMessage, Mac, Place, Store, StoreError, Verdict, WithdrawalAnswer,
+    Written,
 };
 use serde_json::{json, Value};
 
@@ -66,6 +68,9 @@ pub struct Config {
     pub token: String,
     /// Recorded on each confirmation as `confirmed_by`.
     pub developer: String,
+    /// Millryte's `mac.json`, which says whether this Mac has the records of several. `None` in
+    /// safe mode.
+    pub mac_file: Option<PathBuf>,
 }
 
 /// This tool's name in the agreement with the Millryte app.
@@ -104,6 +109,9 @@ struct AppState {
     changes: AtomicBool,
     /// When a person last typed or clicked on a page, and whether text was left unsent.
     page_use: Mutex<(Option<String>, bool)>,
+    /// This Mac, if the app said in its start line that it has the records of several.
+    mac: Option<Mac>,
+    mac_file: Option<PathBuf>,
 }
 
 /// The front page asks for its lists every few seconds. Each is made again only after a write.
@@ -150,7 +158,21 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl AppState {
-    fn new(cfg: Config, own: Option<String>, tokens: Vec<Token>) -> Result<AppState, StoreError> {
+    /// Note the Mac that rows without a Mac belong to. Before anything is answered: a page server
+    /// that nobody uses has to do it too. Not while changes are off, which leaves the store as it is.
+    fn note_this_mac(&self) -> Result<(), StoreError> {
+        match from::this_mac(&self.mac, &self.mac_file).map_err(StoreError::Invalid)? {
+            Some(mac) => lock(&self.store).note_mac(&mac, true),
+            None => Ok(()),
+        }
+    }
+
+    fn new(
+        cfg: Config,
+        own: Option<String>,
+        tokens: Vec<Token>,
+        mac: Option<Mac>,
+    ) -> Result<AppState, StoreError> {
         let store = Store::open(&cfg.db)?;
         let lists = Lists {
             store: Store::open(&cfg.db)?,
@@ -170,6 +192,8 @@ impl AppState {
             sessions: Mutex::new(HashSet::new()),
             changes: AtomicBool::new(true),
             page_use: Mutex::new((None, false)),
+            mac,
+            mac_file: cfg.mac_file,
         })
     }
 
@@ -283,7 +307,9 @@ pub fn router(cfg: Config) -> Result<Router, StoreError> {
         value: cfg.token.clone(),
         until: None,
     };
-    Ok(routes(Arc::new(AppState::new(cfg, None, vec![token])?)))
+    let state = AppState::new(cfg, None, vec![token], None)?;
+    state.note_this_mac()?;
+    Ok(routes(Arc::new(state)))
 }
 
 fn routes(state: Arc<AppState>) -> Router {
@@ -484,6 +510,11 @@ async fn guard(
     if let Some(no) = turned_away(&state, &req) {
         return no;
     }
+    let who = match from::who(&state, req.headers()) {
+        Ok(who) => who,
+        Err(no) => return *no,
+    };
+    let acts = req.method() != Method::GET && req.method() != Method::HEAD;
     if req.method() == Method::POST {
         // The body can be slow to come, and changes can be turned off meanwhile. So wait for
         // all of it, then look again: nothing after this waits.
@@ -497,9 +528,17 @@ async fn guard(
         if let Some(no) = changes_off(&state, head.uri.path()) {
             return no;
         }
+        if let Some(no) = from::no_right(&state, who.as_ref(), head.uri.path(), &body) {
+            return no;
+        }
         req = Request::from_parts(head, Body::from(body));
+    } else if acts {
+        if let Some(no) = from::no_right(&state, who.as_ref(), req.uri().path(), b"") {
+            return no;
+        }
     }
-    let mut res = next.run(req).await;
+    let from = from::From { who, acts };
+    let mut res = from::FROM.scope(from, next.run(req)).await;
     let h = res.headers_mut();
     h.insert(
         "x-content-type-options",
@@ -576,6 +615,8 @@ fn with_store<T>(
     // A newer version can upgrade the store while this one runs. It cannot know what it would
     // break or misread, so from then on it refuses. A write asks again under its own lock.
     store.unchanged()?;
+    // Only what is changed on a page is noted. Reading one writes nothing.
+    store.work_for(from::writes().as_ref(), true)?;
     f(&mut store)
 }
 
@@ -592,7 +633,7 @@ async fn health(State(state): State<Arc<AppState>>) -> Response<Body> {
         if drafting_desk_store::schema::version_at(&state.db)?.is_none() {
             return Err(StoreError::Invalid("the store's file is gone".into()));
         }
-        Ok::<_, StoreError>((s.version()?, s.counts()?))
+        Ok::<_, StoreError>((s.version()?, s.counts()?, s.old_rows_mac()?))
     })(&lock(&state.store));
     let (last_use, unsent) = lock(&state.page_use).clone();
     let mut v = json!({
@@ -608,7 +649,10 @@ async fn health(State(state): State<Arc<AppState>>) -> Response<Body> {
         "unsent": unsent,
     });
     match read {
-        Ok((version, counts)) => {
+        Ok((version, counts, old_rows_mac)) => {
+            if from::this_mac(&state.mac, &state.mac_file).is_ok_and(|m| m.is_some()) {
+                v["old_rows_mac"] = old_rows_mac.into();
+            }
             v["store"]["version"] = version.into();
             v["store"]["counts"] = counts
                 .into_iter()
@@ -679,11 +723,9 @@ async fn get_project(
     State(state): State<Arc<AppState>>,
     Path(slug): Path<String>,
 ) -> Response<Body> {
-    match with_store(&state, |s| s.project_view(&slug)) {
-        Ok(p) => json_response(
-            StatusCode::OK,
-            serde_json::to_value(p).unwrap_or(Value::Null),
-        ),
+    let read = |s: &mut Store| Ok((s.project_view(&slug)?, s.project_writers(&slug)?));
+    match with_store(&state, read) {
+        Ok((p, writers)) => json_response(StatusCode::OK, with_writers(p, writers)),
         Err(e) => store_error(&state, e),
     }
 }
@@ -797,27 +839,41 @@ async fn answer_question(
     })
 }
 
+/// Who wrote what, beside a record and not in it: a record is also what is exported. Left out
+/// where no Mac was ever joined.
+fn with_writers(
+    record: impl serde::Serialize,
+    writers: std::collections::BTreeMap<String, Written>,
+) -> Value {
+    let mut v = serde_json::to_value(record).unwrap_or(Value::Null);
+    if !writers.is_empty() {
+        v["writers"] = serde_json::to_value(writers).unwrap_or(Value::Null);
+    }
+    v
+}
+
 async fn get_package(
     State(state): State<Arc<AppState>>,
     Path(slug): Path<String>,
 ) -> Response<Body> {
-    match with_store(&state, |s| s.package(&slug)) {
-        Ok(p) => json_response(
-            StatusCode::OK,
-            serde_json::to_value(p).unwrap_or(Value::Null),
-        ),
+    let read = |s: &mut Store| Ok((s.package(&slug)?, s.writers(&slug)?));
+    match with_store(&state, read) {
+        Ok((p, writers)) => json_response(StatusCode::OK, with_writers(p, writers)),
         Err(e) => store_error(&state, e),
     }
 }
 
 async fn whoami(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response<Body> {
-    json_response(
-        StatusCode::OK,
+    let mut v =
         // The name confirms are recorded under; the project page uses it to tell the
         // developer's own questions from the rest. Not a secret: it is on every confirm.
         // `app`: the page says to click it in the menu, and not to look at a terminal.
-        json!({ "developer": is_developer(&state, &headers), "name": state.developer, "app": state.own.is_some() }),
-    )
+        json!({ "developer": is_developer(&state, &headers), "name": state.developer, "app": state.own.is_some() });
+    // On a Mac that may not decide, the page says this in place of its buttons.
+    if let Some(why) = from::may_not_decide(&state) {
+        v["no_sign_off"] = why.into();
+    }
+    json_response(StatusCode::OK, v)
 }
 
 /// The git commit this binary was built from, if the build could tell.
@@ -1373,8 +1429,9 @@ mod tests {
             hostname: None,
             token: String::new(),
             developer: "Nora Fields".into(),
+            mac_file: None,
         };
-        Arc::new(AppState::new(cfg, None, Vec::new()).unwrap())
+        Arc::new(AppState::new(cfg, None, Vec::new(), None).unwrap())
     }
 
     fn session(s: &mut Store, title: &str) {

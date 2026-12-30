@@ -38,6 +38,7 @@ async function answer(agreed: boolean) {
         <input v-model="note" data-test="withdraw-note">
       </label>
     </template>
+    <SignOffWhy v-else-if="s.canWrite.value" />
   </section>
 </template>
 

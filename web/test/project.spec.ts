@@ -9,7 +9,7 @@ import sessionsJson from '../fixtures/sessions.json'
 import { canConfirm, traceMatrix } from '../app/utils/desk'
 import {
   areaLine, breadcrumb, checkLists, checkSummary, groupByProject, inboxLink, inboxName, isOpenQuestion, keyParts, leftOpen, linkChip,
-  projectLine, questionsByOwner, refArea, refChip, registerTab, requirementOrigin, safeUrl,
+  projectLine, questionsByOwner, refArea, refChip, registerTab, requirementOrigin, safeUrl, whoText,
 } from '../app/utils/project'
 import type { Decision, Link, Package, ProjectSummary, ProjectView, Requirement, SessionSummary } from '../app/utils/types'
 
@@ -161,6 +161,16 @@ describe('chips', () => {
   })
 })
 
+describe('whoText', () => {
+  it('says who decided only as the words of the agent that brought it in', () => {
+    expect(whoText('Nora', { by: 'agent' })).toBe('the agent says: Nora')
+    expect(whoText('  ', { by: 'agent' })).toBe('the agent says: nobody named')
+    for (const by of ['page', 'not_recorded'] as const) expect(whoText('Nora', { by })).toBe('Nora')
+    expect(whoText('Nora', undefined)).toBe('Nora')
+    expect(whoText(null, undefined)).toBe('')
+  })
+})
+
 describe('checkLists', () => {
   it('lists every check, empty ones too, and counts the problems', () => {
     const l = checkLists(view.check)
@@ -172,6 +182,10 @@ describe('checkLists', () => {
   it('says so when it found nothing', () => {
     const ok = { ok: true, unowned_keys: [], gaps: [], stale_refs: [], newer_revisions: [], unruled_amendments: [], open_but_settled: [], duplicate_aliases: [] }
     expect(checkSummary(ok)).toBe('No problems')
+    const from = { ...ok, brought_in: [{ item: 'ruling RUL-1', agent_says: null, source: null, mac_name: 'Laptop' }] }
+    expect(checkSummary(from), 'to read, and no problem').toBe('No problems')
+    expect(checkLists(from).at(-1)!.rows).toEqual(['ruling RUL-1 · the agent says: nobody named · no source given · Laptop'])
+    expect(checkLists(ok).map(l => l.key)).not.toContain('brought_in')
     expect(checkSummary({ ...ok, open_but_settled: [{ key: 'K', question: 'Q', by: 'a/D-1' }] })).toBe('No problems, 1 warning')
   })
 })

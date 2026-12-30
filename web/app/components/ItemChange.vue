@@ -90,6 +90,7 @@ async function answer(agreed: boolean) {
         <input v-model="note" data-test="change-note">
       </label>
     </template>
+    <SignOffWhy v-else />
   </section>
   <p v-else-if="by" class="change quiet" data-test="change-elsewhere">In force. {{ by }} would replace this, and waits for your answer.</p>
 </template>

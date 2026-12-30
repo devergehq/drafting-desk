@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path'
 import { test as base, expect } from '@playwright/test'
 import type { Browser, BrowserContext, Page } from '@playwright/test'
 
+import { env as envIn } from './env.mjs'
 import { TOKEN } from './playwright.config'
 
 export { expect }
@@ -24,6 +25,8 @@ export const bin = resolve(import.meta.dirname, '../../target/debug/drafting-des
 type State = Awaited<ReturnType<BrowserContext['storageState']>>
 /** This worker's desk. A worker is a process, so the helpers outside the tests can use it. */
 export const desk = { url: '', port: 0, dir: '', db: '', developer: null as State | null, child: null as ChildProcess | null }
+
+export const env = () => envIn(desk.dir)
 
 /** A port nobody uses now. Another run can still take it first: then the desk stops, and we try again. */
 async function freePort(): Promise<number> {
@@ -42,7 +45,7 @@ export async function serve(again?: number): Promise<void> {
     const port = again ?? await freePort()
     const child = spawn(bin, ['--db', desk.db, 'serve', '--port', String(port), '--no-open', '--developer', 'e2e-developer'], {
       stdio: ['ignore', 'ignore', 'inherit'],
-      env: { ...process.env, DRAFTING_DESK_E2E_TOKEN: TOKEN },
+      env: { ...env(), DRAFTING_DESK_E2E_TOKEN: TOKEN },
     })
     const until = Date.now() + 30_000
     while (child.exitCode === null && Date.now() < until) {
@@ -82,7 +85,7 @@ export const test = base.extend<object, { store: string, served: void }>({
 })
 
 /** The agent's side: the CLI, on the same store the server reads. */
-export const agent = (...args: string[]): string => execFileSync(bin, ['--db', desk.db, ...args], { encoding: 'utf8' })
+export const agent = (...args: string[]): string => execFileSync(bin, ['--db', desk.db, ...args], { encoding: 'utf8', env: env() })
 
 /** Signed in as the developer, on an empty page. The sign-in link works once, so the first call
  *  uses it and the cookie is kept. That the page takes the link and says so is in desk.spec.ts

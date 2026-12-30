@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { plainText } from '~/utils/markdown'
 import { whatRests } from '~/utils/projectView'
-import { areaLine, checkLists, checkSummary, inboxLink, inboxName, isOpenQuestion, KIND_LABEL, keyParts, leftOpen, questionsByOwner, REGISTER_TABS, registerTab, safeUrl, SPEC_STATUS_TONE } from '~/utils/project'
+import { areaLine, checkLists, checkSummary, inboxLink, inboxName, isOpenQuestion, KIND_LABEL, keyParts, leftOpen, questionsByOwner, REGISTER_TABS, registerTab, safeUrl, SPEC_STATUS_TONE, whoText } from '~/utils/project'
 import type { RegisterTab } from '~/utils/project'
 import type { ProjectView } from '~/utils/types'
 
@@ -43,7 +43,7 @@ const counts = computed<Record<RegisterTab, number>>(() => ({
   rules: v.value?.rules.length ?? 0,
   rulings: v.value?.rulings.length ?? 0,
   questions: v.value?.questions.length ?? 0,
-  check: lists.value.reduce((a, l) => a + l.rows.length, 0),
+  check: lists.value.reduce((a, l) => a + (l.key === 'brought_in' ? 0 : l.rows.length), 0),
 }))
 const needsYou = computed(() => v.value?.areas.reduce((a, x) => a + x.needs_you, 0) ?? 0)
 const sessionOf = (area: string) => v.value?.areas.find(a => a.area === area)?.slug
@@ -175,8 +175,8 @@ const rest = computed(() => whatRests(v.value!, developerName.value))
             <thead><tr><th>Ruling</th><th>Who</th><th>Date</th><th>Quote</th><th>Keys</th></tr></thead>
             <tbody>
               <tr v-for="r in v.rulings" :key="r.ref" :data-ruling="r.ref">
-                <td class="mono"><a v-if="safeUrl(r.url)" :href="safeUrl(r.url)!" target="_blank" rel="noopener noreferrer" class="alink">{{ r.ref }}</a><template v-else>{{ r.ref }}</template><span v-if="r.source" class="faint sub">{{ r.source }}</span></td>
-                <td>{{ r.who }}</td>
+                <td class="mono"><a v-if="safeUrl(r.url)" :href="safeUrl(r.url)!" target="_blank" rel="noopener noreferrer" class="alink">{{ r.ref }}</a><template v-else>{{ r.ref }}</template><span v-if="r.source" class="faint sub">{{ r.source }}</span><WrittenBy :of="v.writers?.[`ruling ${r.ref}`]" /></td>
+                <td>{{ whoText(r.who, v.came_in?.[`ruling ${r.ref}`]) }}<div><BroughtIn :of="v.came_in?.[`ruling ${r.ref}`]" :url="r.url" /></div></td>
                 <td class="num">{{ r.decided_on }}</td>
                 <td class="txt quote">“<InlineText :text="r.quote" />”</td>
                 <td class="mono">{{ r.keys.join(' ') }}</td>
@@ -196,9 +196,10 @@ const rest = computed(() => whatRests(v.value!, developerName.value))
                   <tr v-for="q in o.questions" :key="q.ref" :data-question="q.ref">
                     <td class="mono"><a v-if="safeUrl(q.url)" :href="safeUrl(q.url)!" target="_blank" rel="noopener noreferrer" class="alink">{{ q.ref }}</a><template v-else>{{ q.ref }}</template><span v-if="q.keys.length" class="faint sub">{{ q.keys.join(' ') }}</span></td>
                     <td><span class="tag" :class="isOpenQuestion(q.state) ? 'open' : q.state === 'answered' ? 'ok' : ''">{{ q.state === 'draft' ? 'not raised' : q.state }}</span></td>
-                    <td class="txt"><InlineText :text="q.question" /></td>
+                    <td class="txt"><InlineText :text="q.question" /> <WrittenBy :of="v.writers?.[`question ${q.ref}`]" /></td>
                     <td class="txt">
-                      <template v-if="q.answer"><InlineText :text="q.answer" /><span class="faint sub">{{ [q.answered_by, q.answered_on, q.ruling ? `ruling ${q.ruling}` : null].filter(Boolean).join(' · ') }}</span></template>
+                      <template v-if="q.answer"><InlineText :text="q.answer" /><span class="faint sub">{{ [whoText(q.answered_by, v.came_in?.[`question ${q.ref}`]), q.answered_on, q.ruling ? `ruling ${q.ruling}` : null].filter(Boolean).join(' · ') }}</span><BroughtIn :of="v.came_in?.[`question ${q.ref}`]" :url="q.url" /></template>
+                      <BroughtIn v-else-if="v.came_in?.[`question ${q.ref}`]" :of="v.came_in[`question ${q.ref}`]" :url="q.url" />
                       <i v-else class="faint">Designed to the spec meanwhile</i>
                     </td>
                   </tr>

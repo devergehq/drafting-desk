@@ -5,11 +5,12 @@ import { mkdtempSync } from 'node:fs'
 import { createServer } from 'node:net'
 import type { Server } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
+import { env } from './env.mjs'
 import { TOKEN } from './playwright.config'
 
 // The dashboard as the Millryte app runs it, with this test playing the app: it opens the
@@ -17,7 +18,7 @@ import { TOKEN } from './playwright.config'
 
 const bin = resolve(import.meta.dirname, '../../target/debug/drafting-desk')
 const db = join(mkdtempSync(join(tmpdir(), 'drafting-desk-app-')), 'desk.db')
-const desk = (...args: string[]) => JSON.parse(execFileSync(bin, ['--db', db, ...args], { encoding: 'utf8' }))
+const desk = (...args: string[]) => JSON.parse(execFileSync(bin, ['--db', db, ...args], { encoding: 'utf8', env: env(dirname(db)) }))
 
 let child: ChildProcess
 let port = 0
@@ -45,7 +46,7 @@ test.beforeAll(async () => {
   const fd = (s: Server) => (s as unknown as { _handle: { fd: number } })._handle.fd
   child = spawn(bin, ['serve', '--from-app'], {
     stdio: ['pipe', 'inherit', 'inherit', fd(v4), fd(v6)],
-    env: { ...process.env, DRAFTING_DESK_DB: db, DRAFTING_DESK_E2E_TOKEN: TOKEN, MILLRYTE_SAFE_MODE: '1' },
+    env: { ...env(dirname(db)), DRAFTING_DESK_DB: db, DRAFTING_DESK_E2E_TOKEN: TOKEN, MILLRYTE_SAFE_MODE: '1' },
   })
   // The desk has its own copies. Closed here, so that this program answers none of its visitors.
   v4.close()

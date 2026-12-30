@@ -1,0 +1,61 @@
+write drafting-desk session new --title= --ticket= --source-file=<- --source-text= --tier= --project= --area= --hold=
+read  drafting-desk session list
+read  drafting-desk session show <SLUG>
+read  drafting-desk session desk <SLUG>
+write drafting-desk session set --session= --pr=
+write drafting-desk session suggest-close --session= --outcome= --reason=
+write drafting-desk req add --session= --kind= --origin= --quote= --text= --key= --spec-kind= --spec-text= --held
+write drafting-desk req amend <TARGET> --session= --text= --reason= --ruling= --cause=
+write drafting-desk req intent <TARGET> <TEXT> --session=
+write drafting-desk sheet add --session= --kind= --title= --body-file=<- --mermaid-file=<- --author= --supersedes= --section= --alias= --depends= --req= --illustrates=
+write drafting-desk sheet place <TARGET> --session= --section=
+write drafting-desk sheet revise <TARGET> --session= --body-file=<- --mermaid-file=<-
+write drafting-desk decision add --session= --title= --context= --chosen= --rejected= --supersedes= --resolves= --kind= --alias= --repo= --depends= --req= --illustrates=
+write drafting-desk section set <KEY> --session= --template= --heading= --intro= --summary= --hide --show
+read  drafting-desk section list --session=
+write drafting-desk point add --session= --section= --label= --scope --title= --question= --context= --option= --options-file=<- --req=
+write drafting-desk point heard <POINT> --session= --option= --said=
+read  drafting-desk point list --session=
+write drafting-desk entry add --session= --section= --kind= --text= --detail= --tag= --point=
+write drafting-desk entry set <TARGET> --session= --text= --detail= --tag=
+write drafting-desk figure add --session= --section= --png=< --title= --caption= --tag= --point=
+write drafting-desk figure set <TARGET> --session= --caption= --tag= --point=
+write drafting-desk ref add <AT> --session= --section= --note= --point= --to= --role=
+write drafting-desk project new <SLUG> --title= --spec= --scope=
+read  drafting-desk project list
+read  drafting-desk project show <SLUG>
+read  drafting-desk project check <SLUG> --strict
+read  drafting-desk project export <SLUG> --repo=>docs/solution/* --accept-findings=
+write drafting-desk ruling add <REFERENCE> --project= --who= --date= --quote= --url= --key= --source=
+read  drafting-desk ruling list --project=
+write drafting-desk question add <REFERENCE> --project= --question= --owner= --state= --url= --key=
+write drafting-desk question set <REFERENCE> --project= --question= --owner= --state= --answer= --answered-by= --answered-on= --ruling= --url= --key=
+read  drafting-desk question list --project=
+write drafting-desk rule add --session= --alias= --statement= --layer= --mechanism= --prevents= --context= --rejected= --depends= --supersedes= --req= --illustrates=
+write drafting-desk linear import --project= --dir=<*/linear-links.jsonl --area= --file=<-
+write drafting-desk linear refresh --project= --file=<!
+read  drafting-desk linear show --project= --area=
+write drafting-desk import --session= --file=<-
+write drafting-desk say [BODY] --session= --section= --ref= --proposal= --touches= --label= --body-file=<-
+write drafting-desk activity [TEXT] --session= --section= --item= --clear
+write drafting-desk inbox --session= --wait --timeout= waits:--wait
+write drafting-desk link <TARGET> --session= --req= --illustrates
+write drafting-desk withdraw <TARGET> --session= --reason=
+read  drafting-desk coverage --session= --strict
+write drafting-desk export --session= --repo=>docs/desk/* --with-source --accept-findings=
+here  drafting-desk verify <DIR>
+free      drafting-desk POST /use
+free      drafting-desk POST /api/auth
+free      drafting-desk POST /api/projects/{slug}/questions
+free      drafting-desk POST /api/sessions/{slug}/messages unless:stands
+sign-off  drafting-desk POST /api/sessions/{slug}/messages/{id}/reply
+sign-off  drafting-desk POST /api/projects/{slug}/questions/{reference}/answer
+sign-off  drafting-desk POST /api/sessions/{slug}/confirm
+sign-off  drafting-desk POST /api/sessions/{slug}/changes
+sign-off  drafting-desk POST /api/sessions/{slug}/changes/{id}
+sign-off  drafting-desk POST /api/sessions/{slug}/close
+sign-off  drafting-desk POST /api/sessions/{slug}/reopen
+sign-off  drafting-desk POST /api/sessions/{slug}/points/{reference}/choose
+sign-off  drafting-desk POST /api/sessions/{slug}/points/{reference}/heard/{id}
+sign-off  drafting-desk POST /api/sessions/{slug}/points/{reference}/withdrawal/{id}
+sign-off  drafting-desk POST /api/sessions/{slug}/decisions/{reference}/not-why

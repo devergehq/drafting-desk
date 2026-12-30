@@ -229,7 +229,24 @@ export interface OtherChoice { point: string, chose: string, decides: string | n
 
 export type DecisionKind = 'design' | 'rule' | 'pattern'
 
+/** An agent, or you on a page, and the Mac. Only where Macs are joined. */
+export interface Writer {
+  mac: string
+  mac_name: string
+  project?: string
+  workspace?: string
+  session?: string
+  page?: boolean
+}
+
+export interface Written extends Writer {
+  /** Who changed it last, if that was another one. */
+  changed_by?: Writer
+}
+
 export interface Package {
+  /** By ref; a message is `M-<id>`, a change `change <id>`, the session `session`. */
+  writers?: Record<string, Written>
   session: Session
   requirements: Requirement[]
   sheets: Sheet[]
@@ -338,6 +355,10 @@ export interface Message {
   /** A developer message's purpose beyond its kind: `not_why` sends a write-up back. */
   intent: string
   created_at: string
+  /** The Mac whose page it was written on, where Macs are joined. */
+  mac_name?: string
+  /** False: that Mac had no right to sign off, so it is no approval. */
+  approval?: boolean
 }
 
 export type CriterionState = 'covered' | 'open' | 'gap'
@@ -401,6 +422,8 @@ export interface Activity {
   queue: QueueItem[]
   listening_at: string | null
   listening: boolean
+  listeners?: Writer[]
+  said_by?: Writer
 }
 
 export interface About {
@@ -499,6 +522,12 @@ export interface ProjectRule { alias: string | null, ref: string, area: string, 
 /** `ref` is the item's own ref (Q-n for a point); `label` is a point's short label ("1a"), for display. */
 export interface InboxItem { session: string, area: string, ref: string, label?: string | null, kind: 'point' | 'requirement' | 'sheet' | 'decision', title: string, why: string, blocks: number }
 
+/** How a ruling or an answer came in: the user gave it on the page, or an agent brought it in. */
+export interface CameIn { by: 'page' | 'agent' | 'not_recorded', at?: string, mac_name?: string }
+
+/** One an agent brought in. `agent_says`: who decided, as the agent wrote it. */
+export interface BroughtInItem { item: string, agent_says: string | null, source: string | null, mac_name?: string }
+
 export interface ProjectCheck {
   ok: boolean
   /** Keys in a ruling or question that no area holds. */
@@ -509,9 +538,15 @@ export interface ProjectCheck {
   unruled_amendments: { key: string, revision: number }[]
   open_but_settled: { key: string, question: string, by: string }[]
   duplicate_aliases: string[]
+  /** A list to read, and no problem. */
+  brought_in?: BroughtInItem[]
 }
 
 export interface ProjectView {
+  /** `ruling <ref>` and `question <ref>`. */
+  writers?: Record<string, Written>
+  /** The same names, for each ruling and each question with an answer. */
+  came_in?: Record<string, CameIn>
   project: { slug: string, title: string, spec_ref: string, scope: string }
   keys: ProjectKeys & { confirmed: number }
   areas: ProjectArea[]
@@ -542,7 +577,7 @@ export interface LinearLink {
   note: string
   ticket: LinearTicket | null
   /** The desk's own record of the question or decision it names. */
-  register: { kind: 'question' | 'ruling', state: string, who: string } | null
+  register: { kind: 'question' | 'ruling', state: string, who: string, by_agent?: boolean } | null
 }
 
 export interface LinearArea { area: string, links: number, gaps: number, by_role: Partial<Record<LinearRole, number>>, tickets: number, with_state: number, imported_at: string | null, fetched_at: string | null }

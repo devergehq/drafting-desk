@@ -80,7 +80,7 @@ test.describe.serial('project mode, end to end', () => {
 
     await page.getByTestId('register-rulings').click()
     const ruling = page.locator('[data-ruling="RUL-98"]')
-    await expect(ruling.locator('a')).toHaveAttribute('href', 'https://example.com/RUL-98')
+    await expect(ruling.locator('a').first()).toHaveAttribute('href', 'https://example.com/RUL-98')
     await expect(ruling.locator('strong')).toHaveText('off the map')
 
     await page.getByTestId('register-questions').click()

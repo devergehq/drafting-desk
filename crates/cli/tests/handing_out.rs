@@ -3,13 +3,13 @@
 
 mod common;
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::Instant;
 
 use common::*;
 use drafting_desk_store::{DeveloperMessage, Store};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 fn write(h: &Home, body: &str) -> i64 {
     let m = DeveloperMessage::Say {
@@ -300,6 +300,143 @@ fn a_command_whose_agent_is_killed_while_it_writes_marks_nothing() {
     assert!(why.contains("nobody is listening here"), "{why}");
     assert_eq!(next_look(&h), all);
     assert!(next_look(&h).is_empty());
+}
+
+const TOWER: &str = "c01dc01dc01dc01dc01dc01dc01dc01dc01dc01dc01dc01dc01dc01dc01dc01d";
+const LAPTOP: &str = "3b6a3b6a3b6a3b6a3b6a3b6a3b6a3b6a3b6a3b6a3b6a3b6a3b6a3b6a3b6a3b6a";
+
+/// This Mac has the records, and the laptop has joined it.
+fn joined(h: &Home) {
+    let v = json!({"format": 1, "role": "records", "id": TOWER, "name": "Tower",
+        "macs": [{"id": LAPTOP, "name": "Laptop", "sign_off": false}]});
+    std::fs::create_dir_all(h.path(".millryte")).unwrap();
+    std::fs::write(h.path(".millryte/mac.json"), v.to_string()).unwrap();
+}
+
+/// The object for a call of this number from the laptop, with the numbers of its lost answers.
+fn from_the_laptop(number: u32, lost: &[u32]) -> String {
+    let lost: Vec<String> = lost.iter().map(|n| format!("{n:032x}")).collect();
+    json!({"format": 1, "mac": LAPTOP, "mac_name": "Laptop", "here": false, "project": "bakery",
+        "workspace": "9f2c1a7b", "session": "5f0e1d2c-0000-4000-8000-000000000001",
+        "agent": {"floor": null, "rulebook": null}, "sign_off": false,
+        "call": format!("{number:032x}"), "lost": lost})
+    .to_string()
+}
+
+fn laptop_looks(h: &Home, number: u32, lost: &[u32]) -> Vec<i64> {
+    let mut c = inbox(h);
+    c.env("MILLRYTE_CALLER", from_the_laptop(number, lost));
+    ids(&c.output().unwrap())
+}
+
+/// For an agent on another Mac, Millryte is the one that waits here. It is killed while the command
+/// waits: what the user writes then stays unread, nobody is shown as listening, and the agent gets
+/// it with its next call.
+#[test]
+fn a_command_for_another_mac_takes_nothing_when_nobody_waits_for_it_any_more() {
+    let h = Home::new();
+    joined(&h);
+    let who = from_the_laptop(1, &[]);
+    let script = format!("export MILLRYTE_CALLER='{who}'; ({AND_CODE}) & {ID}; wait");
+    let mut millryte = Agent::waiting(&h, &script, false);
+    millryte.kill();
+    let m = write(&h, "Good");
+    assert!(soon(5 * SEC, || millryte.number("code").is_some()));
+    assert_eq!(millryte.number("code"), Some(79));
+    assert_eq!(std::fs::read_to_string(h.path("out")).unwrap(), "");
+    let a = Store::open(&h.db).unwrap().desk(&h.slug).unwrap().activity;
+    assert!(!a.listening && a.listeners.is_empty());
+    assert_eq!(laptop_looks(&h, 2, &[1]), [m]);
+    assert!(laptop_looks(&h, 3, &[]).is_empty(), "and only once");
+}
+
+/// An answer was lost, and the one that gives it again is cut off in the middle. Taking back,
+/// giving out and marking are one step, so all of it is still owed to the call after that.
+#[test]
+fn a_lost_answer_counts_as_given_again_only_once_it_is_written() {
+    let h = Home::new();
+    joined(&h);
+    let all: Vec<i64> = (0..4)
+        .map(|_| write(&h, &"Bread ".repeat(20_000)))
+        .collect();
+    assert_eq!(laptop_looks(&h, 1, &[]), all);
+    // What is read, and the call that it is noted with.
+    let marks = || -> Vec<(i64, String)> {
+        let c = h.raw();
+        let mut q = c
+            .prepare("SELECT message_id, call FROM message_reads JOIN reads_by_call USING (message_id) ORDER BY message_id")
+            .unwrap();
+        let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        rows.map(|r| r.unwrap()).collect()
+    };
+    let before = marks();
+    assert_eq!(before.len(), 4);
+
+    let out = std::ffi::CString::new(h.path("out").to_str().unwrap()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(out.as_ptr(), 0o600) }, 0);
+    let who = from_the_laptop(2, &[1]);
+    let script = format!("export MILLRYTE_CALLER='{who}'; ({AND_CODE}) & {ID}; wait");
+    let mut millryte = Agent::start(&h, &script, false);
+    let mut out = std::fs::File::open(h.path("out")).unwrap();
+    out.read_exact(&mut [0; 1]).unwrap();
+    millryte.kill();
+    out.read_to_end(&mut Vec::new()).unwrap();
+    assert!(soon(5 * SEC, || millryte.number("code").is_some()));
+    // Not 0, which would tell Millryte that the first answer is no longer owed.
+    assert_eq!(millryte.number("code"), Some(79));
+    assert_eq!(marks(), before, "as if the second call had never been");
+
+    assert_eq!(laptop_looks(&h, 3, &[1, 2]), all);
+    assert!(laptop_looks(&h, 4, &[]).is_empty(), "and only once");
+}
+
+/// SIGTERM comes in the middle of the answer, because nobody listens on the other Mac any more. That
+/// says nothing about the reader here: one that is only slow gets all of it, and without one the
+/// command ends by itself, before the alarm that would end it, and everything is still owed.
+#[test]
+fn a_command_that_is_told_to_end_while_it_writes_still_goes_by_its_reader() {
+    for reads_on in [true, false] {
+        let h = Home::new();
+        joined(&h);
+        let all: Vec<i64> = (0..4)
+            .map(|_| write(&h, &"Bread ".repeat(20_000)))
+            .collect();
+        // macOS makes a pipe larger when a write finds it full. This one has grown already, so a
+        // write that does not wait for its reader is stuck.
+        let (mut out, mut writes) = std::io::pipe().unwrap();
+        writes.write_all(&[0; 65536]).unwrap();
+        out.read_exact(&mut [0; 65536]).unwrap();
+        let mut command = inbox(&h);
+        command
+            .arg("--wait")
+            .env("MILLRYTE_CALLER", from_the_laptop(1, &[]))
+            .stdout(writes)
+            .stderr(Stdio::piped());
+        let mut c = spawn(&mut command);
+        // It holds the writing end too.
+        drop(command);
+        let mut said = vec![0; 1];
+        out.read_exact(&mut said).unwrap();
+        // The pipe is full by then, and the command waits for its reader.
+        std::thread::sleep(SEC / 2);
+        unsafe { libc::kill(c.id() as i32, libc::SIGTERM) };
+        std::thread::sleep(SEC / 2);
+        if reads_on {
+            out.read_to_end(&mut said).unwrap();
+            assert_eq!(ended(&mut c, 5 * SEC).code(), Some(0));
+            let v: Value = serde_json::from_slice(&said).unwrap();
+            assert_eq!(v["messages"].as_array().unwrap().len(), all.len());
+            assert!(laptop_looks(&h, 2, &[]).is_empty(), "marked once");
+        } else {
+            // With a code of its own, and not ended by a signal.
+            assert_eq!(ended(&mut c, 5 * SEC).code(), Some(1));
+            let mut why = String::new();
+            let mut err = c.stderr.take().unwrap();
+            err.read_to_string(&mut why).unwrap();
+            assert!(why.contains("nobody reads it"), "{why}");
+            assert_eq!(laptop_looks(&h, 2, &[1]), all);
+        }
+    }
 }
 
 /// It waits for the store while its agent is killed. Then it gets the store, and a message is there.

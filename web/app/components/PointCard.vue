@@ -27,6 +27,7 @@ watch(() => p.value.content_hash, (hash) => { if (s.picked.value) s.picked.value
       <span v-else-if="p.state === 'resolved'" class="tag ok">Resolved · {{ p.resolved_by }}</span>
     </div>
     <h3>{{ plainText(p.question) }}</h3>
+    <WrittenBy :of="s.pkg.value?.writers?.[p.ref]" />
     <OpenAgain :point="p" />
     <HeardNote :point="p" />
     <WithdrawNote :point="p" />
@@ -44,6 +45,7 @@ watch(() => p.value.content_hash, (hash) => { if (s.picked.value) s.picked.value
         <button class="btn quiet" @click="s.openPoint(p.ref)">Open the conversation</button>
       </div>
       <p v-else-if="s.closed.value" class="why" data-test="closed-why">Closed: reopen the session to answer</p>
+      <SignOffWhy v-else />
     </template>
   </div>
 </template>
