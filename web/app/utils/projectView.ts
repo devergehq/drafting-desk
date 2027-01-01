@@ -26,7 +26,7 @@ export const PASSES: { key: Pass, label: string, short: string, hint: string, se
   { key: 'varied', short: 'varied', label: 'Varied by a ruling', hint: 'Read the new wording against the spec and the ruling that changed it.', seconds: 60 },
   { key: 'open', short: 'open', label: 'Open, reworded or inferred', hint: 'Designed to the spec while a question is open, read by intent, reworded, or added by the agent.', seconds: 60 },
   { key: 'rules', short: 'design', label: 'Decisions, rules and patterns', hint: 'Layer, mechanism, what it prevents, and what it leans on.', seconds: 120 },
-  { key: 'sheets', short: 'sheets', label: 'Sheets', hint: 'Screens, states and flows: read the diagram against the keys it satisfies.', seconds: 120 },
+  { key: 'sheets', short: 'sheets', label: 'Sheets', hint: 'A sheet is one write-up: text, tables or a diagram. These are from all pages of the area. Read each against the keys it satisfies.', seconds: 120 },
 ]
 
 export const PASS_LABEL = Object.fromEntries(PASSES.map(p => [p.key, p.label])) as Record<Pass, string>

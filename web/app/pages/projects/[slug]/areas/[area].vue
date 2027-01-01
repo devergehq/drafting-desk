@@ -9,6 +9,7 @@ import { answeredBy, areaOrder, areaState, openIn, openWords, waitingByArea, che
 import type { Pass, ReviewItem } from '~/utils/projectView'
 import type { LinearSource } from '~/utils/linear'
 import type { Had } from '~/utils/once'
+import { pageOf } from '~/utils/sheets'
 import { contentOf, sameAsShown } from '~/utils/shown'
 import type { Read } from '~/utils/shown'
 import type { LinearMirror, Package } from '~/utils/types'
@@ -530,6 +531,7 @@ const nextArea = computed(() => strip.value.find(a => a.area !== areaKey.value &
             >
               <span class="mono il">{{ it.label }}<template v-if="it.label !== it.ref"> · {{ it.ref }}</template></span>
               <span class="it">{{ plainText(it.title) }}</span>
+              <span v-if="it.kind === 'sheet'" class="faint im">{{ pageOf(it.item).label }} page</span>
               <span class="faint im"><template v-if="it.change?.by">would replace {{ it.change.old.ref }}<template v-if="it.blocks"> · </template></template><template v-else-if="it.change">{{ it.change.edit ? 'confirmed, and the agent wants to change it' : 'the agent asks to withdraw it' }}<template v-if="it.blocks"> · </template></template><template v-else-if="it.status === 'needs_reconfirm'">changed since you confirmed · </template><template v-if="it.blocks">{{ it.blocks }} lean on it</template></span>
               <span v-if="unsentOn(it.ref)" class="tag open unsent" data-test="unsent">Not sent</span>
             </button>
@@ -543,6 +545,7 @@ const nextArea = computed(() => strip.value.find(a => a.area !== areaKey.value &
             <span class="tags">
               <SpecChip v-if="current.kind === 'requirement' && current.item.spec_status" :status="current.item.spec_status" />
               <span v-if="current.kind === 'decision'" class="tag" :class="current.item.kind && current.item.kind !== 'design' ? 'agent' : ''">{{ KIND_LABEL[current.item.kind ?? 'design'] }}</span>
+              <NuxtLink v-if="current.kind === 'sheet'" :to="{ path: `/sessions/${area.slug}`, query: { view: 'workbook', section: pageOf(current.item).key } }" class="alink" data-test="sheet-page">on the {{ pageOf(current.item).label }} page</NuxtLink>
               <span v-if="current.kind === 'sheet'" class="tag">{{ current.item.kind }}</span>
               <StatusPill :status="current.status" />
             </span>
@@ -625,7 +628,7 @@ const nextArea = computed(() => strip.value.find(a => a.area !== areaKey.value &
           <template v-else>
             <h2 class="dtitle">{{ plainText(current.item.title) }}</h2>
             <MermaidFigure v-if="current.item.mermaid" :id="`rv-${current.ref}`" :source="current.item.mermaid" :title="current.item.title" />
-            <BlockText v-if="current.item.body" :text="current.item.body" />
+            <SheetBody v-if="current.item.body" :text="current.item.body" />
             <div class="block"><h3>Satisfies and leans on</h3><ItemChips :links="current.item.links" :refs="current.item.refs" /></div>
           </template>
 

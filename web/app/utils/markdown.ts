@@ -17,16 +17,21 @@ export function renderMarkdown(src: string): string {
 /** Only these schemes become links; anything else (javascript:, data:, file:) stays text. */
 const SAFE_LINK = /^(?:https?:|mailto:)/i
 
-const chat = new MarkdownIt({ html: false, linkify: true, breaks: true })
-  .disable(['table', 'image'])
-chat.validateLink = (url: string) => SAFE_LINK.test(url.trim())
-chat.renderer.rules.link_open = (tokens, i, opts, _env, self) => {
-  tokens[i]!.attrSet('target', '_blank')
-  tokens[i]!.attrSet('rel', 'noopener noreferrer')
-  return self.renderToken(tokens, i, opts)
+function chatLike(off: string[]) {
+  const it = new MarkdownIt({ html: false, linkify: true, breaks: true }).disable(off)
+  it.validateLink = (url: string) => SAFE_LINK.test(url.trim())
+  it.renderer.rules.link_open = (tokens, i, opts, _env, self) => {
+    tokens[i]!.attrSet('target', '_blank')
+    tokens[i]!.attrSet('rel', 'noopener noreferrer')
+    return self.renderToken(tokens, i, opts)
+  }
+  it.renderer.rules.heading_open = () => '<p><strong>'
+  it.renderer.rules.heading_close = () => '</strong></p>\n'
+  return it
 }
-chat.renderer.rules.heading_open = () => '<p><strong>'
-chat.renderer.rules.heading_close = () => '</strong></p>\n'
+const chat = chatLike(['table', 'image'])
+/** The same on the page itself, where there is room for a table. */
+const block = chatLike(['image'])
 
 // Its own DOMPurify, so the hook that opens links in a new tab never touches the sheets.
 // The parser sets target and rel, but the sanitiser drops `target`, so the hook sets both
@@ -47,6 +52,11 @@ function chatPurifier(): ReturnType<typeof DOMPurify> {
 
 export function renderChat(src: string): string {
   return chatPurifier().sanitize(chat.render(src ?? ''), { USE_PROFILES: { html: true }, ALLOWED_URI_REGEXP: SAFE_LINK })
+}
+
+/** Agent prose on a page: as in the chat, and with tables. */
+export function renderBlock(src: string): string {
+  return chatPurifier().sanitize(block.render(src ?? ''), { USE_PROFILES: { html: true }, ALLOWED_URI_REGEXP: SAFE_LINK })
 }
 
 /**

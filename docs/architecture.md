@@ -81,6 +81,12 @@ exported, and none of it confirms anything.
 page. A version 1 store is migrated on open: new tables are created and that one column is
 added; nothing is rewritten.
 
+**What a sheet is, on the page:** one write-up by an agent: text, tables or a diagram. It lives on one
+page of the workbook (Delivery, Data and so on). "Sheets" in an area's review lists those of all its
+pages, and names the page of each. `SheetBody.vue` draws the text in both places. On a page of the
+workbook a click on the title opens and closes a sheet; with more than three in force they begin
+closed, and a withdrawn or replaced one always does, at the end. A closed sheet has no Confirm.
+
 **Worked out, like status:** an open point is *open*, *answered* (the developer chose; the
 agent has not recorded the decision yet), *resolved* (a decision settles it) or *withdrawn*.
 A live criterion is *covered* (a live sheet or decision satisfies it), *open* (an unresolved

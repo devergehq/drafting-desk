@@ -90,8 +90,8 @@ test.describe.serial('Drafting Desk, end to end', () => {
     const sheet = page.locator('[data-detail="S-1"] article[data-ref="S-1"]')
     await expect(sheet.locator('[data-test="mermaid"] svg')).toBeVisible()
     await expect(sheet.locator('[data-test="mermaid"] svg')).toContainText('reviewer snoozes')
-    await expect(sheet.locator('.md strong')).toHaveText('snooze')
-    await expect(sheet.locator('.md img')).toHaveCount(0)
+    await expect(sheet.locator('[data-md="sheet"] strong')).toHaveText('snooze')
+    await expect(sheet.locator('[data-md="sheet"] img')).toHaveCount(0)
     expect(await page.title()).not.toBe('pwned')
 
     await page.locator('[data-decision-row="D-1"]').click()

@@ -39,6 +39,8 @@ function bringIntoView(key: SectionKey, ref: string) {
   const look = () => {
     // On the item's page only: the Board's tiles carry the same data-ref.
     const el = document.querySelector<HTMLElement>(`[data-page="${CSS.escape(key)}"] [data-ref="${CSS.escape(ref)}"]`)
+    // A card that is closed opens first.
+    el?.dispatchEvent(new CustomEvent('open-card'))
     if (el) {
       el.scrollIntoView({ block: 'center', behavior: 'smooth' })
       el.classList.add('flash')

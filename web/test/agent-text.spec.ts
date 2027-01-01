@@ -88,6 +88,6 @@ describe('agent-written text in the templates', () => {
     const uses = [...vueFiles(join(APP, 'components')), ...vueFiles(join(APP, 'pages'))]
       .filter(f => /v-html=/.test(readFileSync(f, 'utf8')))
       .map(f => relative(APP, f)).sort()
-    expect(uses).toEqual(['components/BlockText.vue', 'components/DiagramOverlay.vue', 'components/InlineText.vue', 'components/MessageList.vue', 'components/SheetCard.vue', 'pages/projects/[slug]/document.vue'])
+    expect(uses).toEqual(['components/BlockText.vue', 'components/DiagramOverlay.vue', 'components/InlineText.vue', 'components/MessageList.vue', 'components/SheetBody.vue', 'pages/projects/[slug]/document.vue'])
   })
 })
