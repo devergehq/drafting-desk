@@ -22,7 +22,7 @@ use crate::error::{Result, StoreError};
 /// Any change to what is stored raises this, even when no table changes: a new value in an
 /// old column, or a new meaning for one. The number is all an older version, and the
 /// Millryte app, have to go by.
-pub const SCHEMA_VERSION: i64 = 18;
+pub const SCHEMA_VERSION: i64 = 19;
 
 /// How long to wait for another program's write.
 pub const BUSY: Duration = Duration::from_secs(5);
@@ -634,6 +634,27 @@ CREATE TRIGGER IF NOT EXISTS came_in_no_delete BEFORE DELETE ON came_in
 BEGIN SELECT RAISE(ABORT, 'how something came in is append-only'); END;
 "#;
 
+/// Version 19: why an agent redrew a sheet, or replaced a sheet or decision (see [`crate::since`]).
+/// A requirement's reasons are in `amendments`. Beside the items and in no hash: it is about the
+/// change, and not part of what is agreed. Only a new table: what was changed before has no reason.
+pub const SCHEMA_V19: &str = r#"
+CREATE TABLE IF NOT EXISTS reasons (
+    id          INTEGER PRIMARY KEY,
+    target_kind TEXT NOT NULL CHECK (target_kind IN ('sheet', 'decision')),
+    -- The item as it is now: the new one, if it took the place of another.
+    target_id   INTEGER NOT NULL,
+    -- The revision it was redrawn to. NULL: why it took the place of another.
+    revision    INTEGER,
+    reason      TEXT NOT NULL CHECK (length(trim(reason)) > 0),
+    at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reasons_item ON reasons (target_kind, target_id);
+CREATE TRIGGER IF NOT EXISTS reasons_no_update BEFORE UPDATE ON reasons
+BEGIN SELECT RAISE(ABORT, 'the reason for a change is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS reasons_no_delete BEFORE DELETE ON reasons
+BEGIN SELECT RAISE(ABORT, 'the reason for a change is append-only'); END;
+"#;
+
 /// The version number the store holds, read through this connection.
 pub fn version(conn: &Connection) -> rusqlite::Result<i64> {
     conn.query_row("PRAGMA user_version", [], |r| r.get(0))
@@ -715,7 +736,7 @@ fn keep_as_it_was(conn: &Connection) -> Result<Option<PathBuf>> {
     // A new store has nothing to keep. One that has the newest indexes was upgraded before, and
     // a version before 0.10.0 only set its number back, which every command of it does.
     let path = conn.path().unwrap_or_default().to_string();
-    if path.is_empty() || !has("sessions")? || (has("links_by_target")? && has("written_item")?) {
+    if path.is_empty() || !has("sessions")? || (has("links_by_target")? && has("reasons_item")?) {
         return Ok(None);
     }
     remove_parts(Path::new(&path));
@@ -815,6 +836,7 @@ fn upgrade(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(SCHEMA_V16)?;
     conn.execute_batch(SCHEMA_V17)?;
     conn.execute_batch(SCHEMA_V18)?;
+    conn.execute_batch(SCHEMA_V19)?;
     let has_section: bool = conn
         .prepare("SELECT 1 FROM pragma_table_info('sheets') WHERE name = 'section'")?
         .exists([])?;

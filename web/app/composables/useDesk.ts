@@ -121,7 +121,7 @@ export function useDesk() {
     /** What is running: version, commit, store, schema, address, start, and the session. */
     about: (slug?: string | null) => call<About>(slug ? `/api/about?session=${encodeURIComponent(slug)}` : '/api/about'),
     /** Confirm exactly these items, as shown: each with the content hash that was on screen. */
-    confirm: (slug: string, items: { ref: string, hash: string, label?: string }[]) =>
+    confirm: (slug: string, items: { ref: string, hash: string, label?: string, panel?: boolean }[]) =>
       sign(readOf(slug, items), 'confirm', () => write<{ confirmed: string[] }>(`/api/sessions/${encodeURIComponent(slug)}/confirm`, { items: items.map(({ ref, hash }) => ({ ref, hash })) }, items.map(i => `${slug}/${i.ref}`))),
     /** Agree to a change of something confirmed, or keep it as it is: for both items as shown. */
     answerChange: (slug: string, c: Change, agreed: boolean, note: string) =>

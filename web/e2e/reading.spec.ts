@@ -723,7 +723,7 @@ test.describe('a confirmation is the reader\'s own', () => {
       // developer answers (replace.spec.ts).
       await row('D-4').click()
       await one('D-4')
-      agent('decision', 'add', '--session', slug, '--title', 'A better choice', '--supersedes', 'D-4', '--chosen', 'New way: Better', '--rejected', 'This way: Simple :: did not hold', '--req', `R-4`)
+      agent('decision', 'add', '--session', slug, '--title', 'A better choice', '--supersedes', 'D-4', '--reason', 'It is better.', '--chosen', 'New way: Better', '--rejected', 'This way: Simple :: did not hold', '--req', `R-4`)
       await expect(row('D-4')).toHaveCount(0, { timeout: 15_000 })
       await one((await page.locator('[data-detail]').getAttribute('data-detail'))!)
       await opens()
@@ -1150,7 +1150,7 @@ test.describe('one press, one act, on every control that signs or cannot be take
     const all = JSON.parse(agent('session', 'show', asks)) as Record<'requirements' | 'decisions', { ref: string, content_hash: string }[]>
     const items = [...all.requirements, ...all.decisions].map(i => ({ ref: i.ref, hash: i.content_hash }))
     expect((await page.request.post(`/api/sessions/${asks}/confirm`, { data: { items }, headers: { origin: desk.url } })).status()).toBe(200)
-    way('Steel', '--supersedes', 'D-1')
+    way('Steel', '--supersedes', 'D-1', '--reason', 'It is better.')
     // And has noted an answer from the conversation.
     agent('point', 'add', '--session', asks, '--section', 'backend', '--label', '1', '--title', 'The bench', '--question', 'Which bench?', '--option', 'A: Oak', '--option', 'B: Steel', '--req', 'R-1')
     agent('point', 'heard', '--session', asks, 'Q-1', '--option', 'B', '--said', 'Steel, please.')

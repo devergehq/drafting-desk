@@ -290,6 +290,7 @@ fn confirming_records_the_content_and_status_is_derived_from_it() {
         &sh,
         None,
         Some("stateDiagram-v2\n  [*] --> Snoozed".into()),
+        "Snoozed comes first.",
     )
     .unwrap();
     let now = s.package(&slug).unwrap().sheets.remove(0);
@@ -366,7 +367,10 @@ fn superseding_a_decision_takes_the_old_one_out_of_coverage() {
         .add_decision(&slug, decision(vec![satisfies(&r)]))
         .unwrap();
     let mut second = decision(vec![satisfies(&r)]);
-    second.supersedes = Some(d1.clone());
+    second.supersedes = Some(Replacing {
+        item: d1.clone(),
+        reason: "Better.".into(),
+    });
     second.chosen.label = "Snoozes table".into();
     second.rejected[0].label = "Status column".into();
     let d2 = s.add_decision(&slug, second).unwrap();

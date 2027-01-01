@@ -248,6 +248,30 @@ text". The sheets and decisions it sent back sit under "N items rely on R-9", ea
 own link reason ("This sheet relies on R-9 for: …", or "Linked to R-9 (no reason recorded)")
 and its own Confirm, gated on R-9 while R-9 still waits.
 
+### What changed, and why (schema v19)
+
+An item that waits for the developer shows at its top what changed on it since they last acted on
+it. They acted when they confirmed it or wrote about it, whichever came later; sending it back is
+writing about it. An item they never acted on is compared with the one it replaced, or with its
+first words. `crates/store/src/since.rs` is the only place that works this out. The dashboard gets
+it as `what_changed`, by ref, beside the package: it is in no hash, and an export does not have it.
+
+- **A reason is needed** to redraw a sheet (`sheet revise --reason`) and to replace a sheet, decision
+  or rule (`--supersedes` with `--reason`, in an `import` file `reason`), in the command line and in
+  the agent tools alike. Without one the change is refused and nothing is recorded. It is kept in
+  `reasons`, which can only be added to. A requirement's reasons stay in `amendments`.
+- **What changed before version 19** has no reason. The panel then says "No reason was recorded",
+  and still shows both versions and what the agent wrote about the item since.
+- **The first press on Confirm counts** once the whole panel, drawings included, was on the screen
+  for half a second, if the item changed while the reader was elsewhere. A change in front of them
+  still refuses the first press. `whole` is false when the panel does not name everything that can
+  have changed (another area's requirement, a note about another choice): then the
+  first press is refused as before.
+- **Texts of which less than half stayed** are shown beside each other, others as one text with the
+  changes marked.
+- **Version 19 is additive**: one new table, no row is rewritten, and a copy of the store is kept
+  beside it first. To go back, put that copy in place with the older program.
+
 ### Words the agent chooses (schema v5)
 
 Four optional fields let the agent say things in its own words. Each has a fallback, so a
@@ -441,9 +465,9 @@ when the agent that started it has ended. Two more only with the Millryte app: 6
 | `session list` / `session show <slug>` | Read. |
 | `req add --session s --kind … --origin … [--quote …] --text …` | Add a requirement. |
 | `req amend --session s R-n --text … --reason …` | Amend; reports what now needs reconfirming. One that the developer confirmed keeps its text until they agree. |
-| `sheet add --session s --kind … --title … [--mermaid-file f] [--body-file f] --req R-n[:why] [--illustrates R-n] [--supersedes S-n]` | Add a sheet. The same holds for S-n. |
-| `sheet revise --session s S-n [--mermaid-file f] [--body-file f]` | Redraw. One that the developer confirmed stays as it is until they agree. |
-| `decision add --session s --title … --chosen "L: summary" [--rejected "L: summary :: reason"]… --req R-n [--supersedes D-n]` | Add a decision. If the developer confirmed D-n, it stays in force until they agree. |
+| `sheet add --session s --kind … --title … [--mermaid-file f] [--body-file f] --req R-n[:why] [--illustrates R-n] [--supersedes S-n --reason "…"]` | Add a sheet. The same holds for S-n. |
+| `sheet revise --session s S-n --reason "…" [--mermaid-file f] [--body-file f]` | Redraw. One that the developer confirmed stays as it is until they agree. |
+| `decision add --session s --title … --chosen "L: summary" [--rejected "L: summary :: reason"]… --req R-n [--supersedes D-n --reason "…"]` | Add a decision. If the developer confirmed D-n, it stays in force until they agree. |
 | `link --session s S-n --req R-n[:why] [--illustrates]` | One more link. One to something confirmed waits until the developer agrees. |
 | `withdraw --session s <ref> --reason …` | Take an item out, keeping it. One that the developer confirmed stays until they agree. Also takes `Q-n`, `E-n`, `F-n`. If questions open again with it, `open_again` names them, each with the developer's `choice` if there is one: that still stands, and the agent writes a new decision for it. |
 | `coverage --session s [--strict]` | Gaps and what is waiting. |

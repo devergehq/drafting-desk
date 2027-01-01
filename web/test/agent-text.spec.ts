@@ -19,6 +19,7 @@ export const PLAIN_ON_PURPOSE: Record<string, string> = {
   'components/KeptWords.vue: w.text': 'the reader\'s own words, as they typed them',
   'components/CauseDiff.vue: p.text': 'the word diff stays a literal diff',
   'components/ItemChange.vue: p.text': 'the text before and after an edit, literal, with the words that differ marked',
+  'components/WhatChanged.vue: p.text': 'the same, for what changed since they last acted on the item',
   'components/EditsList.vue: result.text': 'the dashboard\'s own result line, with refs and the server\'s plain error',
   'components/CauseDiff.vue: cause.previous_text': 'the full text under the diff is the literal text that was confirmed',
   'components/CauseDiff.vue: cause.new_text': 'the full text under the diff is the literal text that changed',

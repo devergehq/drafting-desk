@@ -368,7 +368,7 @@ pub struct Sheet {
     pub changed: Vec<ReconfirmCause>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DecisionOption {
     pub label: String,
     pub summary: String,
@@ -538,6 +538,14 @@ pub struct NewLink {
     pub rationale: String,
 }
 
+/// The item that a new one takes the place of, and why. The developer reads the reason beside the
+/// change. It is no part of the new item's words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Replacing {
+    pub item: String,
+    pub reason: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct NewSheet {
     pub kind: SheetKind,
@@ -546,7 +554,7 @@ pub struct NewSheet {
     pub mermaid: String,
     pub author: Author,
     pub links: Vec<NewLink>,
-    pub supersedes: Option<String>,
+    pub supersedes: Option<Replacing>,
     pub alias: Option<String>,
     pub refs: Vec<NewRef>,
 }
@@ -566,7 +574,7 @@ pub struct NewDecision {
     pub chosen: NewOption,
     pub rejected: Vec<NewOption>,
     pub links: Vec<NewLink>,
-    pub supersedes: Option<String>,
+    pub supersedes: Option<Replacing>,
     pub meta: DecisionMeta,
     pub refs: Vec<NewRef>,
 }

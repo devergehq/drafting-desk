@@ -886,9 +886,16 @@ async fn get_package(
     State(state): State<Arc<AppState>>,
     Path(slug): Path<String>,
 ) -> Response<Body> {
-    let read = |s: &mut Store| Ok((s.package(&slug)?, s.writers(&slug)?));
+    // At once: a page counts an item as read by what it shows of both.
+    let read = |s: &mut Store| {
+        s.at_once(|s| Ok((s.package(&slug)?, s.writers(&slug)?, s.what_changed(&slug)?)))
+    };
     match with_store(&state, read) {
-        Ok((p, writers)) => json_response(StatusCode::OK, with_writers(p, writers)),
+        Ok((p, writers, changed)) => {
+            let mut v = with_writers(p, writers);
+            v["what_changed"] = serde_json::to_value(changed).unwrap_or(Value::Null);
+            json_response(StatusCode::OK, v)
+        }
         Err(e) => store_error(&state, e),
     }
 }
@@ -899,6 +906,9 @@ async fn whoami(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Respo
         // developer's own questions from the rest. Not a secret: it is on every confirm.
         // `app`: the page says to click it in the menu, and not to look at a terminal.
         json!({ "developer": is_developer(&state, &headers), "name": state.developer, "app": state.own.is_some() });
+    if let Some(at) = state.signs_in_at(&headers) {
+        v["signs_in_at"] = at.into();
+    }
     // On a Mac that may not decide, the page says this in place of its buttons.
     if let Some(why) = from::may_not_decide(&state) {
         v["no_sign_off"] = why.into();
@@ -906,9 +916,6 @@ async fn whoami(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Respo
     json_response(StatusCode::OK, v)
 }
 
-    if let Some(at) = state.signs_in_at(&headers) {
-        v["signs_in_at"] = at.into();
-    }
 /// The git commit this binary was built from, if the build could tell.
 const COMMIT: &str = env!("DRAFTING_DESK_COMMIT");
 
@@ -1436,7 +1443,7 @@ async fn static_file(State(state): State<Arc<AppState>>, req: Request<Body>) -> 
             .header(header::CONTENT_TYPE, mime)
             .header(
                 "content-security-policy",
-                "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+                format!("default-src 'self'; {connect}img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"),
             )
             .body(Body::from(bytes))
             .unwrap(),

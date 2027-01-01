@@ -2,12 +2,18 @@
 import { sectionLabel } from '~/utils/board'
 import { STATUS_LABEL } from '~/utils/desk'
 import type { ReviewItem } from '~/utils/review'
+import { reasons } from '~/utils/whatChanged'
 
 // One item in Review and confirm: what it is, where it lives, and its own Confirm. A disabled
 // Confirm always says why. The slot holds why the item is here.
 defineProps<{ item: ReviewItem, done: boolean, blocked: string, changed?: boolean, around?: (send: () => Promise<boolean>) => Promise<boolean> }>()
 const emit = defineEmits<{ confirm: [], go: [] }>()
 const s = useSession()
+/** Why a sheet or decision was redrawn or replaced. A requirement's own reasons are in the slot. */
+const why = (i: ReviewItem) => {
+  const what = i.kind === 'Requirement' ? undefined : s.pkg.value?.what_changed?.[i.ref]
+  return what ? reasons(what) : []
+}
 </script>
 
 <template>
@@ -33,6 +39,7 @@ const s = useSession()
     <OtherChoice v-if="!done" :of="item.other" />
     <ItemChange v-if="item.change && !done" class="wide" :item="item.ref" :shown="item.change" :around="around" />
     <ChangedNote v-else-if="!done" :items="readOf(s.slug.value, [item])" />
+    <p v-for="(r, i) in why(item)" :key="i" class="reason" data-test="review-reason">Changed because: <InlineText :text="r" /></p>
     <div v-if="$slots.default" class="why" data-test="review-why">
       <slot />
     </div>
@@ -52,5 +59,6 @@ const s = useSession()
 .small { padding: 3px 10px; font-size: 12px; margin-left: auto }
 .blocked { margin-left: auto; font-size: 12.5px; color: var(--open) }
 .blocked + .small { margin-left: 0 }
+.reason { margin: 0; font-size: 13px; overflow-wrap: anywhere }
 .why { padding: 8px 10px; background: var(--open-soft); border-radius: 8px; display: grid; gap: 6px; font-size: 13px }
 </style>

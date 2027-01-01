@@ -10,8 +10,8 @@ const shown = new Shown(shallowReactive(new Map()))
 export const useShown = () => shown
 
 /** An item of a session, by its ref, as the page shows it. */
-export const readOf = (slug: string, items: { ref: string, hash: string, label?: string }[]): Read[] =>
-  items.map(i => ({ id: `${slug}/${i.ref}`, label: i.label ?? i.ref, hash: i.hash }))
+export const readOf = (slug: string, items: { ref: string, hash: string, label?: string, panel?: boolean }[]): Read[] =>
+  items.map(i => ({ id: `${slug}/${i.ref}`, label: i.label ?? i.ref, hash: i.hash, ...(i.panel && { panel: true }) }))
 /** The question about a change, apart from its items: the agent can ask again, for another reason,
  *  while they stay as they are. */
 export const readAsked = (slug: string, c: Change): Read =>

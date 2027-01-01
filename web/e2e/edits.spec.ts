@@ -88,7 +88,7 @@ test('"No, keep R-1 as it is" keeps it, and the agent reads why', async ({ brows
 test('a sheet shows both drawings, and a link the requirement it names', async ({ browser }) => {
   const page = await developerPage(browser)
   const slug = await agreed(page, 'sheet')
-  agent('sheet', 'revise', '--session', slug, 'S-1', '--mermaid-file', file('new.mmd', 'flowchart LR\n  Tram --> Wash --> Gate'))
+  agent('sheet', 'revise', '--session', slug, '--reason', 'It was not right.', 'S-1', '--mermaid-file', file('new.mmd', 'flowchart LR\n  Tram --> Wash --> Gate'))
   agent('link', '--session', slug, 'S-1', '--req', 'R-2:the wash comes first')
   await page.goto(`/sessions/${slug}?view=workbook&section=decisions&item=S-1`)
   const change = page.locator('[data-detail="S-1"]').getByTestId('change')
@@ -168,7 +168,7 @@ test('a question that is gone when the answer arrives: the page says that nothin
   const slug = await agreed(page, 'answered')
   amend(slug, 'Every depot has a wide gate.', 'New trams')
   await page.goto(`/sessions/${slug}?view=workbook&section=decisions&item=S-1`)
-  agent('sheet', 'revise', '--session', slug, 'S-1', '--body-file', file('gone.md', 'The tram waits.'))
+  agent('sheet', 'revise', '--session', slug, '--reason', 'It was not right.', 'S-1', '--body-file', file('gone.md', 'The tram waits.'))
   const change = page.locator('[data-detail="S-1"]').getByTestId('change')
   await expect(change.getByTestId('change-yes')).toBeEnabled(SOON)
   await page.waitForTimeout(READ)
@@ -203,7 +203,7 @@ test('an answer that fails after the reader went on to another item: the page sa
   const slug = await agreed(page, 'slow')
   amend(slug, 'Every depot has a wide gate.', 'New trams')
   agent('req', 'amend', '--session', slug, 'R-2', '--text', 'Every depot has two washes.', '--reason', 'Queues')
-  agent('sheet', 'revise', '--session', slug, 'S-1', '--body-file', file('slow.md', 'The tram waits.'))
+  agent('sheet', 'revise', '--session', slug, '--reason', 'It was not right.', 'S-1', '--body-file', file('slow.md', 'The tram waits.'))
   agent('link', '--session', slug, 'D-1', '--req', 'R-2')
 
   await page.goto(`/projects/${project()}/areas/slow`)

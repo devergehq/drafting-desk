@@ -278,7 +278,7 @@ fn add(store: &mut Store, given: &Value, caller: &Caller) -> Done<Value> {
             chosen: option(&x["chosen"]),
             rejected: list(x, "rejected").iter().map(option).collect(),
             links: answers(x),
-            supersedes: text(x, "supersedes"),
+            supersedes: Replacing::given(text(x, "supersedes"), text(x, "reason"))?,
             meta: DecisionMeta {
                 kind: text(x, "kind"),
                 alias: text(x, "alias"),
@@ -297,7 +297,7 @@ fn add(store: &mut Store, given: &Value, caller: &Caller) -> Done<Value> {
             mermaid: or_empty(x, "mermaid"),
             author: Author::Agent,
             links: answers(x),
-            supersedes: text(x, "supersedes"),
+            supersedes: Replacing::given(text(x, "supersedes"), text(x, "reason"))?,
             alias: None,
             refs: vec![],
         };
@@ -507,7 +507,7 @@ fn message(m: &Message, desk: &Desk) -> Value {
         }
         .into(),
         _ if m.intent == NOT_WHY => format!(
-            "The user says that {about}'s write-up is not why they chose it. Their note is the body. The choice stands: do not reopen it. Write the reasons again with drafting_add, as a new decision with the same chosen option and `supersedes` {about}, without `resolves`. Then say what you changed. Only the user confirms the new one."
+            "The user says that {about}'s write-up is not why they chose it. Their note is the body. The choice stands: do not reopen it. Write the reasons again with drafting_add, as a new decision with the same chosen option, `supersedes` {about} and a `reason`, without `resolves`. Then say what you changed. Only the user confirms the new one."
         ),
         _ => "Answer with drafting_say on the same section, and make any change with drafting_add or drafting_change.".into(),
     };

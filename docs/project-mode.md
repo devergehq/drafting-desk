@@ -154,7 +154,7 @@ question list --project trams / ruling list --project trams
 
 rule add --session s --alias I-08 --statement "…" --layer guard --mechanism "…" \
     [--prevents "…"] [--context "…"] [--rejected "database :: why not"]… \
-    --req KEY|R-n[:why]… [--depends ALIAS]… [--supersedes D-n]
+    --req KEY|R-n[:why]… [--depends ALIAS]… [--supersedes D-n --reason "…"]
 decision add … [--kind pattern] [--alias D-14] [--repo trams|tram-web] [--depends ALIAS]…
 sheet add … [--alias W06] [--depends ALIAS]…
 ref add --session s <D-n|S-n> --to <ALIAS|area/D-n> [--role depends|enforces|contributes]

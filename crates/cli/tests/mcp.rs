@@ -446,6 +446,7 @@ fn every_call(home: &Home) -> Vec<(&'static str, Value)> {
     let picture = put(home, "work/a.png", &png(1));
     let mut other = decision("Instead");
     other["supersedes"] = json!("D-1");
+    other["reason"] = json!("It is better.");
     vec![
         ("drafting_find", json!({ "text": "snooze", "closed": true })),
         (
@@ -471,7 +472,7 @@ fn every_call(home: &Home) -> Vec<(&'static str, Value)> {
             json!({ "session": s, "changes": [
             { "item": "R-1", "text": "One, but other.", "reason": "It changed" },
             { "item": "R-2", "withdraw": true, "reason": "Not needed" },
-            { "item": "S-1", "mermaid": "flowchart LR\n a --> c", "req": ["R-3"] },
+            { "item": "S-1", "mermaid": "flowchart LR\n a --> c", "reason": "It goes to c", "req": ["R-3"] },
             { "item": "Q-1", "withdraw": true, "reason": "Asked in another way" },
             { "item": "E-1", "text": "Another note", "tag": "info" },
             { "item": "backend", "summary": "In short", "heading": "Behind it" } ],
@@ -958,6 +959,7 @@ fn a_replaced_decision_comes_back_only_as_a_new_one() {
     );
     let mut second = decision("Second");
     second["supersedes"] = json!("D-1");
+    second["reason"] = json!("It is better.");
     done(
         &home,
         "drafting_add",
@@ -974,6 +976,7 @@ fn a_replaced_decision_comes_back_only_as_a_new_one() {
     );
     let mut back = decision("First");
     back["supersedes"] = json!("D-2");
+    back["reason"] = json!("It is better.");
     let back = done(
         &home,
         "drafting_add",
@@ -994,6 +997,7 @@ fn a_repeat_never_brings_back_what_the_user_refused_or_withdrew() {
     // A replacement they refuse, and a withdrawal they agree to.
     let mut other = decision("Instead");
     other["supersedes"] = json!("D-1");
+    other["reason"] = json!("It is better.");
     let add =
         json!({ "session": s, "decisions": [other], "requirements": [requirement("Three.")] });
     let added = done(&home, "drafting_add", add.clone());
@@ -1013,7 +1017,7 @@ fn a_repeat_never_brings_back_what_the_user_refused_or_withdrew() {
     // Changes they refuse: a text, a drawing and a link in one, and a withdrawal.
     let changes = json!({ "session": s, "changes": [
         { "item": "R-1", "text": "Other.", "reason": "Because" },
-        { "item": "S-1", "mermaid": "flowchart LR\n x --> y", "req": ["R-2"] },
+        { "item": "S-1", "mermaid": "flowchart LR\n x --> y", "reason": "It goes to y", "req": ["R-2"] },
         { "item": "R-2", "withdraw": true, "reason": "Because" }] });
     let first = done(&home, "drafting_change", changes.clone());
     for c in first["changes"].as_array().unwrap() {
@@ -1141,7 +1145,11 @@ fn a_change_that_does_not_fit_the_item_is_refused() {
             "give its new `text` and a `reason`",
         ),
         (
-            json!({ "item": "S-1", "text": "x", "reason": "x" }),
+            json!({ "item": "S-1", "text": "x" }),
+            "redrawing S-1 needs a reason",
+        ),
+        (
+            json!({ "item": "S-1", "req": ["R-2"], "reason": "x" }),
             "keeps no `reason`",
         ),
         (json!({ "item": "nothing" }), "is not an item such as R-3"),

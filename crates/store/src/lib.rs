@@ -38,6 +38,7 @@ pub mod project;
 mod render;
 mod repeat;
 pub mod schema;
+mod since;
 pub mod util;
 mod withdrawal;
 
@@ -60,6 +61,7 @@ pub use heard::Heard;
 pub use inbox::Taken;
 pub use model::*;
 pub use once::Place;
+pub use since::{Reply, Said, Since, Step, WhatChanged};
 pub use withdrawal::{Withdrawal, WithdrawalAnswer};
 
 use util::{hash_fields, now, slugify, Ask as _};
@@ -722,11 +724,14 @@ impl Store {
         let sid = session_id(&tx, slug)?;
         let reqs = resolve_links(&tx, sid, &new.links)?;
         let supersedes = match &new.supersedes {
-            Some(r) => Some(live_target(&tx, sid, r, "sheets")?),
+            Some(r) => {
+                let reason = since::need_reason(&r.reason, &format!("replacing {}", r.item))?;
+                Some((live_target(&tx, sid, &r.item, "sheets")?, reason))
+            }
             None => None,
         };
-        let frees = match supersedes {
-            Some(old) => changes::may_replace(&tx, "sheet", old)?,
+        let frees = match &supersedes {
+            Some((old, _)) => changes::may_replace(&tx, "sheet", *old)?,
             None => Vec::new(),
         };
         if let Some(a) = &new.alias {
@@ -760,41 +765,50 @@ impl Store {
             tx.execute("UPDATE sheets SET alias = ?2 WHERE id = ?1", params![id, a])?;
         }
         project::insert_refs(&tx, "sheet", id, &targets, &at)?;
-        if let Some(old) = supersedes {
+        if let Some((old, reason)) = supersedes {
             changes::replace(&tx, "sheet", old, id)?;
+            since::keep_reason(&tx, "sheet", id, None, &reason)?;
         }
         touch(&tx, sid)?;
         tx.commit()?;
         Ok(ItemRef::Sheet(num).to_string())
     }
 
-    /// Redraw a sheet in place, and return its revision. One that is confirmed stays as it is
-    /// until the developer agrees ([`Store::edit_waits`]).
+    /// Redraw a sheet in place, and return its revision. `reason`: what changes and why, for the
+    /// developer to read beside the change. One that is confirmed stays as it is until they agree
+    /// ([`Store::edit_waits`]).
     pub fn revise_sheet(
         &mut self,
         slug: &str,
         reference: &str,
         body: Option<String>,
         mermaid: Option<String>,
+        reason: &str,
     ) -> Result<i64> {
         self.whole(|s| {
             let held = match ItemRef::parse(reference)? {
                 item @ ItemRef::Sheet(_) => s.holds(slug, item)?,
                 _ => false,
             };
-            s.revise_now(slug, reference, body, mermaid, held)
+            if body.is_some() || mermaid.is_some() {
+                since::need_reason(reason, &format!("redrawing {reference}"))?;
+            }
+            s.revise_now(slug, reference, body, mermaid, reason, held)
         })
     }
 
-    /// `held`: ask the developer instead.
+    /// `held`: ask the developer instead. `reason` is empty only for an edit that waited since
+    /// before reasons were kept.
     pub(crate) fn revise_now(
         &mut self,
         slug: &str,
         reference: &str,
         body: Option<String>,
         mermaid: Option<String>,
+        reason: &str,
         held: bool,
     ) -> Result<i64> {
+        let reason = reason.trim();
         if body.is_none() && mermaid.is_none() {
             return Err(StoreError::Invalid(
                 "revise needs a new body or new Mermaid source".into(),
@@ -815,6 +829,7 @@ impl Store {
             let edit = changes::Edit {
                 body,
                 mermaid,
+                reasons: vec![reason.into()],
                 ..Default::default()
             };
             changes::hold(&tx, "sheet", id, reference, edit)?;
@@ -824,6 +839,9 @@ impl Store {
         }
         let said = serde_json::json!({ "body": was, "mermaid": drawn });
         changes::keep_earlier(&tx, "sheet", id, rev, said)?;
+        if !reason.is_empty() {
+            since::keep_reason(&tx, "sheet", id, Some(rev + 1), reason)?;
+        }
         tx.execute(
             "UPDATE sheets SET body = coalesce(?2, body), mermaid = coalesce(?3, mermaid), revision = ?4, revised_at = ?5 WHERE id = ?1",
             params![id, body, mermaid, rev + 1, now()],
@@ -876,11 +894,14 @@ impl Store {
         let sid = session_id(&tx, slug)?;
         let reqs = resolve_links(&tx, sid, &new.links)?;
         let supersedes = match &new.supersedes {
-            Some(r) => Some(live_target(&tx, sid, r, "decisions")?),
+            Some(r) => {
+                let reason = since::need_reason(&r.reason, &format!("replacing {}", r.item))?;
+                Some((live_target(&tx, sid, &r.item, "decisions")?, reason))
+            }
             None => None,
         };
-        let frees = match supersedes {
-            Some(old) => changes::may_replace(&tx, "decision", old)?,
+        let frees = match &supersedes {
+            Some((old, _)) => changes::may_replace(&tx, "decision", *old)?,
             None => Vec::new(),
         };
         if let Some(a) = &new.meta.alias {
@@ -908,8 +929,9 @@ impl Store {
         insert_links(&tx, "decision", id, &reqs, &at)?;
         project::write_meta(&tx, id, &new.meta)?;
         project::insert_refs(&tx, "decision", id, &targets, &at)?;
-        if let Some(old) = supersedes {
+        if let Some((old, reason)) = supersedes {
             changes::replace(&tx, "decision", old, id)?;
+            since::keep_reason(&tx, "decision", id, None, &reason)?;
         }
         touch(&tx, sid)?;
         tx.commit()?;

@@ -53,7 +53,7 @@ async function lookAlike(question: Locator) {
 test('a new decision takes the place of a confirmed one only when the developer says so', async ({ browser }) => {
   const page = await developerPage(browser)
   const slug = await agreed(page, 'yes')
-  decide(slug, 'Steel', '--supersedes', 'D-1')
+  decide(slug, 'Steel', '--supersedes', 'D-1', '--reason', 'It is better.')
   await page.goto(decisions(slug))
   const d2 = detail(page, 'D-2')
   await expect(d2.getByTestId('change-text')).toHaveText(`Replaces D-1, which you confirmed on ${today}. D-1 stays in force until you confirm this.`)
@@ -80,7 +80,7 @@ test('a new decision takes the place of a confirmed one only when the developer 
 test('"No, keep D-1" keeps it, and the agent reads why', async ({ browser }) => {
   const page = await developerPage(browser)
   const slug = await agreed(page, 'no')
-  decide(slug, 'Steel', '--supersedes', 'D-1')
+  decide(slug, 'Steel', '--supersedes', 'D-1', '--reason', 'It is better.')
   await page.goto(decisions(slug))
   await detail(page, 'D-2').getByTestId('change-note').fill('Glass is already ordered.')
   // Words that were not sent are there again.
@@ -125,7 +125,7 @@ test('a requirement stays until the developer agrees to its withdrawal, in the a
 test('"Confirm all" leaves the changes out, and each is answered on its own row', async ({ browser }) => {
   const page = await developerPage(browser)
   const slug = await agreed(page, 'all')
-  decide(slug, 'Steel', '--supersedes', 'D-1')
+  decide(slug, 'Steel', '--supersedes', 'D-1', '--reason', 'It is better.')
   decide(slug, 'Lamp')
   await page.goto(`/sessions/${slug}`)
   await page.getByTestId('review-all').click()
@@ -216,7 +216,7 @@ for (const [which, ref] of [['the one in force', 'D-1'], ['the new one', 'D-2']]
   test(`${which} changed while the question was on the screen: the press does nothing and says so`, async ({ browser }) => {
     const page = await developerPage(browser)
     const slug = await agreed(page, `moved-${ref.toLowerCase()}`, '--req', 'R-2')
-    decide(slug, 'Steel', '--supersedes', 'D-1')
+    decide(slug, 'Steel', '--supersedes', 'D-1', '--reason', 'It is better.')
     await page.goto(`${decisions(slug)}&item=D-2`)
     const d2 = detail(page, 'D-2')
     await expect(d2.getByTestId('change-yes')).toBeVisible()
@@ -249,7 +249,7 @@ test('a yes waits for the requirements that the new one answers, and says which'
   const page = await developerPage(browser)
   const slug = await agreed(page, 'first')
   agent('req', 'add', '--session', slug, '--kind', 'functional', '--origin', 'agent', '--text', 'Each stop has a bench.')
-  decide(slug, 'Steel', '--supersedes', 'D-1', '--req', 'R-3')
+  decide(slug, 'Steel', '--supersedes', 'D-1', '--reason', 'It is better.', '--req', 'R-3')
   await page.goto(`${decisions(slug)}&item=D-2`)
   const d2 = detail(page, 'D-2')
   await expect(d2.getByTestId('change-first')).toHaveText('Confirm R-3 first: D-2 answers it.')

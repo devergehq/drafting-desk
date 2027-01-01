@@ -499,8 +499,10 @@ export function sectionFor(it: ReviewItem): string {
 }
 
 /** The note an area agent reads when an item is sent back: what to rewrite and why. */
+/** How a message that sends an item back begins. Also how such a message is known again. */
+export const SENT_BACK = 'Sent back from review: '
 export function sendBackBody(it: ReviewItem, note: string): string {
-  return `Sent back from review: ${it.label}${it.label !== it.ref ? ` (${it.ref})` : ''}. Rewrite it and record the change; it comes back to me to confirm.\n\n${note.trim()}`
+  return `${SENT_BACK}${it.label}${it.label !== it.ref ? ` (${it.ref})` : ''}. Rewrite it and record the change; it comes back to me to confirm.\n\n${note.trim()}`
 }
 
 /**

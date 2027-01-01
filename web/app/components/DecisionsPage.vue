@@ -29,6 +29,8 @@ const current = computed<Listed | null>(() => {
   const want = refs.value.find(r => r === reading.chosen.value) ?? refs.value[0]
   return all.value.find(l => l.item.ref === want) ?? null
 })
+/** What changed on it since they last acted on it. */
+const what = computed(() => current.value ? s.pkg.value?.what_changed?.[current.value.item.ref] : undefined)
 // Project mode: a rule or pattern's badge and fields, and the links that stay in this area.
 const special = computed(() => current.value?.kind === 'decision' && (current.value.item.kind === 'rule' || current.value.item.kind === 'pattern') ? current.value.item : null)
 const localLinks = computed(() => current.value?.item.links.filter(l => !isCrossArea(l)) ?? [])
@@ -145,6 +147,11 @@ const shortcutNote = useShortcuts({ j: move(1), k: move(-1), c: confirmByKey })
         <span class="tag" :class="current.item.status === 'confirmed' ? 'ok' : current.item.status === 'needs_reconfirm' || current.item.status === 'proposed' ? 'open' : ''">{{ STATUS_LABEL[current.item.status] }}</span>
       </header>
 
+      <!-- The requirements that changed are named below it, so a change of theirs is not told by this. -->
+      <WhatChanged
+        v-if="what && (what.was || what.refs.length || what.from !== current.item.ref)" :key="current.item.ref" own
+        :slug="s.slug.value" :item="{ ref: current.item.ref, hash: shownHash(current.item) }" :kind="current.kind" :says="current.item" :what="what"
+      />
       <div v-if="current.item.status === 'needs_reconfirm'" class="why" data-test="detail-why">
         <p class="eyebrow">Why it needs you again</p>
         <template v-for="(c, i) in current.item.changed" :key="i">
