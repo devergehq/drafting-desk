@@ -57,7 +57,7 @@ pub struct WaitingEdit {
     pub mermaid: Option<String>,
     pub links: Vec<WaitingLink>,
     pub refs: Vec<WaitingRef>,
-    /// Why, for each new text of a requirement.
+    /// Why, for each new text of a requirement, and each new text or drawing of a sheet.
     pub why: Vec<WaitingWhy>,
 }
 
@@ -95,6 +95,8 @@ pub(crate) struct Edit {
     pub intent: Option<String>,
     pub body: Option<String>,
     pub mermaid: Option<String>,
+    /// Why, for each new text or drawing of a sheet. None in an edit from before version 19.
+    pub reasons: Vec<String>,
     pub links: Vec<LinkTo>,
     pub refs: Vec<RefTo>,
 }
@@ -343,6 +345,7 @@ impl Edit {
         self.intent = add.intent.or(self.intent.take());
         self.body = add.body.or(self.body.take());
         self.mermaid = add.mermaid.or(self.mermaid.take());
+        self.reasons.extend(add.reasons);
         for l in add.links {
             let there = c
                 .prepare_cached("SELECT 1 FROM links WHERE requirement_id = ?1 AND target_kind = ?2 AND target_id = ?3")?
@@ -394,6 +397,9 @@ impl Edit {
             )?;
             self.body.take_if(|b| *b == body);
             self.mermaid.take_if(|m| *m == mermaid);
+            if self.body.is_none() && self.mermaid.is_none() {
+                self.reasons.clear();
+            }
         }
         Ok(())
     }
@@ -450,6 +456,11 @@ impl Edit {
                     cause: t.cause,
                     ruling: t.ruling,
                 })
+                .chain(self.reasons.into_iter().map(|reason| WaitingWhy {
+                    reason,
+                    cause: "developer".into(),
+                    ruling: None,
+                }))
                 .collect(),
         })
     }
@@ -625,7 +636,8 @@ impl Store {
             self.set_intent_now(slug, reference, intent, false)?;
         }
         if edit.body.is_some() || edit.mermaid.is_some() {
-            self.revise_now(slug, reference, edit.body, edit.mermaid, false)?;
+            let why = edit.reasons.join("\n");
+            self.revise_now(slug, reference, edit.body, edit.mermaid, &why, false)?;
         }
         for l in edit.links {
             let c = &self.conn;

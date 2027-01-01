@@ -70,7 +70,7 @@ export function seedScale(desk, file, db) {
       '--chosen', 'B: The careful way', '--rejected', 'A: The simple way :: loses work on a bad day', '--req', n === 13 ? 'R-9:one row per note version, keyed by note id and edit time' : `R-${((n - 1) % 8) + 1}`]
     // D-15 also answers R-9, with no reason recorded on the link.
     if (n === 15) args.push('--req', 'R-9')
-    if (n === 11) args.push('--supersedes', 'D-2')
+    if (n === 11) args.push('--supersedes', 'D-2', '--reason', 'It is better.')
     on(...args)
   }
   // As in a store from before 0.20.0, where a decision could settle a question without an answer:
@@ -94,9 +94,9 @@ export function afterConfirm(desk, file, slug) {
   // D-15 now also answers R-1.
   on('link', 'D-15', '--req', 'R-1')
   // S-2 redrawn.
-  on('sheet', 'revise', 'S-2', '--mermaid-file', file('scale-s2b.mmd', 'sequenceDiagram\n  participant D as Device\n  participant A as Sync API\n  D->>A: note v2 (base v1)\n  A-->>D: conflict: v1 changed\n  D->>A: note v2 as a copy, named for its author\n'))
+  on('sheet', 'revise', 'S-2', '--reason', 'A copy keeps both notes.', '--mermaid-file', file('scale-s2b.mmd', 'sequenceDiagram\n  participant D as Device\n  participant A as Sync API\n  D->>A: note v2 (base v1)\n  A-->>D: conflict: v1 changed\n  D->>A: note v2 as a copy, named for its author\n'))
   // The agent writes up three more choices; D-22 replaces D-19.
-  for (const [n, extra] of [[22, ['--supersedes', 'D-19']], [23, []], [24, []]]) {
+  for (const [n, extra] of [[22, ['--supersedes', 'D-19', '--reason', 'It is better.']], [23, []], [24, []]]) {
     on('decision', 'add', '--title', `Follow-up ${n}`, '--chosen', 'B: The careful way', '--rejected', 'A: The simple way :: loses work on a bad day', '--req', 'R-8', ...extra)
   }
 }

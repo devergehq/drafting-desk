@@ -90,8 +90,8 @@ test.describe.serial('Drafting Desk, end to end', () => {
     const sheet = page.locator('[data-detail="S-1"] article[data-ref="S-1"]')
     await expect(sheet.locator('[data-test="mermaid"] svg')).toBeVisible()
     await expect(sheet.locator('[data-test="mermaid"] svg')).toContainText('reviewer snoozes')
-    await expect(sheet.locator('.md strong')).toHaveText('snooze')
-    await expect(sheet.locator('.md img')).toHaveCount(0)
+    await expect(sheet.locator('[data-md="sheet"] strong')).toHaveText('snooze')
+    await expect(sheet.locator('[data-md="sheet"] img')).toHaveCount(0)
     expect(await page.title()).not.toBe('pwned')
 
     await page.locator('[data-decision-row="D-1"]').click()
@@ -425,7 +425,7 @@ test.describe.serial('Drafting Desk, end to end', () => {
       await expect(about.getByTestId('about-session')).toHaveText('Kitchen orders as a list of cards')
       await expect(about).toContainText(D4272)
       await expect(about).toContainText('DEV-4272')
-      await expect(about).toContainText('v18')
+      await expect(about).toContainText('v19')
       await expect(about).toContainText(`127.0.0.1:${desk.port}`)
       await expect(about.getByTestId('about-store')).toHaveText(realpathSync(seededDb()))
       await page.keyboard.press('Escape')
@@ -625,7 +625,7 @@ test.describe.serial('Drafting Desk, end to end', () => {
     await page.locator('[data-decision-row="S-2"]').click()
     await expect(page.locator('[data-tab="needs"]')).toContainText('Needs you 6')
     // A sheet drawn for no page lives here too, drawn, with no second Confirm of its own.
-    await expect(page.locator('[data-detail="S-2"] [data-test="mermaid"] svg')).toBeVisible()
+    await expect(page.locator('[data-detail="S-2"] article [data-test="mermaid"] svg')).toBeVisible()
     await expect(page.locator('[data-detail="S-2"] [data-confirm]')).toHaveCount(0)
     // Superseded, with what replaced it.
     await page.locator('[data-tab="superseded"]').click()
@@ -1112,7 +1112,7 @@ test.describe.serial('Drafting Desk, end to end', () => {
     const inbox = agent('inbox', '--session', TRAIL) as { messages: { intent: string, ref: string, next: string }[] }
     expect(inbox.messages[0]).toMatchObject({ intent: 'not_why', ref: 'D-2' })
     expect(inbox.messages[0]!.next).toContain('--supersedes D-2')
-    agent('decision', 'add', '--session', TRAIL, '--title', 'Back off on retries', '--supersedes', 'D-2', '--chosen', 'B: The careful way', '--rejected', 'A: The simple way :: it drains the battery on a dead link', '--req', 'R-1')
+    agent('decision', 'add', '--session', TRAIL, '--title', 'Back off on retries', '--supersedes', 'D-2', '--reason', 'It is better.', '--chosen', 'B: The careful way', '--rejected', 'A: The simple way :: it drains the battery on a dead link', '--req', 'R-1')
     await expect(trail).toHaveAttribute('data-stage', 'waiting', { timeout: 8000 })
     await expect(trail.getByTestId('trail-writeup')).toContainText('D-3')
     await expect(trail.getByTestId('trail-writeup')).toContainText('drains the battery')

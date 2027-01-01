@@ -51,7 +51,10 @@ fn decision(title: &str, supersedes: &str) -> NewDecision {
         },
         rejected: vec![],
         links: vec![to("R-1")],
-        supersedes: Some(supersedes.into()),
+        supersedes: Some(Replacing {
+            item: supersedes.into(),
+            reason: "Better.".into(),
+        }),
         meta: DecisionMeta::default(),
         refs: vec![],
     }
@@ -65,7 +68,10 @@ fn sheet(supersedes: &str) -> NewSheet {
         mermaid: String::new(),
         author: Author::Agent,
         links: vec![to("R-1")],
-        supersedes: Some(supersedes.into()),
+        supersedes: Some(Replacing {
+            item: supersedes.into(),
+            reason: "Better.".into(),
+        }),
         alias: None,
         refs: vec![],
     }
@@ -163,21 +169,21 @@ fn nothing_an_agent_does_takes_a_confirmed_item_out_of_force() {
         ("import a decision", "D-1", |s| {
             let r = import(
                 s,
-                r#"{"decisions":[{"title":"N","context":"","chosen":{"label":"x"},"rejected":[],"req":["R-1"],"supersedes":"D-1"}]}"#,
+                r#"{"decisions":[{"title":"N","context":"","chosen":{"label":"x"},"rejected":[],"req":["R-1"],"supersedes":"D-1","reason":"Better."}]}"#,
             );
             assert_eq!(r.unwrap().waits, ["D-2 waits to replace D-1"]);
         }),
         ("import a rule", "D-1", |s| {
             let r = import(
                 s,
-                r#"{"rules":[{"statement":"N","layer":"guard","mechanism":"m","req":["R-1"],"supersedes":"D-1"}]}"#,
+                r#"{"rules":[{"statement":"N","layer":"guard","mechanism":"m","req":["R-1"],"supersedes":"D-1","reason":"Better."}]}"#,
             );
             assert_eq!(r.unwrap().waits, ["D-2 waits to replace D-1"]);
         }),
         ("import a sheet", "S-1", |s| {
             let r = import(
                 s,
-                r#"{"sheets":[{"kind":"workflow","title":"N","body":"b","req":["R-1"],"supersedes":"S-1"}]}"#,
+                r#"{"sheets":[{"kind":"workflow","title":"N","body":"b","req":["R-1"],"supersedes":"S-1","reason":"Better."}]}"#,
             );
             assert_eq!(r.unwrap().waits, ["S-2 waits to replace S-1"]);
         }),
@@ -312,7 +318,7 @@ fn a_press_on_something_that_changed_since_does_nothing() {
             let mut a = answer(&s, "S-1", agreed, "");
             match changed {
                 "S-2" => {
-                    s.revise_sheet(S, changed, Some("other".into()), None)
+                    s.revise_sheet(S, changed, Some("other".into()), None, "Redrawn.")
                         .unwrap();
                 }
                 // The one in force cannot be edited meanwhile, but what they saw can be older.
@@ -517,7 +523,7 @@ fn what_an_edit_overwrites_is_kept() {
     })
     .unwrap();
     import(&mut s, r#"{"requirements":[{"kind":"functional","origin":"agent","text":"One."}],"sheets":[{"kind":"workflow","title":"S","body":"first","req":["R-1"]}]}"#).unwrap();
-    s.revise_sheet(S, "S-1", Some("second".into()), None)
+    s.revise_sheet(S, "S-1", Some("second".into()), None, "Redrawn.")
         .unwrap();
     s.set_intent(S, "R-1", "read so").unwrap();
     s.set_intent(S, "R-1", "read otherwise").unwrap();
@@ -534,6 +540,7 @@ fn what_an_edit_overwrites_is_kept() {
         kept,
         [
             r#"sheet r1 {"body":"first","mermaid":""}"#,
+            r#"requirement r1 {"intent":""}"#,
             r#"requirement r1 {"intent":"read so"}"#
         ]
     );
@@ -591,7 +598,7 @@ fn edits() -> [Act; 8] {
             s.set_intent(S, "R-1", "read so").unwrap()
         }),
         ("sheet revise", "S-1", |s| {
-            let rev = s.revise_sheet(S, "S-1", Some("other".into()), None);
+            let rev = s.revise_sheet(S, "S-1", Some("other".into()), None, "Redrawn.");
             assert_eq!(rev.unwrap(), 1);
         }),
         ("link a sheet", "S-1", |s| {
@@ -680,7 +687,7 @@ fn a_yes_makes_the_edit_and_confirms_it_in_one_step() {
             }
             "sheet revise" => {
                 plain
-                    .revise_sheet(S, "S-1", Some("other".into()), None)
+                    .revise_sheet(S, "S-1", Some("other".into()), None, "Redrawn.")
                     .unwrap();
             }
             _ => act(&mut plain),
@@ -711,7 +718,11 @@ fn an_edit_of_what_is_not_confirmed_is_made_at_once() {
         s.amend_requirement(S, "R-1", "A roof.", "short").unwrap(),
         2
     );
-    assert_eq!(s.revise_sheet(S, "S-1", Some("b".into()), None).unwrap(), 2);
+    assert_eq!(
+        s.revise_sheet(S, "S-1", Some("b".into()), None, "Redrawn.")
+            .unwrap(),
+        2
+    );
     s.add_link(S, "D-1", to("R-2")).unwrap();
     assert!(s.package(S).unwrap().waiting_changes().is_empty());
 
@@ -720,7 +731,11 @@ fn an_edit_of_what_is_not_confirmed_is_made_at_once() {
     s.amend_requirement(S, "R-1", "A roof.", "short").unwrap();
     s.answer_change(S, &answer(&s, "R-1", true, ""), "nora")
         .unwrap();
-    assert_eq!(s.revise_sheet(S, "S-1", Some("b".into()), None).unwrap(), 2);
+    assert_eq!(
+        s.revise_sheet(S, "S-1", Some("b".into()), None, "Redrawn.")
+            .unwrap(),
+        2
+    );
     assert!(!s.edit_waits(S, "S-1").unwrap());
 }
 
@@ -781,15 +796,15 @@ fn an_edit_back_to_what_is_in_force_asks_nothing_any_more() {
     s.amend_requirement(S, "R-1", "A roof.", "short").unwrap();
     s.amend_requirement(S, "R-1", "Every stop has a shelter.", "as it was")
         .unwrap();
-    s.revise_sheet(S, "S-1", Some("other".into()), None)
+    s.revise_sheet(S, "S-1", Some("other".into()), None, "Redrawn.")
         .unwrap();
-    s.revise_sheet(S, "S-1", Some("first".into()), None)
+    s.revise_sheet(S, "S-1", Some("first".into()), None, "Redrawn.")
         .unwrap();
     assert!(s.package(S).unwrap().waiting_changes().is_empty());
     assert_eq!(items(&s), before);
     // One that changes nothing in the first place is refused, and so is the same edit twice.
     assert!(s
-        .revise_sheet(S, "S-1", Some("first".into()), None)
+        .revise_sheet(S, "S-1", Some("first".into()), None, "Redrawn.")
         .is_err());
     s.amend_requirement(S, "R-1", "A roof.", "short").unwrap();
     assert!(s.amend_requirement(S, "R-1", "A roof.", "again").is_err());
@@ -817,15 +832,15 @@ fn one_question_at_a_time_also_with_edits() {
     }
     let mut s = confirmed();
     s.add_sheet(S, sheet("S-1")).unwrap();
-    let e = s.revise_sheet(S, "S-1", Some("other".into()), None);
+    let e = s.revise_sheet(S, "S-1", Some("other".into()), None, "Redrawn.");
     assert!(e.unwrap_err().to_string().contains("S-2 already waits"));
     // The proposal itself is edited as before.
-    s.revise_sheet(S, "S-2", Some("other".into()), None)
+    s.revise_sheet(S, "S-2", Some("other".into()), None, "Redrawn.")
         .unwrap();
 
     // An edit waits: nothing else is asked about the item.
     let mut s = confirmed();
-    s.revise_sheet(S, "S-1", Some("other".into()), None)
+    s.revise_sheet(S, "S-1", Some("other".into()), None, "Redrawn.")
         .unwrap();
     for e in [
         s.withdraw(S, "S-1", "old").map(|_| ()),
@@ -850,7 +865,10 @@ fn an_edit_that_could_not_be_made_is_not_asked() {
         ("no such requirement", s.add_link(S, "D-1", to("R-9"))),
         ("no such role", s.add_ref(S, "D-1", "S-1", "likes")),
         ("itself", s.add_ref(S, "D-1", "D-1", "depends")),
-        ("nothing", s.revise_sheet(S, "S-1", None, None).map(|_| ())),
+        (
+            "nothing",
+            s.revise_sheet(S, "S-1", None, None, "Redrawn.").map(|_| ()),
+        ),
     ];
     for (name, r) in tries {
         assert!(r.is_err(), "{name}");
@@ -896,7 +914,7 @@ fn a_yes_to_a_link_needs_a_requirement_that_is_confirmed_and_still_there() {
 fn the_export_says_that_a_change_waits_and_shows_the_text_in_force() {
     let mut s = confirmed();
     s.amend_requirement(S, "R-1", "A roof.", "short").unwrap();
-    s.revise_sheet(S, "S-1", Some("other".into()), None)
+    s.revise_sheet(S, "S-1", Some("other".into()), None, "Redrawn.")
         .unwrap();
     let repo = tempfile::tempdir().unwrap();
     let dir = export::export(&s.package(S).unwrap(), repo.path())

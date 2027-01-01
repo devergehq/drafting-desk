@@ -293,6 +293,10 @@
         "type": "string",
         "description": "The decision it replaces. One that the user has confirmed stays in force until they confirm this one"
        },
+       "reason": {
+        "type": "string",
+        "description": "Needed with supersedes: what changes and why, in one to three sentences. The user reads it beside the change. Keep it out of the item's own text"
+       },
        "kind": {
         "type": "string",
         "enum": [
@@ -352,6 +356,10 @@
        "supersedes": {
         "type": "string",
         "description": "The sheet it replaces, in the same way"
+       },
+       "reason": {
+        "type": "string",
+        "description": "Needed with supersedes: what changes and why, in one to three sentences. The user reads it beside the change. Keep it out of the item's own text"
        }
       },
       "required": [
@@ -507,7 +515,7 @@
        },
        "reason": {
         "type": "string",
-        "description": "Needed to amend a requirement or withdraw"
+        "description": "Needed to amend a requirement, to change a sheet's text or drawing, or to withdraw: what changes and why, in one to three sentences. The user reads it beside the change"
        },
        "withdraw": {
         "type": "boolean",

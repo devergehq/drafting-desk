@@ -51,7 +51,7 @@ const KINDS = {
   'a sheet': {
     ref: 'S-1', view: 'area',
     add: (s: string) => agent('sheet', 'add', '--session', s, '--kind', 'workflow', '--title', 'Flow', '--body-file', file(`${s}.md`, 'Old words.'), '--req', 'R-1'),
-    change: (s: string) => agent('sheet', 'revise', '--session', s, 'S-1', '--body-file', file(`${s}.md`, NEW)), now: NEW,
+    change: (s: string) => agent('sheet', 'revise', '--session', s, '--reason', 'It was not right.', 'S-1', '--body-file', file(`${s}.md`, NEW)), now: NEW,
   },
   'a link of a decision': {
     ref: 'D-1', view: 'list',
@@ -140,7 +140,7 @@ test('a change the page has not heard of is refused by the desk, and the reader 
   await page.context().close()
 })
 
-test('an item that changed while the reader was at another one says so, and C right after J confirms nothing', async ({ browser }) => {
+test('an item that changed while the reader was at another one says so, and C counts once all of the change was on the screen', async ({ browser }) => {
   const page = await developerPage(browser)
   const slug = area('away')
   await page.goto(url('away'))
@@ -155,12 +155,10 @@ test('an item that changed while the reader was at another one says so, and C ri
   await expect(page.locator('[data-item="R-1"]')).toHaveCount(0)
   for (let i = 0; i < 4 && !await detail(page, 'R-1').count(); i++) await page.keyboard.press('j')
   await expect(detail(page, 'R-1')).toContainText(NEW)
-  const since = 'CH:away-1 was changed since you last looked at it. Read it again, then confirm.'
-  await expect(page.getByTestId('changed-note')).toHaveText(since)
-  await page.waitForTimeout(READ)
-  await page.keyboard.press('c')
-  await expect(page.getByRole('status')).toContainText(since)
-  expect(status(slug, 'R-1')).toBe('proposed')
+  const what = detail(page, 'R-1').getByTestId('what-changed')
+  await expect(what.getByTestId('what-why')).toHaveText('Rewritten.')
+  await expect(what.locator('del').first()).toContainText('Sentence')
+  await expect(page.getByTestId('changed-note')).toHaveCount(0)
   await page.waitForTimeout(READ)
   await page.keyboard.press('c')
   await expect.poll(() => status(slug, 'R-1')).toBe('confirmed')
@@ -201,7 +199,7 @@ for (const how of ['withdrawn', 'replaced'] as const) {
       await expect(detail(page, 'D-1')).toBeVisible()
       await page.waitForTimeout(READ)
       if (!heard) await page.route(`**/api/sessions/${slug}`, () => new Promise(() => {}))
-      if (how === 'replaced') add('--supersedes', 'D-1')
+      if (how === 'replaced') add('--supersedes', 'D-1', '--reason', 'It is better.')
       else agent('withdraw', '--session', slug, '--reason', 'Not needed.', 'D-1')
       if (heard) {
         await expect(page.locator('main, body').first()).toContainText(how === 'replaced' ? /superseded/i : /withdrawn/i, SOON)

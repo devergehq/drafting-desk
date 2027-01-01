@@ -81,6 +81,12 @@ exported, and none of it confirms anything.
 page. A version 1 store is migrated on open: new tables are created and that one column is
 added; nothing is rewritten.
 
+**What a sheet is, on the page:** one write-up by an agent: text, tables or a diagram. It lives on one
+page of the workbook (Delivery, Data and so on). "Sheets" in an area's review lists those of all its
+pages, and names the page of each. `SheetBody.vue` draws the text in both places. On a page of the
+workbook a click on the title opens and closes a sheet; with more than three in force they begin
+closed, and a withdrawn or replaced one always does, at the end. A closed sheet has no Confirm.
+
 **Worked out, like status:** an open point is *open*, *answered* (the developer chose; the
 agent has not recorded the decision yet), *resolved* (a decision settles it) or *withdrawn*.
 A live criterion is *covered* (a live sheet or decision satisfies it), *open* (an unresolved
@@ -241,6 +247,30 @@ if it is already confirmed, carries a word-level diff with the full text behind 
 text". The sheets and decisions it sent back sit under "N items rely on R-9", each with its
 own link reason ("This sheet relies on R-9 for: …", or "Linked to R-9 (no reason recorded)")
 and its own Confirm, gated on R-9 while R-9 still waits.
+
+### What changed, and why (schema v19)
+
+An item that waits for the developer shows at its top what changed on it since they last acted on
+it. They acted when they confirmed it or wrote about it, whichever came later; sending it back is
+writing about it. An item they never acted on is compared with the one it replaced, or with its
+first words. `crates/store/src/since.rs` is the only place that works this out. The dashboard gets
+it as `what_changed`, by ref, beside the package: it is in no hash, and an export does not have it.
+
+- **A reason is needed** to redraw a sheet (`sheet revise --reason`) and to replace a sheet, decision
+  or rule (`--supersedes` with `--reason`, in an `import` file `reason`), in the command line and in
+  the agent tools alike. Without one the change is refused and nothing is recorded. It is kept in
+  `reasons`, which can only be added to. A requirement's reasons stay in `amendments`.
+- **What changed before version 19** has no reason. The panel then says "No reason was recorded",
+  and still shows both versions and what the agent wrote about the item since.
+- **The first press on Confirm counts** once the whole panel, drawings included, was on the screen
+  for half a second, if the item changed while the reader was elsewhere. A change in front of them
+  still refuses the first press. `whole` is false when the panel does not name everything that can
+  have changed (another area's requirement, a note about another choice): then the
+  first press is refused as before.
+- **Texts of which less than half stayed** are shown beside each other, others as one text with the
+  changes marked.
+- **Version 19 is additive**: one new table, no row is rewritten, and a copy of the store is kept
+  beside it first. To go back, put that copy in place with the older program.
 
 ### Words the agent chooses (schema v5)
 
@@ -435,9 +465,9 @@ when the agent that started it has ended. Two more only with the Millryte app: 6
 | `session list` / `session show <slug>` | Read. |
 | `req add --session s --kind … --origin … [--quote …] --text …` | Add a requirement. |
 | `req amend --session s R-n --text … --reason …` | Amend; reports what now needs reconfirming. One that the developer confirmed keeps its text until they agree. |
-| `sheet add --session s --kind … --title … [--mermaid-file f] [--body-file f] --req R-n[:why] [--illustrates R-n] [--supersedes S-n]` | Add a sheet. The same holds for S-n. |
-| `sheet revise --session s S-n [--mermaid-file f] [--body-file f]` | Redraw. One that the developer confirmed stays as it is until they agree. |
-| `decision add --session s --title … --chosen "L: summary" [--rejected "L: summary :: reason"]… --req R-n [--supersedes D-n]` | Add a decision. If the developer confirmed D-n, it stays in force until they agree. |
+| `sheet add --session s --kind … --title … [--mermaid-file f] [--body-file f] --req R-n[:why] [--illustrates R-n] [--supersedes S-n --reason "…"]` | Add a sheet. The same holds for S-n. |
+| `sheet revise --session s S-n --reason "…" [--mermaid-file f] [--body-file f]` | Redraw. One that the developer confirmed stays as it is until they agree. |
+| `decision add --session s --title … --chosen "L: summary" [--rejected "L: summary :: reason"]… --req R-n [--supersedes D-n --reason "…"]` | Add a decision. If the developer confirmed D-n, it stays in force until they agree. |
 | `link --session s S-n --req R-n[:why] [--illustrates]` | One more link. One to something confirmed waits until the developer agrees. |
 | `withdraw --session s <ref> --reason …` | Take an item out, keeping it. One that the developer confirmed stays until they agree. Also takes `Q-n`, `E-n`, `F-n`. If questions open again with it, `open_again` names them, each with the developer's `choice` if there is one: that still stands, and the agent writes a new decision for it. |
 | `coverage --session s [--strict]` | Gaps and what is waiting. |
@@ -510,7 +540,7 @@ Only as commands: rules, rulings, requirements from a spec, answers to a project
 | `GET /api/sessions/{slug}` | none | The whole package with statuses, and for each item `last_confirmed_at` and `changed` (why it needs reconfirming). |
 | `GET /health` | none | Whether the store can be read (`503` if not), this version, the store's path, version and row counts, and when a page was last used. The names in `counts` keep their meaning for good: the app compares them between two versions. Where Macs are joined, also `old_rows_mac`. |
 | `POST /use` `{unsent: bool}` | none | A page says that a person typed or clicked, and whether text is left unsent. At most once a minute, and at once when the text is sent or cleared. Changes no record. |
-| `GET /api/whoami` | cookie | `{developer: bool, name, app: bool}`. `app`: the Millryte app runs this server. `no_sign_off`: on a page of a Mac that may not decide, why. |
+| `GET /api/whoami` | cookie | `{developer: bool, name, app: bool}`. `app`: the Millryte app runs this server. `no_sign_off`: on a page of a Mac that may not decide, why. `signs_in_at`: the name given in the app, for a page at the server's own address. A browser keeps the cookie for one address, and the app signs in at that name, so a page without the sign-in goes there when `/health` answers at it. |
 | `GET /api/about[?session=slug]` | none | Version, git commit, store path, schema version, server address and start time; with `session`, its title, slug and source. |
 | `POST /api/auth` `{token}` | one-time token | Spends the token; sets a separate random developer cookie. |
 | `POST /api/sessions/{slug}/confirm` `{items: [{ref, hash}]}` | cookie | Confirms exactly the items and content hashes the dashboard showed, all or nothing, requirements first. `409` if any item changed since it was shown. |

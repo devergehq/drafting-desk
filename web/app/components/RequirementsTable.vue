@@ -37,7 +37,7 @@ const review = ref<{ show: (at?: string) => void } | null>(null)
             <td class="txt">
               <span v-if="r.key" class="keyline"><span class="mono key" data-test="req-key">{{ r.key }}</span><SpecChip v-if="r.spec_status" :status="r.spec_status" /></span>
               <InlineText data-field="requirement" :text="r.text" />
-              <span class="meta">{{ r.spec_kind ?? r.kind }} · from {{ requirementOrigin(r) }}<template v-if="r.original_text"> · ticket said <s>{{ r.original_text }}</s></template></span>
+              <span class="meta">{{ r.spec_kind ?? r.kind }} · from {{ requirementOrigin(r) }}<template v-if="r.original_text"> · {{ r.origin === 'ticket' && !r.key ? 'ticket' : r.key ? 'spec' : 'first' }} said <s>{{ r.original_text }}</s></template></span>
               <details v-if="r.spec_text && r.spec_text !== r.text" class="spec">
                 <summary class="meta">The spec says</summary>
                 <InlineText :text="r.spec_text" />

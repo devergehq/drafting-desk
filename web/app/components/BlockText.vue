@@ -1,20 +1,21 @@
 <script setup lang="ts">
-import { renderChat } from '~/utils/markdown'
+import { renderBlock } from '~/utils/markdown'
 
 // Agent prose that may run to several lines: a point's context, an option's summary or what
-// it costs, a decision's context and its options. The chat's renderer and its sanitiser:
-// bold, italic, code, lists, paragraphs and links (new tab; http, https and mailto only).
+// it costs, a decision's context and its options. The chat's rules and its sanitiser: bold,
+// italic, code, lists, paragraphs and links (new tab; http, https and mailto only), and tables.
 // The stored text is untouched; this is display only.
 defineProps<{ text: string }>()
 </script>
 
 <template>
-  <!-- eslint-disable-next-line vue/no-v-html -- sanitised in renderChat -->
-  <div class="block-md" data-md="block" v-html="renderChat(text)" />
+  <!-- eslint-disable-next-line vue/no-v-html -- sanitised in renderBlock -->
+  <div class="block-md" data-md="block" v-html="renderBlock(text)" />
 </template>
 
 <style scoped>
-.block-md { overflow-wrap: anywhere; min-width: 0 }
+.block-md { overflow-wrap: anywhere; min-width: 0; overflow-x: auto }
+.block-md :deep(table) { margin: 6px 0 0; overflow-wrap: break-word }
 .block-md :deep(p) { margin: 0 }
 .block-md :deep(p + p), .block-md :deep(ul), .block-md :deep(ol), .block-md :deep(pre), .block-md :deep(blockquote) { margin: 6px 0 0 }
 .block-md :deep(ul), .block-md :deep(ol) { padding-left: 18px }

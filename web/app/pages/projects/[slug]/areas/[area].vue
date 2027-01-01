@@ -12,6 +12,8 @@ import type { Had } from '~/utils/once'
 import { contentOf, sameAsShown } from '~/utils/shown'
 import type { Read } from '~/utils/shown'
 import type { LinearMirror, Package } from '~/utils/types'
+import { pageOf } from '~/utils/sheets'
+import { sinceShort } from '~/utils/whatChanged'
 
 // One area, reviewed in passes: each item read against its spec text, its ruling and its
 // questions on one screen, then confirmed, sent back to the area's agent, or asked about.
@@ -97,6 +99,10 @@ const pass = computed<Pass>(() => {
 })
 const list = computed(() => byPass.value.get(pass.value) ?? [])
 const current = computed<ReviewItem | null>(() => shown.value ?? list.value[0] ?? null)
+/** What changed on an item since they last acted on it. */
+const whatOn = (ref: string) => pkg.value?.what_changed?.[ref]
+/** An item as it is signed here: with the panel above it, if that shows all that changed. */
+const asShown = (i: ReviewItem) => ({ ref: i.ref, hash: i.hash, label: i.label, panel: i.ref === current.value?.ref && !!whatOn(i.ref)?.whole })
 const loaded = computed(() => !!v.value && !!pkg.value && pkg.value.session.slug === area.value?.slug)
 reading.follow(() => current.value && { ref: current.value.ref, text: current.value.hash },
   // Closed, it shows no item: the address keeps the one they were on, for when it is open again.
@@ -132,7 +138,7 @@ async function refresh() {
 async function confirmItems(list: ReviewItem[]): Promise<boolean> {
   if (!area.value || !list.length) return false
   const from = area.value.slug
-  const items = list.map(i => ({ ref: i.ref, hash: i.hash, label: i.label }))
+  const items = list.map(asShown)
   return record(list, readOf(from, items), list.length === 1 ? `${list[0]!.label} was not confirmed` : 'Not confirmed', async () => {
     const r = await desk.confirm(from, items)
     confirmedHere.value += r.confirmed.length
@@ -530,7 +536,8 @@ const nextArea = computed(() => strip.value.find(a => a.area !== areaKey.value &
             >
               <span class="mono il">{{ it.label }}<template v-if="it.label !== it.ref"> · {{ it.ref }}</template></span>
               <span class="it">{{ plainText(it.title) }}</span>
-              <span class="faint im"><template v-if="it.change?.by">would replace {{ it.change.old.ref }}<template v-if="it.blocks"> · </template></template><template v-else-if="it.change">{{ it.change.edit ? 'confirmed, and the agent wants to change it' : 'the agent asks to withdraw it' }}<template v-if="it.blocks"> · </template></template><template v-else-if="it.status === 'needs_reconfirm'">changed since you confirmed · </template><template v-if="it.blocks">{{ it.blocks }} lean on it</template></span>
+              <span v-if="it.kind === 'sheet'" class="faint im">{{ pageOf(it.item).label }} page</span>
+              <span class="faint im"><template v-if="it.change?.by">would replace {{ it.change.old.ref }}<template v-if="it.blocks"> · </template></template><template v-else-if="it.change">{{ it.change.edit ? 'confirmed, and the agent wants to change it' : 'the agent asks to withdraw it' }}<template v-if="it.blocks"> · </template></template><template v-else-if="whatOn(it.ref)">{{ sinceShort(it.ref, whatOn(it.ref)!) }}<template v-if="it.blocks"> · </template></template><template v-else-if="it.status === 'needs_reconfirm'">changed since you confirmed · </template><template v-if="it.blocks">{{ it.blocks }} lean on it</template></span>
               <span v-if="unsentOn(it.ref)" class="tag open unsent" data-test="unsent">Not sent</span>
             </button>
             <p v-if="!list.length" class="faint empty">Nothing in this pass.</p>
@@ -543,10 +550,12 @@ const nextArea = computed(() => strip.value.find(a => a.area !== areaKey.value &
             <span class="tags">
               <SpecChip v-if="current.kind === 'requirement' && current.item.spec_status" :status="current.item.spec_status" />
               <span v-if="current.kind === 'decision'" class="tag" :class="current.item.kind && current.item.kind !== 'design' ? 'agent' : ''">{{ KIND_LABEL[current.item.kind ?? 'design'] }}</span>
+              <NuxtLink v-if="current.kind === 'sheet'" :to="{ path: `/sessions/${area.slug}`, query: { view: 'workbook', section: pageOf(current.item).key } }" class="alink" data-test="sheet-page">on the {{ pageOf(current.item).label }} page</NuxtLink>
               <span v-if="current.kind === 'sheet'" class="tag">{{ current.item.kind }}</span>
               <StatusPill :status="current.status" />
             </span>
           </header>
+          <WhatChanged v-if="whatOn(current.ref)" :key="current.ref" :slug="area.slug" :item="current" :kind="current.kind" :says="current.item" :what="whatOn(current.ref)!" />
 
           <template v-if="current.kind === 'requirement'">
             <div v-if="current.item.spec_text != null && current.meta?.verbatim" class="block">
@@ -625,7 +634,7 @@ const nextArea = computed(() => strip.value.find(a => a.area !== areaKey.value &
           <template v-else>
             <h2 class="dtitle">{{ plainText(current.item.title) }}</h2>
             <MermaidFigure v-if="current.item.mermaid" :id="`rv-${current.ref}`" :source="current.item.mermaid" :title="current.item.title" />
-            <BlockText v-if="current.item.body" :text="current.item.body" />
+            <SheetBody v-if="current.item.body" :text="current.item.body" />
             <div class="block"><h3>Satisfies and leans on</h3><ItemChips :links="current.item.links" :refs="current.item.refs" /></div>
           </template>
 
@@ -646,7 +655,7 @@ const nextArea = computed(() => strip.value.find(a => a.area !== areaKey.value &
           <OtherChoice v-if="current.kind === 'decision'" :of="current.item.other_choice" />
           <ItemChange :key="current.ref" :item="current.ref" />
           <button v-if="!current.change" class="btn accept wide" data-test="confirm" v-signs:confirm="{ items: readOf(area.slug, [current]) }" :disabled="!confirmable" :data-busy="busy || null" @click="confirmCurrent">Confirm {{ current.label }} <kbd>C</kbd></button>
-          <ChangedNote v-if="developer && !current.change" :items="readOf(area.slug, [current])" />
+          <ChangedNote v-if="developer && !current.change" :items="readOf(area.slug, [asShown(current)])" />
           <p v-if="confirmReason && !(current.change && developer)" class="reason small">{{ confirmReason }}</p>
           <ShortcutNote :text="shortcutNote" />
           <button class="btn wide" data-test="send-back" :disabled="!developer" @click="open('back')">Send back to the agent <kbd>B</kbd></button>

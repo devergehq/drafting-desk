@@ -325,8 +325,14 @@ fn a_revised_sheet_says_the_agent_revised_it_and_when() {
     let (db, mut s, slug) = on_disk();
     let x = sheet(&mut s, &slug);
     confirmed_before(&mut s, &slug, &db);
-    s.revise_sheet(&slug, &x, Some("Laptop to host, once.".into()), None)
-        .unwrap();
+    s.revise_sheet(
+        &slug,
+        &x,
+        Some("Laptop to host, once.".into()),
+        None,
+        "Redrawn.",
+    )
+    .unwrap();
     let p = s.package(&slug).unwrap();
     let got = p.sheets.iter().find(|y| y.reference == x).unwrap();
     assert_eq!(got.status, Status::NeedsReconfirm);

@@ -407,7 +407,8 @@ impl Store {
                 "{wrong}{name} is {what} and {does}{withdraw}"
             )));
         }
-        if c.reason.is_some() && kind != 'R' {
+        let redraws = kind == 'S' && (c.text.is_some() || c.mermaid.is_some());
+        if c.reason.is_some() && kind != 'R' && !redraws {
             return Err(StoreError::Invalid(format!(
                 "{name} is {what}, and a change to it keeps no `reason`. Say it with drafting_say instead"
             )));
@@ -561,6 +562,7 @@ impl Store {
         let waiting = waiting_edit(&self.conn, kind, id)?.map(|(_, e)| e);
         let no = refused_edits(&self.conn, kind, id)?;
         let (mut body, mut mermaid) = (c.text, c.mermaid);
+        let reason = c.reason.unwrap_or_default();
         let mut notes = Vec::new();
         let (mut waits, mut was_refused) = (false, false);
         if kind == "sheet" {
@@ -644,7 +646,7 @@ impl Store {
         }
         let edited = self.edit(slug, name, |s| {
             if body.is_some() || mermaid.is_some() {
-                s.revise_sheet(slug, name, body, mermaid)?;
+                s.revise_sheet(slug, name, body, mermaid, &reason)?;
             }
             for link in links {
                 s.add_link(slug, name, link)?;

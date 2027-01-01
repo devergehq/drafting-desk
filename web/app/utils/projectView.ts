@@ -26,7 +26,7 @@ export const PASSES: { key: Pass, label: string, short: string, hint: string, se
   { key: 'varied', short: 'varied', label: 'Varied by a ruling', hint: 'Read the new wording against the spec and the ruling that changed it.', seconds: 60 },
   { key: 'open', short: 'open', label: 'Open, reworded or inferred', hint: 'Designed to the spec while a question is open, read by intent, reworded, or added by the agent.', seconds: 60 },
   { key: 'rules', short: 'design', label: 'Decisions, rules and patterns', hint: 'Layer, mechanism, what it prevents, and what it leans on.', seconds: 120 },
-  { key: 'sheets', short: 'sheets', label: 'Sheets', hint: 'Screens, states and flows: read the diagram against the keys it satisfies.', seconds: 120 },
+  { key: 'sheets', short: 'sheets', label: 'Sheets', hint: 'A sheet is one write-up: text, tables or a diagram. These are from all pages of the area. Read each against the keys it satisfies.', seconds: 120 },
 ]
 
 export const PASS_LABEL = Object.fromEntries(PASSES.map(p => [p.key, p.label])) as Record<Pass, string>
@@ -499,8 +499,10 @@ export function sectionFor(it: ReviewItem): string {
 }
 
 /** The note an area agent reads when an item is sent back: what to rewrite and why. */
+/** How a message that sends an item back begins. Also how such a message is known again. */
+export const SENT_BACK = 'Sent back from review: '
 export function sendBackBody(it: ReviewItem, note: string): string {
-  return `Sent back from review: ${it.label}${it.label !== it.ref ? ` (${it.ref})` : ''}. Rewrite it and record the change; it comes back to me to confirm.\n\n${note.trim()}`
+  return `${SENT_BACK}${it.label}${it.label !== it.ref ? ` (${it.ref})` : ''}. Rewrite it and record the change; it comes back to me to confirm.\n\n${note.trim()}`
 }
 
 /**

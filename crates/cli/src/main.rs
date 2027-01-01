@@ -742,6 +742,10 @@ enum RuleCmd {
         /// they agree.
         #[arg(long)]
         supersedes: Option<String>,
+        /// What changes and why, in one to three sentences: needed with --supersedes. The
+        /// developer reads it beside the change. It is no part of the item.
+        #[arg(long)]
+        reason: Option<String>,
         #[command(flatten)]
         links: LinkArgs,
     },
@@ -780,6 +784,10 @@ enum SheetCmd {
         /// they agree.
         #[arg(long)]
         supersedes: Option<String>,
+        /// What changes and why, in one to three sentences: needed with --supersedes. The
+        /// developer reads it beside the change. It is no part of the item.
+        #[arg(long)]
+        reason: Option<String>,
         /// Show it on this section's page, e.g. backend.
         #[arg(long)]
         section: Option<String>,
@@ -805,6 +813,10 @@ enum SheetCmd {
         #[arg(long)]
         session: String,
         target: String,
+        /// What changes and why, in one to three sentences. Needed. The developer reads it beside
+        /// the change. It is no part of the sheet.
+        #[arg(long, default_value = "")]
+        reason: String,
         #[arg(long)]
         body_file: Option<String>,
         #[arg(long)]
@@ -831,6 +843,10 @@ enum DecisionCmd {
         /// they agree.
         #[arg(long)]
         supersedes: Option<String>,
+        /// What changes and why, in one to three sentences: needed with --supersedes. The
+        /// developer reads it beside the change. It is no part of the item.
+        #[arg(long)]
+        reason: Option<String>,
         /// The open point this decision settles, e.g. Q-2.
         #[arg(long)]
         resolves: Option<String>,
@@ -964,7 +980,7 @@ fn inbox_item(m: &Message, desk: &Desk) -> Value {
             _ => "Not now: leave it, and do not raise it again unless something changes.".into(),
         },
         _ if m.intent == NOT_WHY => format!(
-            "The developer says {d}'s write-up is not why they chose it. Their note is the body. The choice stands: do not reopen it. Write the reasons again as a new decision with the same chosen option, `decision add --supersedes {d} …` (no --resolves; the point follows {d}), then `say` what you changed. The developer confirms the new one.",
+            "The developer says {d}'s write-up is not why they chose it. Their note is the body. The choice stands: do not reopen it. Write the reasons again as a new decision with the same chosen option, `decision add --supersedes {d} --reason … …` (no --resolves; the point follows {d}), then `say` what you changed. The developer confirms the new one.",
             d = m.reference.as_deref().unwrap_or("?"),
         ),
         _ => "Answer with `say` on the same section, and make any change through the CLI.".into(),
@@ -1863,6 +1879,7 @@ fn run(
             mermaid_file,
             author,
             supersedes,
+            reason,
             section,
             alias,
             depends: deps,
@@ -1882,7 +1899,7 @@ fn run(
                     mermaid: read_opt(&mermaid_file)?.unwrap_or_default(),
                     author: author.parse()?,
                     links: links(&l),
-                    supersedes,
+                    supersedes: Replacing::given(supersedes, reason)?,
                     alias,
                     refs: depends(&deps),
                 },
@@ -1903,11 +1920,12 @@ fn run(
         Cmd::Sheet(SheetCmd::Revise {
             session,
             target,
+            reason,
             body_file,
             mermaid_file,
         }) => {
             let (body, mermaid) = (read_opt(&body_file)?, read_opt(&mermaid_file)?);
-            let revise = |s: &mut Store| s.revise_sheet(&session, &target, body, mermaid);
+            let revise = |s: &mut Store| s.revise_sheet(&session, &target, body, mermaid, &reason);
             let Some(rev) = edit(&mut store, &session, &target, revise)? else {
                 return Ok(());
             };
@@ -1920,6 +1938,7 @@ fn run(
             chosen,
             rejected,
             supersedes,
+            reason,
             resolves,
             kind,
             alias,
@@ -1939,7 +1958,7 @@ fn run(
                     chosen: parse_option(&chosen, false)?,
                     rejected,
                     links: links(&l),
-                    supersedes,
+                    supersedes: Replacing::given(supersedes, reason)?,
                     meta: DecisionMeta {
                         kind,
                         alias,
@@ -2056,6 +2075,7 @@ fn run(
             rejected,
             depends: deps,
             supersedes,
+            reason,
             links: l,
         }) => {
             let rejected = rejected
@@ -2074,7 +2094,7 @@ fn run(
                     },
                     rejected,
                     links: links(&l),
-                    supersedes,
+                    supersedes: Replacing::given(supersedes, reason)?,
                     meta: DecisionMeta {
                         kind: Some("rule".into()),
                         alias: alias.clone(),

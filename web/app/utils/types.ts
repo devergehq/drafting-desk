@@ -244,7 +244,33 @@ export interface Written extends Writer {
   changed_by?: Writer
 }
 
+/** What an item said before. Mirrors crates/store/src/since.rs, like the rest of this part. */
+export type Said =
+  | { kind: 'requirement', text: string, intent: string }
+  | { kind: 'sheet', title: string, body: string, mermaid: string }
+  | { kind: 'decision', title: string, context: string, chosen: DecisionOption, rejected: DecisionOption[] }
+
+/** What changed on an item that waits for you, since you last acted on it, and why (0.26.0). */
+export interface WhatChanged {
+  /** `never`: you did not act on it yet, so it is compared with what it replaced or said first. */
+  since: { kind: 'confirmed', at: string } | { kind: 'wrote', at: string, words: string } | { kind: 'never' }
+  /** The item that `was` is about: this one, or one that it replaced. */
+  from: string
+  /** None: its own words are the same. */
+  was: Said | null
+  /** `reason`: empty if none was recorded, as before 0.26.0. */
+  steps: { at: string, replaced: string | null, reason: string }[]
+  causes: ReconfirmCause[]
+  /** Items it refers to since then, such as `data/D-4`. */
+  refs: string[]
+  /** Whether this is everything that can have changed on it. */
+  whole: boolean
+  reply: { at: string, body: string } | null
+}
+
 export interface Package {
+  /** By ref, only for items that wait for you and changed. */
+  what_changed?: Record<string, WhatChanged>
   /** By ref; a message is `M-<id>`, a change `change <id>`, the session `session`. */
   writers?: Record<string, Written>
   session: Session

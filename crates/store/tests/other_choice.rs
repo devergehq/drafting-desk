@@ -56,6 +56,7 @@ fn write(s: &mut Store, slug: &str, chosen: &str, replaces: Option<&str>) {
         serde_json::json!({ "title": "The roof", "chosen": { "label": chosen }, "req": ["R-1"] });
     if let Some(r) = replaces {
         d["supersedes"] = r.into();
+        d["reason"] = "Better.".into();
     }
     let items = serde_json::json!({ "decisions": [d] });
     s.import(slug, serde_json::from_value(items).unwrap())

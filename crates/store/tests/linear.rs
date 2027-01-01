@@ -216,7 +216,7 @@ fn a_link_follows_its_item_when_it_is_superseded_and_says_when_it_is_withdrawn()
     import(
         &mut s,
         &slug,
-        r#"{"decisions":[{"title":"Integers, checked","chosen":{"label":"cents"},"req":["R-1"],"supersedes":"D-1"}]}"#,
+        r#"{"decisions":[{"title":"Integers, checked","chosen":{"label":"cents"},"req":["R-1"],"supersedes":"D-1","reason":"Checked."}]}"#,
     );
     let first = |s: &Store| s.linear_mirror("trams", Some("data")).unwrap().links[0].clone();
     let l = first(&s);

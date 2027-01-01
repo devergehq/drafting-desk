@@ -1,6 +1,7 @@
 /** An item, a question or a list that the reader is shown: what it is called on the page, and what it says, as a hash or text.
- *  `changed`: how to say that it changed, where "… was changed" would read oddly. */
-export interface Read { id: string, label: string, hash: string, changed?: string }
+ *  `changed`: how to say that it changed, where "… was changed" would read oddly.
+ *  `panel`: the page shows at the top of it what changed, all of it. */
+export interface Read { id: string, label: string, hash: string, changed?: string, panel?: boolean }
 
 /** What a press for this item is for: its words, and the notes that stand beside a decision. The
  *  server compares it with what counts now. */
@@ -89,6 +90,14 @@ export class Shown {
     }
   }
 
+  /** All that changed on it was on the screen, with the requirements `also` that it names. Then
+   *  they know, if it changed while they were elsewhere. What changed in front of them still takes
+   *  a press: they may have been about to press for the words before. */
+  sawChange(item: Read, also: string[]) {
+    const known = this.whole([item]).filter(i => i.id === item.id || also.includes(i.id))
+    this.told(known.filter(i => this.state.get(i.id) === 'away' && !this.stale(i)))
+  }
+
   /** A new look at it: nothing before this counts. */
   forget(id: string) {
     this.state.delete(id)
@@ -104,7 +113,7 @@ export function changedText(items: Read[], then: Then): string {
   return `${items.length} of these were changed while you were looking at them. Read them again, then ${then}.`
 }
 export function sinceText(items: Read[], then: Then): string {
-  if (items.length === 1) return `${items[0]!.changed ?? `${items[0]!.label} was changed`} since you last looked at it. Read it again, then ${then}.`
+  if (items.length === 1) return `${items[0]!.changed ?? `${items[0]!.label} was changed`} since you last looked at it. ${items[0]!.panel ? 'See all of what changed, at the top of it' : 'Read it again'}, then ${then}.`
   return `${items.length} of these were changed since you last looked at them. Read them again, then ${then}.`
 }
 

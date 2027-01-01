@@ -89,7 +89,10 @@ fn write_up(s: &mut Store, slug: &str, supersedes: Option<&str>) -> String {
                     role: Role::Satisfies,
                     rationale: String::new(),
                 }],
-                supersedes: supersedes.map(str::to_string),
+                supersedes: supersedes.map(|item| Replacing {
+                    item: item.into(),
+                    reason: "Better.".into(),
+                }),
                 meta: Default::default(),
                 refs: vec![],
             },

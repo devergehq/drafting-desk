@@ -987,7 +987,10 @@ fn a_ref_refreshed_to_the_successor_is_not_stale() {
             },
             rejected: vec![],
             links: vec![link("K-1:x")],
-            supersedes: Some(old),
+            supersedes: Some(Replacing {
+                item: old,
+                reason: "Better.".into(),
+            }),
             meta,
             refs: vec![],
         },

@@ -34,6 +34,36 @@ describe('what the reader was shown', () => {
     s.show(button, [item('3')])
     expect(s.text(s.changed([item('3')]), 'confirm')).toBe('A was changed while you were looking at it. Read it again, then confirm.')
   })
+  it('knows a change that came while they were elsewhere once all of it was on the screen', () => {
+    const s = new Shown()
+    const button = {}
+    s.know([{ ...item('1'), rests: ['r'] }, item('1', 'r')])
+    s.show(button, [item('1')])
+    s.show(button, [item('1', 'b')])
+    s.know([{ ...item('2'), rests: ['r'] }, item('2', 'r')])
+    s.show(button, [item('2')])
+    expect(names(s.changed([item('2')]))).toEqual(['A', 'R'])
+    // The panel did not name the requirement that changed as well: that one is still to be told.
+    s.sawChange(item('2'), [])
+    expect(names(s.changed([item('2')]))).toEqual(['R'])
+    s.sawChange(item('2'), ['r'])
+    expect(s.changed([item('2')])).toEqual([])
+  })
+  it('still asks for a press after a change in front of them, or one that is not on the page yet', () => {
+    const s = new Shown()
+    const button = {}
+    s.show(button, [item('1')])
+    s.show(button, [item('2')])
+    s.sawChange(item('2'), [])
+    expect(names(s.changed([item('2')]))).toEqual(['A'])
+    const t = new Shown()
+    t.show(button, [item('1')])
+    t.show(button, [item('1', 'b')])
+    t.show(button, [item('2')])
+    t.know([item('3')])
+    t.sawChange(item('2'), [])
+    expect(names(t.changed([item('2')]))).toEqual(['A'])
+  })
   it('counts for a list that stays as it was opened, as soon as the desk says otherwise', () => {
     const s = new Shown()
     const [dialog, behind] = [{}, {}]

@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { isWaitingPoint, liveEntries, tagTone } from '~/utils/board'
+import { isLive } from '~/utils/desk'
 import { plainText } from '~/utils/markdown'
 import { codeRefs, plainNotes } from '~/utils/words'
-import type { SectionKey, Template } from '~/utils/types'
+import { beginsOpen, inForceFirst, sheetCount } from '~/utils/sheets'
+import type { SectionKey, Sheet, Template } from '~/utils/types'
 
 // One section's page, drawn with the template the agent picked for it.
 const props = defineProps<{ section: SectionKey }>()
@@ -17,7 +19,16 @@ const notes = computed(() => sec.value?.template === 'backend' ? plainNotes(allN
 const points = computed(() => s.desk.value?.points.filter(p => p.section === props.section && p.state !== 'withdrawn') ?? [])
 const openPoints = computed(() => points.value.filter(isWaitingPoint))
 const decidedPoints = computed(() => points.value.filter(p => p.state === 'resolved'))
-const sheets = computed(() => s.pkg.value?.sheets.filter(x => x.section === props.section) ?? [])
+const sheets = computed(() => inForceFirst(s.pkg.value?.sheets.filter(x => x.section === props.section) ?? []))
+/** The cards that the reader opened or closed. The others are as the page begins. */
+const folded = useFolded()
+const key = (x: Sheet) => `${s.slug.value}/${x.ref}`
+const inForce = computed(() => sheets.value.filter(x => isLive(x.status)).length)
+const isOpen = (x: Sheet) => folded.get(key(x)) ?? beginsOpen(x, inForce.value)
+const allOpen = computed(() => sheets.value.every(isOpen))
+function foldAll(open: boolean) {
+  for (const x of sheets.value) folded.set(key(x), open)
+}
 const figures = computed(() => s.desk.value?.figures.filter(f => f.section === props.section && !f.withdrawn_reason) ?? [])
 </script>
 
@@ -52,7 +63,11 @@ const figures = computed(() => s.desk.value?.figures.filter(f => f.section === p
 
     <!-- Back end: the diagram, then each open point as an option table -->
     <template v-else-if="sec.template === 'backend'">
-      <SheetCard v-for="x in sheets" :key="x.ref" :sheet="x" />
+      <div v-if="sheets.length > 1" class="sheetbar" data-test="sheet-bar">
+        <span class="muted">{{ sheetCount(sheets) }}. A sheet is one write-up: text, tables or a diagram.</span>
+        <button class="btn" data-test="fold-all" @click="foldAll(!allOpen)">{{ allOpen ? 'Close all' : 'Open all' }}</button>
+      </div>
+      <SheetCard v-for="x in sheets" :key="x.ref" :sheet="x" :closed="!isOpen(x)" @toggle="folded.set(key(x), $event)" />
       <p v-if="!sheets.length" class="empty">No diagram yet. The agent draws one with <code>drafting-desk sheet add --section {{ section }}</code>.</p>
       <section v-if="refs.length" class="panel refs" data-test="code-refs">
         <p class="eyebrow">Where it lives in the code<template v-if="refs[0]?.from === 'sheet'"> · from the sheet's text</template></p>
@@ -76,7 +91,11 @@ const figures = computed(() => s.desk.value?.figures.filter(f => f.section === p
       <li v-for="e in notes" :key="e.ref" :data-ref="e.ref"><span class="dot" :class="tagTone(e.tag)" /><span><InlineText :text="e.text" /><span v-if="e.detail" class="faint"> · <InlineText :text="e.detail" /></span> <WrittenBy :of="s.pkg.value?.writers?.[e.ref]" /></span></li>
     </ul>
     <template v-if="sec.template !== 'backend' && sec.template !== 'decisions'">
-      <SheetCard v-for="x in sheets" :key="x.ref" :sheet="x" />
+      <div v-if="sheets.length > 1" class="sheetbar" data-test="sheet-bar">
+        <span class="muted">{{ sheetCount(sheets) }}. A sheet is one write-up: text, tables or a diagram.</span>
+        <button class="btn" data-test="fold-all" @click="foldAll(!allOpen)">{{ allOpen ? 'Close all' : 'Open all' }}</button>
+      </div>
+      <SheetCard v-for="x in sheets" :key="x.ref" :sheet="x" :closed="!isOpen(x)" @toggle="folded.set(key(x), $event)" />
     </template>
     <!-- Only points still waiting are "open". A decided one is a quiet line naming its decision. -->
     <div v-if="sec.template !== 'backend' && openPoints.length" class="plist" data-test="open-points">
@@ -109,6 +128,7 @@ const figures = computed(() => s.desk.value?.figures.filter(f => f.section === p
 .frame { margin: 0; display: grid; gap: 6px; align-content: start }
 .frame img { width: 100%; aspect-ratio: 16 / 11; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: #1d1f2b; display: block }
 figcaption { display: grid; gap: 4px; justify-items: start; font-size: 13px }
+.sheetbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px }
 .notes { list-style: none; margin: 0; padding: 12px 14px; display: grid; gap: 6px }
 .notes li { display: grid; grid-template-columns: 8px 1fr; gap: 9px; align-items: baseline }
 .plist { display: grid; gap: 6px }

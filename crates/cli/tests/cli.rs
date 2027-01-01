@@ -1326,6 +1326,8 @@ fn an_edit_of_something_confirmed_says_that_it_waits() {
                 "revise",
                 "--session",
                 &s,
+                "--reason",
+                "It was old.",
                 "S-1",
                 "--body-file",
                 &body,

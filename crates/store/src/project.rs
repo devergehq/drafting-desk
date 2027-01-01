@@ -366,6 +366,9 @@ pub struct ImportRule {
     pub depends: Vec<String>,
     #[serde(default)]
     pub supersedes: Option<String>,
+    /// Why it replaces that one. Needed with `supersedes`.
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -388,6 +391,9 @@ pub struct ImportDecision {
     pub depends: Vec<String>,
     #[serde(default)]
     pub supersedes: Option<String>,
+    /// Why it replaces that one. Needed with `supersedes`.
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -408,6 +414,9 @@ pub struct ImportSheet {
     pub depends: Vec<String>,
     #[serde(default)]
     pub supersedes: Option<String>,
+    /// Why it replaces that one. Needed with `supersedes`.
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -1513,7 +1522,9 @@ impl Store {
             crate::changes::hold(&tx, "requirement", id, reference, edit)?;
             return tx.commit();
         }
-        if let Some(was) = was {
+        // Also the first time: then it was read as written.
+        let was = was.unwrap_or_default();
+        if was.trim() != intent.trim() {
             let said = serde_json::json!({ "intent": was });
             crate::changes::keep_earlier(&tx, "requirement", id, revision, said)?;
         }
@@ -1684,7 +1695,8 @@ impl Store {
                         },
                         rejected: rejected(&r.rejected),
                         links: links(&r.req),
-                        supersedes: r.supersedes.clone(),
+                        supersedes: Replacing::given(r.supersedes.clone(), r.reason.clone())
+                            .map_err(at)?,
                         meta: DecisionMeta {
                             kind: Some("rule".into()),
                             alias: r.alias.clone(),
@@ -1717,7 +1729,8 @@ impl Store {
                         },
                         rejected: rejected(&d.rejected),
                         links: links(&d.req),
-                        supersedes: d.supersedes.clone(),
+                        supersedes: Replacing::given(d.supersedes.clone(), d.reason.clone())
+                            .map_err(at)?,
                         meta: DecisionMeta {
                             kind: d.kind.clone(),
                             alias: d.alias.clone(),
@@ -1745,7 +1758,8 @@ impl Store {
                         mermaid: s.mermaid.clone(),
                         author: Author::Agent,
                         links: links(&s.req),
-                        supersedes: s.supersedes.clone(),
+                        supersedes: Replacing::given(s.supersedes.clone(), s.reason.clone())
+                            .map_err(at)?,
                         alias: s.alias.clone(),
                         refs: refs(&s.depends),
                     },

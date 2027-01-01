@@ -275,7 +275,11 @@ impl Store {
             };
             if (now || then)
                 && self.links_all(sid, "sheet", id, &new.links)?
-                && self.replaces("sheet", id, new.supersedes.as_deref())?
+                && self.replaces(
+                    "sheet",
+                    id,
+                    new.supersedes.as_ref().map(|r| r.item.as_str()),
+                )?
             {
                 same.push((id, format!("S-{num}"), withdrawn));
             }
@@ -341,7 +345,11 @@ impl Store {
             if its == options
                 && settled
                 && self.links_all(sid, "decision", f.0, &new.links)?
-                && self.replaces("decision", f.0, new.supersedes.as_deref())?
+                && self.replaces(
+                    "decision",
+                    f.0,
+                    new.supersedes.as_ref().map(|r| r.item.as_str()),
+                )?
             {
                 same.push(f);
             }
