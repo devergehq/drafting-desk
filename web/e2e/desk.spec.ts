@@ -421,7 +421,7 @@ test.describe.serial('Drafting Desk, end to end', () => {
       await page.goto(page4272(q))
       await page.getByTestId('about-open').click()
       const about = page.getByTestId('about')
-      await expect(about.getByTestId('about-version')).toContainText('0.25.0')
+      await expect(about.getByTestId('about-version')).toContainText('0.26.0')
       await expect(about.getByTestId('about-session')).toHaveText('Kitchen orders as a list of cards')
       await expect(about).toContainText(D4272)
       await expect(about).toContainText('DEV-4272')
@@ -433,7 +433,7 @@ test.describe.serial('Drafting Desk, end to end', () => {
     }
     await page.goto('/')
     await page.getByTestId('about-open').click()
-    await expect(page.getByTestId('about-version')).toContainText('0.25.0')
+    await expect(page.getByTestId('about-version')).toContainText('0.26.0')
     await expect(page.getByTestId('about-session')).toHaveCount(0)
   })
 
