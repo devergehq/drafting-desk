@@ -51,6 +51,23 @@ export function watchForLinks() {
   window.addEventListener('hashchange', arrived)
 }
 
+/** Only when a page opens: later, somebody may be reading or writing on it. */
+let mayMove = true
+/**
+ * The app signs the person in at the name they gave this desk, and a browser keeps a sign-in for
+ * one address only. So a page opened at the desk's own address goes to the same page at that name.
+ * Only if the desk answers there: with the proxy down, this page is the one that works.
+ */
+async function goWhereSignedIn(at: string) {
+  try {
+    const r = await fetch(`${at}/health`, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(3000) })
+    if (!r.ok) return
+  }
+  catch { return }
+  const { pathname, search, hash } = window.location
+  window.location.replace(`${at}${pathname}${search}${hash}`)
+}
+
 /** Questions are numbered, so that an answer from before a newer one is not believed. */
 let asked = 0
 let heard = 0
@@ -60,7 +77,7 @@ let again: ReturnType<typeof setTimeout> | undefined
 async function ask(): Promise<boolean> {
   const mine = ++asked
   try {
-    const who = await call<{ developer: boolean, name?: string, app?: boolean, no_sign_off?: string }>('/api/whoami', {}, SOON_MS)
+    const who = await call<{ developer: boolean, name?: string, app?: boolean, no_sign_off?: string, signs_in_at?: string }>('/api/whoami', {}, SOON_MS)
     if (mine < heard) return signed.value
     heard = mine
     // Whatever was wrong with a link does not matter any more.
@@ -73,6 +90,8 @@ async function ask(): Promise<boolean> {
     developerName.value = who.name ?? null
     byApp.value = who.app ?? false
     known.value = true
+    if (mayMove && !who.developer && who.signs_in_at) void goWhereSignedIn(who.signs_in_at)
+    mayMove = false
     return who.developer
   }
   catch {

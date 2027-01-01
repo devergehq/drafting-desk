@@ -131,6 +131,9 @@ Then, in Claude Code in any repo: *"draft DEV-123"* or *"desk this idea: …"*.
   They are not lost: open the address you typed them at.
 - With the Millryte app, the app starts the dashboard and signs you in: click
   Drafting Desk in its menu. Nothing else here changes, and everything works without it.
+  A browser keeps the sign-in for one address. So if you gave the desk a name in the app, a page
+  opened at `drafting-desk.localhost:<port>` goes to the same page at that name, where you are signed
+  in. If the name doesn't answer, it stays where it is, read-only.
 - When Millryte joins several Macs, agents on each of them work on the same sessions. The page shows
   which agent on which Mac wrote what. You confirm on the Mac with the records, and on another one
   only if you switched that on in Millryte.

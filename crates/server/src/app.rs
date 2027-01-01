@@ -390,6 +390,7 @@ fn ask_to_stop(stop: &watch::Sender<bool>) {
 #[cfg(test)]
 mod tests {
     use std::io::Read;
+    use std::net::TcpStream;
     use std::os::fd::IntoRawFd;
 
     use super::*;
@@ -580,5 +581,73 @@ mod tests {
         let words = "That sign-in link has been used or is too old. \
                      Click Drafting Desk in the Millryte menu for a new one.";
         assert!(again.contains(words), "{again}");
+    }
+
+    /// A browser keeps the sign-in for one address, and the app signs in at the name. So the page
+    /// at the desk's own address is told that name, and may look whether the desk is there.
+    #[test]
+    fn a_page_at_the_own_address_is_told_the_name_it_is_signed_in_at() {
+        let dir = tempfile::tempdir().unwrap();
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        l.set_nonblocking(true).unwrap();
+        let at = l.local_addr().unwrap();
+        let own = format!("{TOOL}.localhost:{}", at.port());
+        let cfg = Config {
+            db: dir.path().join("desk.db"),
+            port: at.port(),
+            hostname: Some("app.example.local".into()),
+            token: String::new(),
+            developer: "developer".into(),
+            mac_file: None,
+        };
+        let s = Arc::new(AppState::new(cfg, Some(own.clone()), Vec::new(), None).unwrap());
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async {
+                let l = tokio::net::TcpListener::from_std(l).unwrap();
+                axum::serve(l, routes(s)).await
+            })
+        });
+        let get = |path: &str, host: &str, more: &str| {
+            let mut c = TcpStream::connect(at).unwrap();
+            write!(
+                c,
+                "GET {path} HTTP/1.1\r\nHost: {host}\r\n{more}Connection: close\r\n\r\n"
+            )
+            .unwrap();
+            let mut out = String::new();
+            c.read_to_string(&mut out).unwrap();
+            out
+        };
+        let name = "app.example.local";
+        let there = r#""signs_in_at":"https://app.example.local""#;
+        assert!(get("/api/whoami", &own, "").contains(there));
+        assert!(!get("/api/whoami", name, "").contains("signs_in_at"));
+        // A page of another Mac: the name may lead to something else there.
+        let far = format!(
+            "Millryte-Caller: {{\"format\":1,\"mac\":\"{}\",\"mac_name\":\"Other\",\"here\":false,\"project\":null,\"workspace\":null,\"session\":null,\"sign_off\":false}}\r\n",
+            "b".repeat(64)
+        );
+        let r = get("/api/whoami", &own, &far);
+        assert!(
+            r.starts_with("HTTP/1.1 200") && !r.contains("signs_in_at"),
+            "{r}"
+        );
+
+        let allowed = "access-control-allow-origin";
+        let from = |origin: &str| format!("Origin: {origin}\r\n");
+        let mine = from(&format!("http://{own}"));
+        let r = get("/health", name, &mine);
+        assert!(r.contains(&format!("{allowed}: http://{own}\r\n")), "{r}");
+        for other in ["http://evil.localhost:1", "https://example.com", "null"] {
+            assert!(!get("/health", name, &from(other)).contains(allowed));
+        }
+        // Nothing else may be read from there, and the sign-in does not go along.
+        let r = get("/api/whoami", name, &mine);
+        assert!(!r.contains(allowed), "{r}");
+        assert!(!get("/health", name, &mine).contains("allow-credentials"));
     }
 }

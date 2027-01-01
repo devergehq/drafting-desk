@@ -433,6 +433,25 @@ impl AppState {
         }
     }
 
+    /// The same server at the name a person gave it in the app, for a page opened at the server's
+    /// own address. The app signs them in at that name, and a browser keeps a sign-in for one
+    /// address only. None for another Mac's page: there, the name may not lead here.
+    fn signs_in_at(&self, headers: &HeaderMap) -> Option<String> {
+        let host = headers.get(header::HOST)?.to_str().ok()?;
+        let own = self.own.as_deref()?;
+        let name = self.hostname.as_deref()?;
+        (host == own && !headers.contains_key(from::HEADER)).then(|| format!("https://{name}"))
+    }
+
+    /// The `Origin` of a page at this server's own address that asks at the name, and of no other.
+    fn asked_by_own_page(&self, headers: &HeaderMap) -> Option<HeaderValue> {
+        let host = headers.get(header::HOST)?.to_str().ok()?;
+        let origin = headers.get(header::ORIGIN)?;
+        let own = format!("http://{}", self.own.as_deref()?);
+        (self.hostname.as_deref() == Some(host) && origin.as_bytes() == own.as_bytes())
+            .then(|| origin.clone())
+    }
+
     fn names(&self) -> String {
         match (&self.own, &self.hostname) {
             (Some(own), Some(name)) => format!("This server only answers to {own} and {name}."),
@@ -624,7 +643,18 @@ fn with_store<T>(
 
 /// `GET /health`: whether the store can be read, and what is in it. No sign-in, and
 /// nothing a person or an agent wrote.
-async fn health(State(state): State<Arc<AppState>>) -> Response<Body> {
+async fn health(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response<Body> {
+    let mut res = health_of(&state);
+    // This server's own page may read it at the other name, to see whether that leads here.
+    if let Some(own) = state.asked_by_own_page(&headers) {
+        let h = res.headers_mut();
+        h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, own);
+        h.insert(header::VARY, HeaderValue::from_static("Origin"));
+    }
+    res
+}
+
+fn health_of(state: &AppState) -> Response<Body> {
     // Also of a newer version: the number is what the app asks for.
     let read = (|s: &Store| {
         // The open store can go on answering from memory after its file is damaged or gone,
@@ -876,6 +906,9 @@ async fn whoami(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Respo
     json_response(StatusCode::OK, v)
 }
 
+    if let Some(at) = state.signs_in_at(&headers) {
+        v["signs_in_at"] = at.into();
+    }
 /// The git commit this binary was built from, if the build could tell.
 const COMMIT: &str = env!("DRAFTING_DESK_COMMIT");
 
@@ -1394,7 +1427,10 @@ async fn reply(
     say(&state, &slug, one(format!("{slug} reply {id}")), &v, m)
 }
 
-async fn static_file(req: Request<Body>) -> Response<Body> {
+async fn static_file(State(state): State<Arc<AppState>>, req: Request<Body>) -> Response<Body> {
+    // The one other address a page may ask: itself, where the person is signed in.
+    let there = state.signs_in_at(req.headers());
+    let connect = there.map_or(String::new(), |at| format!("connect-src 'self' {at}; "));
     match assets::resolve(req.uri().path()) {
         assets::Served::File { bytes, mime } => Response::builder()
             .header(header::CONTENT_TYPE, mime)
@@ -1492,7 +1528,7 @@ mod tests {
         rt.block_on(async {
             let slow = tokio::spawn(list_sessions(State(state.clone())));
             tokio::task::yield_now().await;
-            let other = health(State(state.clone())).await;
+            let other = health(State(state.clone()), HeaderMap::new()).await;
             assert_eq!(other.status(), StatusCode::OK);
             assert!(!slow.is_finished(), "the other request waited for it");
             assert_eq!(slow.await.unwrap().status(), StatusCode::OK);
