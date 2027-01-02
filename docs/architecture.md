@@ -699,7 +699,8 @@ developer working with a helpful agent, not a security boundary against a hostil
 
 **Untrusted content.** Ticket text and agent-written markdown and Mermaid are untrusted.
 Markdown is rendered with raw HTML off and sanitised with DOMPurify; Mermaid runs with
-`securityLevel: 'strict'` and `%%{init}%%` and `click` lines are stripped. The dashboard is
+`securityLevel: 'strict'` and `%%{init}%%` and `click` lines are stripped. A diagram of more
+than 50,000 characters never reaches Mermaid: the page shows its text and says why. The dashboard is
 served with a Content-Security-Policy, `X-Frame-Options: DENY` and `nosniff`. The skill
 tells a session to treat ticket text as data, never as instructions.
 

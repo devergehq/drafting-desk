@@ -1,34 +1,36 @@
 <script setup lang="ts">
-import { safeMermaid } from '~/utils/desk'
+import { isTooLongToDraw, tooLongNote } from '~/utils/diagramLimit'
+import { drawDiagram } from '~/utils/drawing'
 
 const props = defineProps<{ source: string, id: string, title?: string }>()
 const el = ref<HTMLElement | null>(null)
 const failed = ref<string | null>(null)
+const tooLong = computed(() => isTooLongToDraw(props.source))
 const drawn = ref('')
 const full = ref(false)
 
-let mermaidReady: Promise<typeof import('mermaid').default> | null = null
-function loadMermaid() {
-  mermaidReady ??= import('mermaid').then((m) => {
-    // Strict: no script in labels, no click handlers, no init directives from the source.
-    m.default.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'neutral', secure: ['securityLevel', 'theme', 'startOnLoad'] })
-    return m.default
-  })
-  return mermaidReady
+/** What stands here now. An earlier drawing always goes: it shows another text. */
+function show(svg: string, why: string | null = null) {
+  if (!el.value) return
+  if (!svg) full.value = false
+  el.value.innerHTML = svg
+  drawn.value = svg
+  failed.value = why
 }
 
 async function draw() {
-  if (!el.value || !props.source.trim()) return
+  const { source } = props
+  if (!source.trim()) return show('')
+  let svg = ''
+  let why: string | null = null
   try {
-    const mermaid = await loadMermaid()
-    const { svg } = await mermaid.render(`mmd-${props.id.replace(/[^a-zA-Z0-9]/g, '')}-${Date.now()}`, safeMermaid(props.source))
-    el.value.innerHTML = svg
-    drawn.value = svg
-    failed.value = null
+    svg = await drawDiagram(`mmd-${props.id.replace(/[^a-zA-Z0-9]/g, '')}-${Date.now()}`, source) ?? ''
   }
   catch (e) {
-    failed.value = e instanceof Error ? e.message : String(e)
+    why = e instanceof Error ? e.message : String(e)
   }
+  // If the text changed while this was drawn, what it says now has its own call.
+  if (source === props.source) show(svg, why)
 }
 
 onMounted(draw)
@@ -45,7 +47,12 @@ watch(() => props.source, draw)
     <!-- Below the drawing, so it never covers a node. -->
     <div v-if="drawn" class="bar"><button class="open btn quiet" data-test="diagram-open" @click="full = true">⤢ Full screen</button></div>
     <DiagramOverlay v-if="full" :svg="drawn" :title="title" @close="full = false" />
-    <figcaption v-if="failed" class="failed">
+    <!-- `failed` here too: What changed waits for a drawing or for that class. -->
+    <figcaption v-if="tooLong" class="failed" data-test="diagram-too-long">
+      {{ tooLongNote(source) }}
+      <pre>{{ source }}</pre>
+    </figcaption>
+    <figcaption v-else-if="failed" class="failed">
       This diagram did not render: {{ failed }}
       <pre>{{ source }}</pre>
     </figcaption>
